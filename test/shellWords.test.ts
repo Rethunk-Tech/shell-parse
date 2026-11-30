@@ -233,6 +233,12 @@ test('gitVerb skips git global options; scriptFileOf names a shell file, not bas
   expect(scriptFileOf(asCall([wd('.'), wd('/abs.sh')]), undefined)).toBe('/abs.sh')
   expect(scriptFileOf(asCall([wd('python'), wd('x.sh')]), '/s')).toBeUndefined()
   expect(scriptFileOf(asCall([wd('bash'), wd('-n'), wd('x.sh')]), '/s')).toBeUndefined()
+  expect(
+    scriptFileOf(asCall([wd('zsh'), wd('-o'), wd('noexec'), wd('x.sh')]), '/s'),
+  ).toBeUndefined()
+  expect(scriptFileOf(asCall([wd('zsh'), wd('-o'), wd('errexit'), wd('x.sh')]), '/s')).toBe(
+    '/s/x.sh',
+  )
   expect(scriptFileOf(asCall([wd('bash'), wd('-xn'), wd('x.sh')]), '/s')).toBeUndefined()
   expect(scriptFileOf(asCall([wd('bash'), wd('x.sh'), wd('-n')]), '/s')).toBe('/s/x.sh')
   expect(scriptFileOf(asCall([wd('zsh'), wd('-x'), wd('t.sh')], { cwd: '/s' }), undefined)).toBe(

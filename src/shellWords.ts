@@ -475,8 +475,10 @@ export const readsStdin = (call: Call, args: Word[]) =>
   call.name === 'batch' ||
   ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))
 export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish'])
-// Before the script name, -c runs its argument instead and -n only parses: no script file runs.
+// Before the script name, -c runs its argument instead and -n (or -o noexec) only parses: no script file runs.
 const NO_FILE = /^-[a-z]*[cn]/u
+const noFile = (a: Word, k: number, pre: Word[]) =>
+  NO_FILE.test(a.value ?? '') || (a.value === 'noexec' && pre[k - 1]?.value === '-o')
 // The script file a shell or source call runs, as an absolute path, when its name is literal.
 export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   const { i, dashS } = shellFlags(call.argv.slice(1))
@@ -487,7 +489,7 @@ export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   const runs = SHELLS.has(call.name) || call.name === 'source' || call.name === '.'
   const pre = call.argv.slice(1, at)
   // `bash < file` runs the file as `bash file` does; a lone `-` is stdin; with -s the operands are positional parameters.
-  if (!runs || dashS || name?.value === undefined || pre.some((a) => NO_FILE.test(a.value ?? ''))) {
+  if (!runs || dashS || name?.value === undefined || pre.some(noFile)) {
     return
   }
   return joinPath(call.cwd ?? cwd, name.value)
