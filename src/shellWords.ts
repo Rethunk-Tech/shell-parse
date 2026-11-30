@@ -7,6 +7,7 @@ import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
   charIndex,
+  type Dialect,
   DYN,
   LAST_JOB,
   many,
@@ -60,6 +61,7 @@ export interface Ctx {
   expanding: ReadonlySet<string>
   via: string | undefined
   file: string | undefined
+  dialect?: Dialect
   // The wrappers (systemd-run, sudo, ...) of the calls whose scripts hold this one.
   outer: readonly string[]
 }

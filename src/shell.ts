@@ -11,9 +11,12 @@ import { fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
   type Call,
+  type Dialect,
   DYN,
+  fromNestedKey,
   many,
   type Node,
+  nestedKey,
   one,
   opName,
   type Piece,
@@ -52,6 +55,7 @@ import {
   word,
 } from './shellWords.ts'
 import { memoWalk } from './walkMemo.ts'
+import { known } from './zshTypes.ts'
 
 const MAX_DEPTH = 8
 const MAX_UNROLL = 16
@@ -209,7 +213,8 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   recordFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
   defineAliases(ctx.scope, call)
-  const script = scriptRun(w, call, own, ctx)
+  const run = scriptRun(w, call, own, ctx)
+  const script = run && call.name === 'zsh' ? { ...run, dialect: 'zsh' as const } : run
   call.opaqueStdin = script === undefined && shellFromPipe(call, own, ctx)
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
@@ -312,9 +317,12 @@ const nest = (
   if (ctx.depth >= MAX_DEPTH) {
     return
   }
-  const file = w.script.nested.get(piece.text)
+  // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
+  const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
+  const key = nestedKey(piece.text, dialect)
+  const file = w.script.nested.get(key)
   if (!file) {
-    w.out.missing.add(piece.text)
+    w.out.missing.add(key)
     return
   }
   const scope = sameShell ? ctx.scope : cloneScope(ctx.scope, false)
@@ -335,6 +343,7 @@ const nest = (
     via,
     outer,
     file: piece.file ?? ctx.file,
+    dialect,
     background: ctx.background || piece.background === true,
   }
   stmtsIn(w, { ...inner, nested: true, stdin: undefined, redirects: [] }, many(file, 'Stmts'))
@@ -440,24 +449,27 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
   ...walkScript(script, opts).calls,
 ]
 
-type Parse = (text: string) => Node | undefined
+// A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
+type Parse = (text: string, dialect?: Dialect) => Node | undefined
 const missing = (script: Script) => walkScript(script, { cwd: script.cwd }).missing
 const complete = (script: Script, parse: Parse) => {
   const run = completing(script, missing)
   let step = run.next()
   while (!step.done) {
-    step = run.next(parse(step.value))
+    const { text, dialect } = fromNestedKey(step.value)
+    step = run.next(known(parse(text, dialect), dialect))
   }
   return step.value
 }
 export const completeAsync = async (
   script: Script,
-  parse: (text: string) => Promise<Node | undefined>,
+  parse: (text: string, dialect?: Dialect) => Promise<Node | undefined>,
 ) => {
   const run = completing(script, missing)
   let step = run.next()
   while (!step.done) {
-    step = run.next(await parse(step.value))
+    const { text, dialect } = fromNestedKey(step.value)
+    step = run.next(known(await parse(text, dialect), dialect))
   }
   return step.value
 }
@@ -480,7 +492,7 @@ export const scriptOf = (text: string, parse: Parse, env?: ShellEnv, read?: Read
 }
 export const scriptOfAsync = async (
   text: string,
-  parse: (text: string) => Promise<Node | undefined>,
+  parse: (text: string, dialect?: Dialect) => Promise<Node | undefined>,
   env?: ShellEnv,
   read?: Read,
 ): Promise<Script | undefined> => {

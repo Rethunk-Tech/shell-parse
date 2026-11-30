@@ -130,10 +130,23 @@ export const charIndex = (text: string) => {
   return (b: number) => map[b] ?? text.length
 }
 
+// The grammar a script text is parsed under; zsh trees are walked only when every node type is one the walker knows.
+export type Dialect = 'bash' | 'zsh'
+const ZSH_KEY = '\0zsh\0'
+// Script.nested key: a text parsed as zsh never shares an entry with the same text parsed as bash.
+export const nestedKey = (text: string, dialect: Dialect = 'bash') =>
+  dialect === 'zsh' ? ZSH_KEY + text : text
+export const fromNestedKey = (key: string): { text: string; dialect: Dialect } =>
+  key.startsWith(ZSH_KEY)
+    ? { text: key.slice(ZSH_KEY.length), dialect: 'zsh' }
+    : { text: key, dialect: 'bash' }
+
 // Text a shell runs, and where it starts in the command when its bytes are the command's own.
 export interface Piece {
   text: string
   base: number | undefined
+  // Set when zsh runs the text; unset text is parsed as the shell that holds it does.
+  dialect?: Dialect
   // The script file the text was read from.
   file?: string
   // The text runs detached from the call that carries it.
@@ -148,6 +161,7 @@ export interface ShellEnv {
 export interface Script {
   text: string
   file: Node
+  // By nestedKey.
   nested: Map<string, Node | undefined>
   env: ShellEnv | undefined
   // Script files the command runs (`bash x.sh`, `source x`), by absolute path, as read from disk.

@@ -2,7 +2,7 @@
 // whose shebang names an sh-family shell (or that has none, which sh runs), or a task runner's recipe
 // (`make ship`, `npm run ship`, `just ship`) the caller read from the Makefile, package.json or justfile.
 // No engine imports.
-import type { Call, Piece } from './shellNodes.ts'
+import type { Call, Dialect, Piece } from './shellNodes.ts'
 import { joinPath, SHELLS, scriptFileOf, type W } from './shellWords.ts'
 
 const SH_SHEBANG =
@@ -335,16 +335,23 @@ const readOf = (w: W, file: string) => {
   }
   return
 }
+const ZSH_FILE = /(?:^|\/)(?:[^/]+\.zsh|\.zshrc|\.zshenv|\.zprofile|\.zlogin)$/u
+const ZSH_SHEBANG = /^#![ \t]*(?:\S*\/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?zsh(?:[ \t]|$)/u
+// Left unset (the holder's own dialect, or bash) unless zsh runs the file or its name or shebang says so.
+const dialectOf = (call: Call, file: string, text: string): { dialect?: Dialect } =>
+  call.name === 'zsh' || ZSH_FILE.test(file) || ZSH_SHEBANG.test(text.split('\n', 1)[0] ?? '')
+    ? { dialect: 'zsh' }
+    : {}
 export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
   const file = scriptFileOf(call, w.opts.cwd)
   const read = file === undefined ? undefined : readOf(w, file)
-  if (read !== undefined) {
-    return { text: read, base: undefined, file }
+  if (file !== undefined && read !== undefined) {
+    return { text: read, base: undefined, file, ...dialectOf(call, file, read) }
   }
   const exec = execFileOf(call, w.opts.cwd)
   const body = exec === undefined ? undefined : w.script.files?.get(exec)
   if (body !== undefined && isShScript(body)) {
-    return { text: body, base: undefined, file: exec }
+    return { text: body, base: undefined, file: exec, ...dialectOf(call, exec ?? '', body) }
   }
   const found = recipesOf(call, w.opts.cwd)
   const texts = found
