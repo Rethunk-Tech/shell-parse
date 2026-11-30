@@ -709,6 +709,23 @@ test('a repeat walk of the same command over the same script files is served fro
   expect(walk(`${body(2)}\nh299`).found[0]).not.toBe(first.found[0])
 })
 
+test('a kept walk is not served to a script whose alias of the same name expands differently', () => {
+  const names = (alias: string) => {
+    const script = scriptOf(
+      'll; bash /s/x.sh',
+      parse,
+      { aliases: new Map([['ll', alias]]), functions: new Map() },
+      { files: new Map([['/s/x.sh', 'echo hi']]), cwd: '/s' },
+    )
+    if (!script) {
+      throw new Error('unparsed')
+    }
+    return commandsOf(script, { cwd: '/s', home: '/h' }).map((c) => c.name)
+  }
+  expect(names('ls -l')).not.toContain('pkill')
+  expect(names('pkill node')).toContain('pkill')
+})
+
 const spelled = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
 
