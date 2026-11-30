@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `shell-parse` reads a Bash command as the calls a shell would run, from the JSON syntax tree of
-`shfmt --to-json` (mvdan/sh, 3.7.0). It spawns nothing and imports nothing outside `src/`: the caller runs
+`shfmt --to-json` (mvdan/sh, 3.14.1). It spawns nothing and imports nothing outside `src/`: the caller runs
 shfmt and passes each parse in.
 
 ## Shape
