@@ -723,6 +723,29 @@ test('a kept walk is not served to a script whose alias of the same name expands
   expect(names('pkill node')).toContain('pkill')
 })
 
+test('a kept walk is keyed by the known-call resolver, and replays the files it recorded', () => {
+  const walk = (known: () => string, command: string, cwd = '/s') => {
+    const script = scriptOf(command, parse, undefined, {
+      files: new Map([['/s/x.sh', 'echo hi']]),
+      cwd: '/s',
+    })
+    if (!script) {
+      throw new Error('unparsed')
+    }
+    const found = commandsOf(script, { cwd, home: '/h', known })
+    return { names: found.map((c) => c.name), script }
+  }
+  expect(walk(() => 'ls', '$(f) -l; bash /s/x.sh').names).toContain('ls')
+  expect(walk(() => 'pkill', '$(f) -l; bash /s/x.sh').names).toContain('pkill')
+  // A hit on the kept walk puts back the files that walk recorded (here under the walk's own cwd).
+  const cmd = "printf 'pkill node' > w.sh; bash w.sh"
+  const ls = () => 'ls'
+  const first = walk(ls, cmd, '/t')
+  const again = walk(ls, cmd, '/t')
+  expect(again.names).toEqual(first.names)
+  expect([...(again.script.files?.keys() ?? [])]).toContain('/t/w.sh')
+})
+
 const spelled = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
 
