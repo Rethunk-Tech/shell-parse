@@ -451,6 +451,7 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
 
 // A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
 type Parse = (text: string, dialect?: Dialect) => Node | undefined
+type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
 const missing = (script: Script) => walkScript(script, { cwd: script.cwd }).missing
 const complete = (script: Script, parse: Parse) => {
   const run = completing(script, missing)
@@ -461,10 +462,7 @@ const complete = (script: Script, parse: Parse) => {
   }
   return step.value
 }
-export const completeAsync = async (
-  script: Script,
-  parse: (text: string, dialect?: Dialect) => Promise<Node | undefined>,
-) => {
+export const completeAsync = async (script: Script, parse: AsyncParse) => {
   const run = completing(script, missing)
   let step = run.next()
   while (!step.done) {
@@ -492,7 +490,7 @@ export const scriptOf = (text: string, parse: Parse, env?: ShellEnv, read?: Read
 }
 export const scriptOfAsync = async (
   text: string,
-  parse: (text: string, dialect?: Dialect) => Promise<Node | undefined>,
+  parse: AsyncParse,
   env?: ShellEnv,
   read?: Read,
 ): Promise<Script | undefined> => {
