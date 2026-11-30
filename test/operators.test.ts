@@ -1,10 +1,16 @@
 import { expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { commandsOf, scriptOf } from '../src/shell.ts'
 import { parseJson } from '../src/shellNodes.ts'
 
-const NEW = `${homedir()}/.local/opt/shfmt-v3.14.1/shfmt`
+const OLD = '/usr/bin/shfmt'
+const opOf = (bin: string) =>
+  Bun.spawnSync([bin, '--to-json'], { stdin: Buffer.from('a|b') })
+    .stdout.toString()
+    .match(/"Op": (\S+?),?\n/)?.[1]
+// The old tree encodes operators as numbers, 3.13+ as strings.
+const HAS_OLD =
+  existsSync(OLD) && /^\d/.test(opOf(OLD) ?? '') && opOf('shfmt')?.startsWith('"') === true
 const walk = (bin: string, command: string) => {
   const parse = (text: string) =>
     parseJson(Bun.spawnSync([bin, '--to-json'], { stdin: Buffer.from(text) }).stdout.toString())
@@ -27,8 +33,8 @@ const COMMANDS = [
   '[[ $(a) == b && $(c) =~ d && -n $(e) ]]',
 ]
 
-test.skipIf(!existsSync(NEW))('shfmt 3.7.0 and 3.14.1 trees walk identically', () => {
+test.skipIf(!HAS_OLD)('shfmt 3.7.0 and 3.14.1 trees walk identically', () => {
   for (const c of COMMANDS) {
-    expect(walk(NEW, c), c).toEqual(walk('shfmt', c))
+    expect(walk('shfmt', c), c).toEqual(walk(OLD, c))
   }
 })
