@@ -63,25 +63,41 @@ export const DYN = '\u0000'
 // $!, the PID of a job this command started.
 export const LAST_JOB = '\u0001!'
 
-// shfmt's operator codes (mvdan/sh syntax tokens).
-const OP_AND = 10
-const OP_OR = 11
-const OP_PIPE = 12
-const OP_PIPE_ALL = 13
+// shfmt before 3.13 emits operators as mvdan/sh token codes, later versions as their source text; both
+// decode to the text. An unknown code or text decodes to '' (fail closed).
+const CODE_OPS = new Map<number, string>([
+  [10, '&&'],
+  [11, '||'],
+  [12, '|'],
+  [13, '|&'],
+  [84, '@'],
+  [110, '-v'],
+  [116, '-eq'],
+  [117, '-ne'],
+  [118, '-le'],
+  [119, '-ge'],
+  [120, '-lt'],
+  [121, '-gt'],
+])
 // The redirect operators in shfmt's order, from its first code on.
 const FIRST_REDIRECT = 54
 const REDIRECT_OPS = ['>', '>>', '<', '<>', '<&', '>&', '>|', '<<', '<<-', '<<<', '&>', '&>>']
+for (const [i, op] of REDIRECT_OPS.entries()) {
+  CODE_OPS.set(FIRST_REDIRECT + i, op)
+}
+const KNOWN_OPS = new Set(CODE_OPS.values())
+const decodeOp = (v: unknown) => {
+  const op = isNumber(v) ? CODE_OPS.get(v) : v
+  return isString(op) && KNOWN_OPS.has(op) ? op : ''
+}
+export const rawOp = (n: Node | undefined) => decodeOp(n?.Op)
+const CALL_OPS = new Set([...REDIRECT_OPS, '&&', '||', '|'])
 export const opName = (n: Node) => {
-  const op = num(n, 'Op')
-  if (op === OP_AND) {
-    return '&&'
+  const op = rawOp(n)
+  if (op === '|&') {
+    return '|'
   }
-  if (op === OP_OR) {
-    return '||'
-  }
-  return op === OP_PIPE || op === OP_PIPE_ALL
-    ? '|'
-    : (REDIRECT_OPS[(op ?? 0) - FIRST_REDIRECT] ?? '')
+  return CALL_OPS.has(op) ? op : ''
 }
 
 // shfmt counts bytes; JavaScript strings count UTF-16 units.

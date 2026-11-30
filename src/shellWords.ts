@@ -16,6 +16,7 @@ import {
   type Piece,
   type Pipe,
   type Redirect,
+  rawOp,
   type Script,
   spanOf,
   str,
@@ -89,7 +90,6 @@ export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 // An unquoted brace list or range expands to several words before the command runs.
 const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
 const EVALUATING = new Set(['ArithmCmd', 'LetClause', 'TestClause'])
-const PROMPT_EXPANSION = 84
 const COMPLEX_PARAM = ['Exp', 'Index', 'Length', 'Excl', 'Repl', 'Slice', 'Names', 'Width']
 const LOOKUP = /^-[vV]/u
 const POSITIONAL = /^[1-9]$/u
@@ -178,7 +178,7 @@ const isSourceZero = (p: Node) => {
 // when it sits in single quotes or in a variable.
 const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const exp = one(p, 'Exp')
-  if (exp?.Op === PROMPT_EXPANSION && str(many(one(exp, 'Word'), 'Parts')[0], 'Value') === 'P') {
+  if (rawOp(exp) === '@' && str(many(one(exp, 'Word'), 'Parts')[0], 'Value') === 'P') {
     evaluated(w, ctx, { Type: 'ParamExp', Param: one(p, 'Param') })
   }
   if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {

@@ -1,7 +1,7 @@
 // Text a shell evaluates as code: arithmetic, a test, a declared name and `${x@P}` run the `$(...)` they hold,
 // even when it sits in single quotes or in a variable.
 
-import { type Call, type Node, one, str, walkNodes } from './shellNodes.ts'
+import { type Call, type Node, one, rawOp, str, walkNodes } from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 
 export const EVALED = /\$\(|`/u
@@ -29,13 +29,13 @@ export const evaluated = (w: W, ctx: Ctx, n: unknown) =>
   })
 
 // In `[[ ]]` only the operands of the arithmetic comparisons (-eq -ne -le -ge -lt -gt) and of -v are evaluated as
-// code; a string comparison or `=~` reads its operands as text. Operator codes are shfmt's.
-const ARITH_TESTS = new Set([116, 117, 118, 119, 120, 121])
-const VAR_TEST = 110
+// code; a string comparison or `=~` reads its operands as text.
+const ARITH_TESTS = new Set(['-eq', '-ne', '-le', '-ge', '-lt', '-gt'])
+const VAR_TEST = '-v'
 const evaluatedTest = (w: W, ctx: Ctx, t: Node | undefined) => {
-  const op = t?.Op
+  const op = rawOp(t)
   if (t?.Type === 'BinaryTest') {
-    const each = ARITH_TESTS.has(op as number) ? evaluated : evaluatedTest
+    const each = ARITH_TESTS.has(op) ? evaluated : evaluatedTest
     each(w, ctx, one(t, 'X'))
     each(w, ctx, one(t, 'Y'))
   } else if (t?.Type === 'UnaryTest') {
