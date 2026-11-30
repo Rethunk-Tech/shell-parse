@@ -1,11 +1,11 @@
 #!/bin/sh
-# 3.7.0 is the release the Bash guards' syntax tree is read against. --dir prints the directory holding
+# 3.14.1 is the release the Bash guards' syntax tree is read against. --dir prints the directory holding
 # the binary, so CI can put it on PATH.
 set -eu
-VERSION=3.7.0
+VERSION=3.14.1
 # shellcheck source=scripts/pinned.sh
 . "$(dirname "$0")/pinned.sh"
-pinned shfmt "$VERSION" 0264c424278b18e22453fe523ec01a19805ce3b8ebf18eaf3aadc1edc23f42e3 \
+pinned shfmt "$VERSION" 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf \
   "https://github.com/mvdan/sh/releases/download/v${VERSION}/shfmt_v${VERSION}_linux_amd64"
 if [ "${1:-}" = --dir ]; then
   dirname "$bin"
