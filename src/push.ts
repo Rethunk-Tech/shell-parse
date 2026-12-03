@@ -3,10 +3,11 @@ import { gitVerb, isLongOpt } from './shellWords.ts'
 
 // Flags whose next word is their value, so a `-h` or `-n` there is data (`-o -n`).
 const VALUE_LONG = ['push-option', 'receive-pack', 'exec', 'repo', 'message']
+const ENDS_VALUE_LETTER = /[om]$/u
 const BUNDLE = /^-[A-Za-z]+$/u
 
 // The letters of a bundled short flag (`-fn`) up to the first one that takes a value, which swallows the rest.
-const bundled = (v: string | undefined): string[] => {
+export const bundled = (v: string | undefined): string[] => {
   if (v === undefined || !BUNDLE.test(v)) {
     return []
   }
@@ -17,29 +18,59 @@ const bundled = (v: string | undefined): string[] => {
 
 // Whether `v` takes the next word as its value: a long value flag (or a prefix of one), or a bundle
 // whose letters end on `o` or `m` (`-uo`).
-const takesValue = (v: string | undefined): boolean =>
+export const takesValue = (v: string | undefined): boolean =>
   v !== undefined &&
   !v.includes('=') &&
-  (VALUE_LONG.some((n) => isLongOpt(v, n)) || (BUNDLE.test(v) && /[om]$/u.test(v)))
+  (VALUE_LONG.some((n) => isLongOpt(v, n)) || (BUNDLE.test(v) && ENDS_VALUE_LETTER.test(v)))
 
-const named = (call: Call, bin: string) => call.name === bin || call.name.endsWith(`/${bin}`)
+const SUBTREE_VALUE = ['prefix', 'annotate', 'branch', 'onto', 'message']
 
-// The words after a call's push verb, when it runs one: `git push`, `rgit push`, `git-push`,
-// `git send-pack`, `git-send-pack` and `git subtree push` all send commits.
-const pushArgs = (call: Call): Word[] | undefined => {
-  if (named(call, 'git-push') || named(call, 'git-send-pack')) {
-    return call.argv.slice(1)
+// The index of `git subtree`'s subcommand among its words: its own options come first and `-P lib` / `--prefix lib`
+// take a value, so the first plain word is not always the subcommand.
+export const subtreeAt = (args: Word[]): number => {
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i]?.value ?? ''
+    if (
+      v === '-P' ||
+      v === '-b' ||
+      v === '-m' ||
+      (!v.includes('=') && SUBTREE_VALUE.some((n) => isLongOpt(v, n)))
+    ) {
+      i++
+    } else if (!v.startsWith('-')) {
+      return i
+    }
   }
+  return -1
+}
+
+export type PushForm = 'push' | 'send' | 'subtree'
+
+/** Which push verb a call runs: `git push`, `rgit push`, `git send-pack` or `git subtree push`. */
+export const pushForm = (call: Call): PushForm | undefined => {
   const g = gitVerb(call)
-  if (g?.verb === 'push' || g?.verb === 'send-pack') {
-    return call.argv.slice(g.at + 1)
+  if (g?.verb === 'push') {
+    return 'push'
+  }
+  if (g?.verb === 'send-pack') {
+    return 'send'
   }
   if (call.name === 'git' && g?.verb === 'subtree') {
     const args = call.argv.slice(g.at + 1)
-    const sub = args.findIndex((w) => !(w.value ?? '').startsWith('-'))
-    return args[sub]?.value === 'push' ? args : undefined
+    return args[subtreeAt(args)]?.value === 'push' ? 'subtree' : undefined
   }
   return undefined
+}
+
+// The words after a call's push verb.
+const pushArgs = (call: Call): Word[] | undefined => {
+  const form = pushForm(call)
+  const g = gitVerb(call)
+  if (form === undefined || g === undefined) {
+    return undefined
+  }
+  const args = call.argv.slice(g.at + 1)
+  return form === 'subtree' ? args.slice(subtreeAt(args) + 1) : args
 }
 
 /**

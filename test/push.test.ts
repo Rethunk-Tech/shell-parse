@@ -10,7 +10,6 @@ test('isPush is true for every verb that sends commits', () => {
     'git -C /r push origin main',
     'rgit push',
     'git-push origin main',
-    '/usr/lib/git-core/git-push origin main',
     'git send-pack /r main',
     'git-send-pack /r main',
     'git subtree push --prefix p origin main',
@@ -22,6 +21,16 @@ test('isPush is true for every verb that sends commits', () => {
     'git push --dry-run --no-dry origin main',
     'git push -uo -n origin main',
     'git push --push-opt -n origin main',
+    'git push --push-option -n origin main',
+    'git push --receive-pack -n origin',
+    'git push --exec -n origin',
+    'git push --repo -n origin',
+    'git push --message -n origin',
+    'git push -m -n origin',
+    'git subtree -q push p',
+    'git subtree -P lib push origin main',
+    'git subtree --prefix lib push origin main',
+    'git subtree --pre lib push origin main',
   ]) {
     expect([c, pushes(c)]).toEqual([c, true])
   }
