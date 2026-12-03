@@ -17,7 +17,7 @@ gate
 
 ## Exports
 
-nomad-hud and bosun vendor this module through their own `vendor-shell-parse` script. A new export needs a
+Only nomad-hud vendors this module, through its own `vendor-shell-parse` script. A new export needs a
 call site there, not a use for it here. Tests sit beside the code and import it by relative path, so they
 are not a reason to export anything.
 
