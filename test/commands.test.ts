@@ -923,7 +923,11 @@ test('cd under CDPATH, pushd/popd by index and cd - leave the directory unknown;
 })
 
 test('a git alias name matches in any case', () => {
-  const env = { aliases: new Map(), functions: new Map(), gitAliases: new Map([['rs', 'checkout']]) }
+  const env = {
+    aliases: new Map(),
+    functions: new Map(),
+    gitAliases: new Map([['rs', 'checkout']]),
+  }
   for (const c of [
     'git RS -- .',
     'git -c alias.CO=checkout CO -- .',
