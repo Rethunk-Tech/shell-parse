@@ -19,6 +19,9 @@ test('isPush is true for every verb that sends commits', () => {
     'git push --no-dry-run origin',
     'git push -n --no-dry-run',
     'git push -- -n',
+    'git push --dry-run --no-dry origin main',
+    'git push -uo -n origin main',
+    'git push --push-opt -n origin main',
   ]) {
     expect([c, pushes(c)]).toEqual([c, true])
   }

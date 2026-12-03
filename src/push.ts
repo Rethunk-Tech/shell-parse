@@ -1,16 +1,8 @@
 import type { Call, Word } from './shellNodes.ts'
-import { gitVerb } from './shellWords.ts'
+import { gitVerb, isLongOpt } from './shellWords.ts'
 
 // Flags whose next word is their value, so a `-h` or `-n` there is data (`-o -n`).
-const VALUE_FLAGS = new Set([
-  '-o',
-  '--push-option',
-  '--receive-pack',
-  '--exec',
-  '--repo',
-  '-m',
-  '--message',
-])
+const VALUE_LONG = ['push-option', 'receive-pack', 'exec', 'repo', 'message']
 const BUNDLE = /^-[A-Za-z]+$/u
 
 // The letters of a bundled short flag (`-fn`) up to the first one that takes a value, which swallows the rest.
@@ -22,6 +14,13 @@ const bundled = (v: string | undefined): string[] => {
   const stop = letters.findIndex((l) => l === 'o' || l === 'm')
   return stop < 0 ? letters : letters.slice(0, stop)
 }
+
+// Whether `v` takes the next word as its value: a long value flag (or a prefix of one), or a bundle
+// whose letters end on `o` or `m` (`-uo`).
+const takesValue = (v: string | undefined): boolean =>
+  v !== undefined &&
+  !v.includes('=') &&
+  (VALUE_LONG.some((n) => isLongOpt(v, n)) || (BUNDLE.test(v) && /[om]$/u.test(v)))
 
 const named = (call: Call, bin: string) => call.name === bin || call.name.endsWith(`/${bin}`)
 
@@ -57,16 +56,16 @@ export const isPush = (call: Call): boolean => {
     if (v === '--') {
       break
     }
-    if (VALUE_FLAGS.has(args[i - 1]?.value ?? '')) {
+    if (takesValue(args[i - 1]?.value)) {
       continue
     }
     const letters = bundled(v)
-    if (v === '--help' || letters.includes('h')) {
+    if ((v !== undefined && isLongOpt(v, 'help')) || letters.includes('h')) {
       return false
     }
-    if (v === '--dry-run' || letters.includes('n')) {
+    if ((v !== undefined && isLongOpt(v, 'dry-run')) || letters.includes('n')) {
       dry = true
-    } else if (v === '--no-dry-run') {
+    } else if (v !== undefined && isLongOpt(v, 'no-dry-run')) {
       dry = false
     }
   }
