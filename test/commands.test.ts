@@ -5,6 +5,7 @@ import { fdExec } from '../src/runners.ts'
 import { recipesOf, selectsWorkspace, workspacePatterns } from '../src/scriptFile.ts'
 import { commandsOf, completeAsync, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { DYN, type Script } from '../src/shellNodes.ts'
+import { gitVerb } from '../src/shellWords.ts'
 import { calls, parse, sh } from './parse.ts'
 
 const argv = (command: string) =>
@@ -919,4 +920,17 @@ test('cd under CDPATH, pushd/popd by index and cd - leave the directory unknown;
   expect(cwdOf('cd /v/w && cd g && rm x')).toBe('/v/w/g')
   expect(cwdOf('cd /v/w && CDPATH=/u cd ./g && rm x')).toBe('/v/w/g')
   expect(cwdOf('cd /v/w && CDPATH=/u cd /abs && rm x')).toBe('/abs')
+})
+
+test('a git alias name matches in any case', () => {
+  const env = { aliases: new Map(), functions: new Map(), gitAliases: new Map([['rs', 'checkout']]) }
+  for (const c of [
+    'git RS -- .',
+    'git -c alias.CO=checkout CO -- .',
+    'git -c ALIAS.co=checkout co -- .',
+    'git -c alias.co=checkout CO -- .',
+  ]) {
+    const verbs = commandsOf(sh(c, env), { cwd: '/s', home: '/h' }).map((x) => gitVerb(x)?.verb)
+    expect([c, verbs]).toEqual([c, expect.arrayContaining(['checkout'])])
+  }
 })
