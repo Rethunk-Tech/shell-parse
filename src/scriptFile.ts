@@ -148,7 +148,14 @@ const MAKE_LONGS = [
 const MAKE_OPTIONAL_NUMBER = new Set(['-j', '--jobs', '-l', '--load-average', '--max-load'])
 const DIGITS = /^\d/u
 // Short make flags that take a value, and the value-less ones -sC and -kf bundle ahead of them.
-const MAKE_SHORT: Record<string, string> = { C: 'C', f: 'f', E: 'E', o: 'skip', W: 'skip', I: 'skip' }
+const MAKE_SHORT: Record<string, string> = {
+  C: 'C',
+  f: 'f',
+  E: 'E',
+  o: 'skip',
+  W: 'skip',
+  I: 'skip',
+}
 // The make flag a word is: its kind (C, f, E or skip), its value, and whether the value was the next word.
 const makeFlag = (word: string, next: string) => {
   if (!word.startsWith('--')) {
@@ -267,13 +274,13 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
       )
 }
 // Each package manager's options that take the next word, and the ones that name the directory it runs in.
-const NPM_VALUE_FLAGS: Record<string, string[]> = {
+const NPM_VALUE_FLAGS: Record<string, string[]> & { npm: string[] } = {
   npm: ['--prefix', '-C', '--workspace', '-w', '--userconfig', '--cache', '--registry'],
   pnpm: ['-C', '--dir', '--filter', '-F', '--workspace-dir', '--config'],
   yarn: ['--cwd', '--cache-folder', '--registry'],
   bun: ['--cwd', '--filter', '-c', '--config', '--env-file', '--preload', '-r', '--registry'],
 }
-const NPM_LONGS = NPM_VALUE_FLAGS.npm?.filter((f) => f.startsWith('--')) ?? []
+const NPM_LONGS = NPM_VALUE_FLAGS.npm.filter((f) => f.startsWith('--'))
 const NPM_DIR_FLAGS = new Set(['--prefix', '-C', '--dir', '--cwd'])
 const NPM_WORKSPACE_FLAGS = new Set(['-w', '--workspace', '--filter', '-F'])
 const NPM_RUN = new Set(['run', 'run-script', 'rum', 'urn'])
@@ -355,7 +362,9 @@ const npmTargets = (name: string, [head, ...rest]: string[]) => {
     return []
   }
   if (NPM_RUN.has(head)) {
-    const at = rest.findIndex((w, k) => !(w.startsWith('-') || npmFlag(name, rest[k - 1] ?? '').valued))
+    const at = rest.findIndex(
+      (w, k) => !(w.startsWith('-') || npmFlag(name, rest[k - 1] ?? '').valued),
+    )
     return at < 0 ? [] : [rest[at] ?? '']
   }
   if (lifecycle !== undefined) {
