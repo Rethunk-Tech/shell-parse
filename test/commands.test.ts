@@ -72,7 +72,7 @@ test('a runner hands the command it runs to the guards, one test per runner', ()
     ['ltrace -fo /t pkill node', 'pkill node'],
     ['env -iu HOME pkill node', 'pkill node'],
     ['timeout -vs 9 5 pkill node', 'pkill node'],
-    ['nsenter -mt 1 pkill node', 'pkill node'],
+    ['nsenter -m -t 1 pkill node', 'pkill node'],
     ['nsenter --net pkill node', 'pkill node'],
     ['podman --cpu-profile /t unshare pkill node', 'pkill node'],
     ['podman --memory-profile /t unshare pkill node', 'pkill node'],

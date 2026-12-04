@@ -87,3 +87,20 @@ export const NSENTER_LONGS = [
   '--wd',
   '--wdns',
 ]
+// xargs's options that take a value.
+export const XARGS_VALUES = [
+  '-I',
+  '-n',
+  '-P',
+  '-d',
+  '-L',
+  '-s',
+  '-a',
+  '-E',
+  '--delimiter',
+  '--max-args',
+  '--max-procs',
+  '--max-chars',
+  '--arg-file',
+  '--process-slot-var',
+]

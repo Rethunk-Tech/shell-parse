@@ -18,41 +18,54 @@ export const envSplitAt = (words: Word[]) =>
   })
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 const SHORT_CLUSTER = /^-[A-Za-z0-9]+$/u
-// Words a short-flag cluster takes after it: a `bundles` letter ends it (`-dmS name` for getopt wrappers; screen's
-// `-pR` hands the rest of the word to `p`) and takes the next word only when it is last, an `each` letter takes
-// one word wherever it sits, and a session letter (`screen -dR job`) takes the next word that is not a flag,
-// unless an `S` names the session already.
+// Words a short-flag cluster takes after it: an `optional` letter ends it with no word (`xargs -eI`), a `bundles`
+// letter ends it (`-dmS name` for getopt wrappers; screen's `-pR` hands the rest of the word to `p`) and takes the
+// next word only when it is last, and an `each` letter takes one word wherever it sits. screen names its session
+// once: a session letter (`screen -dR job`) takes the next word that is not a flag as soon as it is read, and an
+// `S` takes its word, only while no session is named.
 const clusterExtra = (
   cluster: string,
   ahead: (string | undefined)[],
-  spec: Pick<WrapperSpec, 'bundles' | 'each' | 'session'>,
+  spec: Pick<WrapperSpec, 'bundles' | 'each' | 'session' | 'optional'>,
+  named: boolean,
 ) => {
   let words = 0
-  let session = false
+  let session = named
   for (const [k, c] of [...cluster].entries()) {
     if (k === 0) {
       continue
     }
-    if (spec.bundles?.includes(c)) {
-      return words + (k === cluster.length - 1 ? 1 : 0)
+    if (spec.optional?.includes(c)) {
+      return { words, named: session }
     }
-    words += Number(spec.each?.includes(c) === true)
-    session ||= spec.session?.includes(c) === true
+    if (spec.bundles?.includes(c)) {
+      return { words: words + (k === cluster.length - 1 ? 1 : 0), named: session }
+    }
+    const naming =
+      spec.session !== undefined &&
+      !session &&
+      (c === 'S' || (spec.session.includes(c) && ahead[words]?.startsWith('-') === false))
+    if (naming) {
+      words += 1
+      session = true
+    } else if (c !== 'S' || spec.session === undefined) {
+      words += Number(spec.each?.includes(c) === true)
+    }
   }
-  const named = cluster.includes('S')
-  return words + Number(session && !named && ahead[words]?.startsWith('-') === false)
+  return { words, named: session }
 }
 const skipOptions = (
   words: Word[],
   from: number,
   spec: Pick<
     WrapperSpec,
-    'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session'
+    'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session' | 'optional'
   >,
   env?: Map<string, string>,
 ) => {
   const { values, pairs = [], triples = [] } = spec
   let j = from
+  let sessionNamed = false
   while (j < words.length) {
     const word_ = words[j]
     const assign = env && ASSIGN_WORD.exec(word_?.text ?? '')?.groups
@@ -72,11 +85,14 @@ const skipOptions = (
       extra = 3
     }
     if (extra === 0 && v !== undefined && SHORT_CLUSTER.test(v)) {
-      extra = clusterExtra(
+      const cluster = clusterExtra(
         v,
         words.slice(j + 1, j + 5).map((w) => w.value),
         spec,
+        sessionNamed,
       )
+      extra = cluster.words
+      sessionNamed = cluster.named
     }
     j += 1 + extra
   }

@@ -1,5 +1,5 @@
 // The commands that run another command after their own options (sudo, env, timeout, uv run, ...). No engine imports.
-import { NSENTER_LONGS, STRACE_LONGS } from './wrapperLongs.ts'
+import { NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
 export const hasShellFlag = (words: { value?: string }[], from: number) => {
@@ -56,6 +56,8 @@ export interface WrapperSpec {
   bundles?: string
   // Letters that each take the next word, wherever they sit in a short cluster (`screen -tS title name`).
   each?: string
+  // Letters that take an optional argument attached, so they end a short cluster and take no word (`xargs -eI`).
+  optional?: string
   // Letters whose cluster takes the next word as an operand unless it starts with `-`, or an `S` is in it.
   session?: string
   // `-c CMD` / `--command CMD` right where the command would start hands CMD to a shell (`flock FILE -c CMD`).
@@ -117,6 +119,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--refresh-package',
         '--color',
         '--allow-insecure-host',
+        ...['--preview-features', '--preview-feature', '--python-preference', '--python-fetch'],
+        ...['--trusted-host', '--max-recursion-depth', '--config-settings'],
       ],
     },
   ],
@@ -131,6 +135,16 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         ...['--registry', '--https-proxy', '--http-proxy', '--no-proxy', '--reporter'],
         ...['--loglevel', '--test-pattern', '--changed-files-ignore-pattern'],
         '--workspace-concurrency',
+        ...[
+          '--prefix',
+          '--store',
+          '--userconfig',
+          '--cache-dir',
+          '--lockfile-dir',
+          '--modules-dir',
+        ],
+        ...['--virtual-store-dir', '--hoist-pattern', '--public-hoist-pattern'],
+        ...['--minimum-release-age-exclude', '--trust-policy-exclude'],
       ],
     },
   ],
@@ -200,22 +214,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'xargs',
     {
-      values: [
-        '-I',
-        '-n',
-        '-P',
-        '-d',
-        '-L',
-        '-s',
-        '-a',
-        '-E',
-        '--delimiter',
-        '--max-args',
-        '--max-procs',
-        '--max-chars',
-        '--arg-file',
-        '--process-slot-var',
-      ],
+      values: XARGS_VALUES,
+      optional: 'eil',
     },
   ],
   ['watch', { values: ['-n', '--interval', '-q', '--equexit', '-s', '--shotsdir'] }],
@@ -291,6 +291,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     'nsenter',
     {
       values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid', '-N', '--net-socket'],
+      optional: 'muinpCUTrwW',
     },
   ],
   ['firejail', { values: [] }],
