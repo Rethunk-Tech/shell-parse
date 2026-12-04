@@ -2,8 +2,9 @@ import type { Call, Word } from './shellNodes.ts'
 import { gitVerb, isLongOpt } from './shellWords.ts'
 
 // Flags whose next word is their value, so a `-h` or `-n` there is data (`-o -n`).
-const VALUE_LONG = ['push-option', 'receive-pack', 'exec', 'repo', 'message']
-const ENDS_VALUE_LETTER = /[om]$/u
+const VALUE_LONG = ['push-option', 'receive-pack', 'exec', 'repo', 'message', 'recurse-submodules']
+// A bundle whose first value letter is its last (`-uo`): an attached value (`-oci.skip`) is no next-word value.
+const ENDS_VALUE_LETTER = /^-[A-Za-lnp-z]*[om]$/u
 const BUNDLE = /^-[A-Za-z]+$/u
 
 // The letters of a bundled short flag (`-fn`) up to the first one that takes a value, which swallows the rest.
@@ -23,7 +24,7 @@ export const takesValue = (v: string | undefined): boolean =>
   !v.includes('=') &&
   (VALUE_LONG.some((n) => isLongOpt(v, n)) || (BUNDLE.test(v) && ENDS_VALUE_LETTER.test(v)))
 
-const SUBTREE_VALUE_BUNDLE = /^-[A-Za-z]*[Pbm]$/
+const SUBTREE_VALUE_BUNDLE = /^-[A-OQ-Zac-ln-z]*[Pbm]$/
 const SUBTREE_VALUE = ['prefix', 'annotate', 'branch', 'onto', 'message']
 
 // Whether a word of `git subtree` is an option taking the next word as its value (`-P lib`, `--prefix lib`).

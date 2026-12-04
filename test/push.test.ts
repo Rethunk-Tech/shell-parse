@@ -32,6 +32,10 @@ test('isPush is true for every verb that sends commits', () => {
     'git subtree --prefix lib push origin main',
     'git subtree --pre lib push origin main',
     'git subtree -qP lib push origin main',
+    'git subtree -Plib push origin main',
+    'git subtree -qPweb push origin main',
+    'git push -oci.skipo origin main',
+    'git push --recurse-submodules check origin main',
   ]) {
     expect([c, pushes(c)]).toEqual([c, true])
   }
@@ -64,6 +68,7 @@ test('subtreeTakesValue names the options of git subtree that take a value', () 
     ['-qP', true],
     ['--prefix', true],
     ['--pre', true],
+    ['-Plib', false],
     ['--prefix=lib', false],
     ['-q', false],
     ['lib', false],
