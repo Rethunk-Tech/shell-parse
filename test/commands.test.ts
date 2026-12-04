@@ -375,6 +375,30 @@ test('a script an env -C wrapper runs resolves its relative paths from that dire
   expect(cwdOfRm("env -C /d sh -c 'rm x'")).toBe('/d')
   expect(cwdOfRm("env --chdir=/d bash -c 'rm x'")).toBe('/d')
   expect(cwdOfRm("env FOO=1 sh -c 'rm x'")).toBe('/s')
+  expect(cwdOfRm("env --chd=/d bash -c 'rm x'")).toBe('/d')
+  expect(cwdOfRm("env --c /d bash -c 'rm x'")).toBe('/d')
+})
+
+test('an abbreviated long option still hands the runner its command', () => {
+  for (const c of [
+    "git rebase --exe 'git push origin main' HEAD~1",
+    "git fetch --upload='git push origin main' .",
+    "env --split 'git push origin main'",
+    "script -q --comm 'git push origin main' /dev/null",
+    "script -q --c 'git push origin main' /dev/null",
+    "nix-shell --ru 'git push origin main'",
+  ]) {
+    expect([c, argv(c)]).toEqual([c, expect.arrayContaining(['git push origin main'])])
+  }
+})
+
+test('tmux run-shell -d and new-session -f take a value, not the command', () => {
+  for (const c of [
+    "tmux run-shell -d 1 'git push origin main'",
+    "tmux new-session -d -f no-output 'git push origin main'",
+  ]) {
+    expect([c, argv(c)]).toEqual([c, expect.arrayContaining(['git push origin main'])])
+  }
 })
 
 test('writesRedirect is true for a file written, false for a descriptor copy or close', () => {

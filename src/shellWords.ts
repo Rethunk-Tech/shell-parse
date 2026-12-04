@@ -2,6 +2,7 @@
 // and the wrappers that run another command. No engine imports.
 
 import { ansiC } from './ansi.ts'
+import { longOptName } from './longOpt.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
@@ -330,9 +331,10 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[]) => {
 const skipOptions = (
   words: Word[],
   from: number,
-  { values, pairs = [], triples = [] }: Pick<WrapperSpec, 'values' | 'pairs' | 'triples'>,
+  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs'>,
   env?: Map<string, string>,
 ) => {
+  const { values, pairs = [], triples = [] } = spec
   let j = from
   while (j < words.length) {
     const word_ = words[j]
@@ -345,7 +347,7 @@ const skipOptions = (
     } else if (v === undefined || !v.startsWith('-') || v === '-') {
       return j
     }
-    const named = v ?? ''
+    const named = (!v?.includes('=') && longOptName(v ?? '', spec.longs ?? [])) || (v ?? '')
     let extra = Number(values.includes(named))
     if (pairs.includes(named)) {
       extra = 2

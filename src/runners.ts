@@ -1,8 +1,10 @@
 // Commands that run another command or script from their own arguments (find -exec, env -S, trap,
 // flock, su -c, script -c, parallel, git submodule foreach, git rebase -x). No engine imports.
+
+import { longOptName } from './longOpt.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { gitVerb, joinPath } from './shellWords.ts'
-import { hasShellFlag, SHELL_FLAGS } from './wrappers.ts'
+import { ENV_LONGS, hasShellFlag, SHELL_FLAGS } from './wrappers.ts'
 
 const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
 // The words as the outer shell hands them to a wrapped program: a word it expands to a known value is that value,
@@ -50,6 +52,25 @@ export const FD_EXEC = new Set(['-x', '--exec', '-X', '--exec-batch'])
 // `-HX rm`: the exec flag ends a short-option cluster; `--exec=rm` carries its first word attached.
 const FD_EXEC_CLUSTER = /^-[A-Za-z]*[xX]$/u
 const FD_EXEC_ATTACHED = /^--exec(?:-batch)?=(?<first>.*)$/su
+// util-linux script's long options.
+const SCRIPT_LONGS = [
+  '--append',
+  '--command',
+  '--echo',
+  '--return',
+  '--log-in',
+  '--log-out',
+  '--log-io',
+  '--log-timing',
+  '--logging-format',
+  '--flush',
+  '--force',
+  '--quiet',
+  '--timing',
+  '--output-limit',
+  '--help',
+  '--version',
+]
 const SCRIPT_FLAG = new Set(['-c', '--command', '-x', '--exec'])
 const FILTERS = new Set([
   '--env-filter',
@@ -92,10 +113,15 @@ const optionValue = (words: Word[], names: Set<string>) =>
       return [{ text: attached, base: undefined }]
     }
     const eq = v.indexOf('=')
-    if (eq > 0 && names.has(v.slice(0, eq))) {
+    const head = eq > 0 ? v.slice(0, eq) : v
+    const name = names.has(head) ? head : longOptName(head, [...names])
+    if (name === undefined || !names.has(name)) {
+      return []
+    }
+    if (eq > 0) {
       return [{ text: v.slice(eq + 1), base: undefined }]
     }
-    return names.has(v) && next ? [next.script] : []
+    return next ? [next.script] : []
   })
 // The scripts a git subcommand hands a shell: foreach, rebase --exec, bisect run, filter-branch filters, a
 // diff tool's command, and a local transport's helper programs.
@@ -209,6 +235,13 @@ const fdPieces = (args: Word[]): Piece[] => {
 }
 // tmux options and per-command flags that take a value, so it is not read as the shell command.
 const TMUX_VALUE_FLAG = new Set(['-c', '-e', '-F', '-n', '-s', '-t', '-x', '-y', '-N', '-l', '-T'])
+// run-shell's -d is a delay and new-session's -f its client flags, while `new-session -d` is a switch.
+const TMUX_VERB_VALUE_FLAG = new Map([
+  ['run-shell', '-d'],
+  ['run', '-d'],
+  ['new-session', '-f'],
+  ['new', '-f'],
+])
 const TMUX_BACKGROUND = /^-[A-Za-z]*b/u
 const TMUX_WAITS = new Set(['run-shell', 'run', 'if-shell', 'if'])
 const TMUX_RUNS = new Set([
@@ -235,11 +268,13 @@ const tmuxPieces = (args: Word[]): Piece[] => {
   if (at < 0) {
     return []
   }
+  const verb = args[at]?.value ?? ''
+  const own = TMUX_VERB_VALUE_FLAG.get(verb)
   const words = args.slice(at + 1).filter((a, i, rest) => {
     const v = a.value ?? ''
-    return !(v.startsWith('-') || TMUX_VALUE_FLAG.has(rest[i - 1]?.value ?? ''))
+    const prev = rest[i - 1]?.value ?? ''
+    return !(v.startsWith('-') || TMUX_VALUE_FLAG.has(prev) || prev === own)
   })
-  const verb = args[at]?.value ?? ''
   // run-shell and if-shell hold the client until the command ends, unless -b; the rest start detached.
   const waits =
     TMUX_WAITS.has(verb) && !args.slice(at + 1).some((a) => TMUX_BACKGROUND.test(a.value ?? ''))
@@ -363,9 +398,10 @@ export const runnerPieces = (call: Call): Piece[] => {
     args.forEach((a, i) => {
       const v = a.value ?? ''
       const next = args[i + 1]
-      if (v.startsWith('--command=')) {
-        pieces.push({ text: v.slice('--command='.length), base: undefined })
-      } else if ((v === '--command' || SCRIPT_C.test(v)) && next) {
+      const long = longOptName(v, SCRIPT_LONGS) === '--command'
+      if (long && v.includes('=')) {
+        pieces.push({ text: v.slice(v.indexOf('=') + 1), base: undefined })
+      } else if ((long || SCRIPT_C.test(v)) && next && !v.includes('=')) {
         pieces.push(next.script)
       }
     })
@@ -391,7 +427,8 @@ export const runnerPieces = (call: Call): Piece[] => {
   return pieces.filter((p) => p.text.trim() !== '')
 }
 // `env -C dir cmd` and `env --chdir=dir cmd` run cmd in dir.
-const CHDIR_ATTACHED = /^--chdir=(?<dir>.*)$/su
+const CHDIR_ATTACHED = /^(?<name>--[a-zA-Z][a-z-]*)=(?<dir>.*)$/su
+const isChdir = (v: string) => longOptName(v, ENV_LONGS) === '--chdir'
 export const wrapperCwd = (wrappers: Wrapper[], cwd: string | undefined) => {
   let at = cwd
   for (const { name, words } of wrappers) {
@@ -400,9 +437,11 @@ export const wrapperCwd = (wrappers: Wrapper[], cwd: string | undefined) => {
     }
     for (const [i, w] of words.entries()) {
       const v = w.value ?? ''
-      const spaced = v === '-C' || v === '--chdir'
-      const dir = spaced ? words[i + 1]?.value : CHDIR_ATTACHED.exec(v)?.groups?.dir
-      if (i > 0 && (spaced || CHDIR_ATTACHED.test(v))) {
+      const spaced = v === '-C' || (!v.includes('=') && isChdir(v))
+      const attached = CHDIR_ATTACHED.exec(v)?.groups
+      const attachedChdir = attached?.name !== undefined && isChdir(attached.name)
+      const dir = spaced ? words[i + 1]?.value : attached?.dir
+      if (i > 0 && (spaced || attachedChdir)) {
         at = dir === undefined || dir === '-' ? undefined : joinPath(at, dir)
       }
     }

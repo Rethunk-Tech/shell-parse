@@ -7,12 +7,29 @@ export const hasShellFlag = (words: { value?: string }[], from: number) => {
     .slice(from, dashes < 0 ? undefined : dashes)
     .some((w) => SHELL_FLAGS.has(w.value ?? '') || (w.value ?? '').startsWith('--command='))
 }
+export const ENV_LONGS = [
+  '--ignore-environment',
+  '--null',
+  '--unset',
+  '--chdir',
+  '--split-string',
+  '--debug',
+  '--argv0',
+  '--block-signal',
+  '--default-signal',
+  '--ignore-signal',
+  '--list-signal-handling',
+  '--help',
+  '--version',
+]
 // Commands that run the command after their own options, with the options that take a value, and
 // how many words (timeout's duration) sit between those and the command. `sub` is the subcommand that runs it
 // (`uv run`, `pnpm exec`); `dashes` means the command follows the first `--` when there is one (`mise exec
 // node@20 -- cmd`), the words before it being options and tool names.
 export interface WrapperSpec {
   values: string[]
+  // Every long option of the command, when it takes abbreviations (`env --chd`).
+  longs?: string[]
   lead?: number
   sub?: string
   // A second spelling of `sub` (`mise x`).
@@ -87,7 +104,13 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['chronic', { values: [] }],
   ['sudo', { values: ['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '-T'] }],
   ['doas', { values: ['-u', '-C'] }],
-  ['env', { values: ['-u', '-C', '-S', '--unset', '--chdir', '--split-string'] }],
+  [
+    'env',
+    {
+      values: ['-u', '-C', '-S', '--unset', '--chdir', '--split-string'],
+      longs: ENV_LONGS,
+    },
+  ],
   ['command', { values: [] }],
   ['builtin', { values: [] }],
   ['exec', { values: ['-a'] }],
