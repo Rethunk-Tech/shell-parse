@@ -315,15 +315,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'flock',
     {
-      values: [
-        '-w',
-        '--wait',
-        '--timeout',
-        '-E',
-        '--conflict-exit-code',
-        '--start',
-        '--length',
-      ],
+      values: ['-w', '--wait', '--timeout', '-E', '--conflict-exit-code', '--start', '--length'],
       lead: 1,
       shellAfter: true,
     },

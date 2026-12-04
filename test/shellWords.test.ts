@@ -547,19 +547,6 @@ test('peel unwraps the remaining wrappers and leaves a lone - as the command', (
     wrappers: ['flock'],
     argv: ['git'],
   })
-  // flock reads -c only after the lock file, and then runs a shell, not a command.
-  expect(wrap([wd('flock'), wd('/lock'), wd('-c'), wd('true')])).toEqual({
-    wrappers: [],
-    argv: ['flock', '/lock', '-c', 'true', 'git'],
-  })
-  expect(wrap([wd('flock'), wd('/lock'), wd('--command=true')])).toEqual({
-    wrappers: [],
-    argv: ['flock', '/lock', '--command=true', 'git'],
-  })
-  expect(wrap([wd('flock'), wd('/lock')], [wd('git'), wd('-c'), wd('a=b')])).toEqual({
-    wrappers: ['flock'],
-    argv: ['git', '-c', 'a=b'],
-  })
   expect(
     gitVerb(
       asCall([
@@ -574,6 +561,25 @@ test('peel unwraps the remaining wrappers and leaves a lone - as the command', (
       ]),
     ),
   ).toEqual({ verb: 'push', at: 7 })
+})
+
+test('flock hands -c CMD, right after the lock file, to a shell instead of running it', () => {
+  const wrap = (head: Word[], cmd = [wd('git')]) => {
+    const p = peel([...head, ...cmd])
+    return { wrappers: p.wrappers.map((x) => x.name), argv: p.argv.map((a) => a.text) }
+  }
+  expect(wrap([wd('flock'), wd('/lock'), wd('-c'), wd('true')])).toEqual({
+    wrappers: [],
+    argv: ['flock', '/lock', '-c', 'true', 'git'],
+  })
+  expect(wrap([wd('flock'), wd('/lock'), wd('--command=true')])).toEqual({
+    wrappers: [],
+    argv: ['flock', '/lock', '--command=true', 'git'],
+  })
+  expect(wrap([wd('flock'), wd('/lock')], [wd('git'), wd('-c'), wd('a=b')])).toEqual({
+    wrappers: ['flock'],
+    argv: ['git', '-c', 'a=b'],
+  })
 })
 
 test('isLongOpt matches a unique -- prefix; hasShort reads a letter in a group', () => {
