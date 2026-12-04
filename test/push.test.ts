@@ -76,3 +76,36 @@ test('subtreeTakesValue names the options of git subtree that take a value', () 
     expect([v, subtreeTakesValue(v)]).toEqual([v, want])
   }
 })
+
+test('pnpm takes a value letter at the end of a short cluster', () => {
+  for (const c of [
+    'pnpm exec -rC . git push',
+    'pnpm -yC . exec git push',
+    'pnpm -rF x exec git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})
+
+test('env -S text is read by env itself: its options, escapes and variables', () => {
+  for (const c of [
+    'env -S "-u" X git push',
+    'env -S"-u" X git push',
+    'env --split-string=-u X git push',
+    'env -S "-C" / git push',
+    'env -S "--unset" X git push',
+    "env -S 'git\\_push'",
+    'env -S \'"git"\\_push\'',
+    `X=git env -S '\${X} push'`,
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes('env -S echo git push --force')).toBe(false)
+  expect(pushes("env -S 'echo a\\\\_git push'")).toBe(false)
+})
+
+test('chrt takes a -- after its priority', () => {
+  for (const c of ['chrt -b 0 -- git push', 'chrt -o 0 -- git push', 'chrt -b -- 0 -- git push']) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})

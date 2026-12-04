@@ -2,8 +2,20 @@
 // words (timeout's duration). No engine imports.
 import { longOptName } from './longOpt.ts'
 import type { Word } from './shellNodes.ts'
-import { hasShellFlag, type WrapperSpec } from './wrappers.ts'
+import { ENV_LONGS, hasShellFlag, type WrapperSpec } from './wrappers.ts'
 
+const ENV_SPLIT_WORD = /^-[iv0]*S/u
+// The word among env's own options that gives it a split string (`-S`, `-iS'text'`, `--split-string=text`), or -1.
+export const envSplitAt = (words: Word[]) =>
+  words.findIndex((w) => {
+    const v = w.value ?? ''
+    const eq = v.indexOf('=')
+    return (
+      ENV_SPLIT_WORD.test(v) ||
+      (v.startsWith('--') &&
+        longOptName(eq > 0 ? v.slice(0, eq) : v, ENV_LONGS) === '--split-string')
+    )
+  })
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 const SHORT_CLUSTER = /^-[A-Za-z0-9]+$/u
 // Words a short-flag cluster takes after it: a `bundles` letter ends it (`-dmS name` for getopt wrappers; screen's

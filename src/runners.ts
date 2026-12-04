@@ -1,6 +1,7 @@
 // Commands that run another command or script from their own arguments (find -exec, env -S, trap,
 // flock, su -c, script -c, parallel, git submodule foreach, git rebase -x). No engine imports.
 
+import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { gitVerb, joinPath } from './shellWords.ts'
@@ -97,8 +98,6 @@ const attachedExec = (words: Word[]) =>
     }
     return [{ text: cmd, base: undefined }]
   })
-// env's -S takes its script attached too: `-S'git stash'`, `-vS'git stash'`.
-const ENV_SPLIT = /^-[iv0]*S(?<script>.+)$/su
 // `-iS` / `-vS` with the script in the next word.
 const ENV_SPLIT_CLUSTER = /^-[iv0]+S$/u
 const optionValue = (words: Word[], names: Set<string>) =>
@@ -337,16 +336,6 @@ const packageRunnerPieces = (call: Call, args: Word[]): Piece[] => {
   return [...pieces, joinedRaw(runnerWords(args, verb + 1))]
 }
 const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
-  if (w.name === 'env') {
-    // The command words follow the split string's own arguments, so the command it names is the join.
-    const pieces = optionValue(w.words, new Set(['-S', '--split-string']))
-    const last = pieces.at(-1)
-    if (!last || command.length === 0) {
-      return pieces
-    }
-    const text = [last.text, ...command.map((a) => a.value ?? a.raw)].join(' ')
-    return [...pieces.slice(0, -1), { text, base: undefined }]
-  }
   if (w.name === 'watch' && !w.words.some((a) => a.value === '-x' || a.value === '--exec')) {
     // Without -x, watch hands its command words to `sh -c`.
     const [only] = command
@@ -379,7 +368,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   const pieces: Piece[] = []
   pieces.push(...call.wrappers.flatMap((w) => wrapperPieces(w, call.argv)))
   if (call.name === 'env') {
-    pieces.push(...optionValue(args, new Set(['-S', '--split-string'])))
+    pieces.push(...envSplitPieces(call, args))
   } else if (call.name === 'mapfile' || call.name === 'readarray') {
     // -C CALLBACK is evaluated as shell code every -c lines.
     pieces.push(...attachedCallback(args))

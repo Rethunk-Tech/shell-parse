@@ -27,7 +27,7 @@ import {
   walkNodes,
 } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
-import { ASSIGN_WORD, commandAt } from './wrapperOptions.ts'
+import { ASSIGN_WORD, commandAt, envSplitAt } from './wrapperOptions.ts'
 import { WRAPPERS } from './wrappers.ts'
 
 export { ASSIGN_WORD }
@@ -341,7 +341,8 @@ export const peel = (words: Word[]) => {
     }
     const env = name === 'env' ? assigns : undefined
     const j = commandAt(words, i, spec, env)
-    if (j < 0 || j >= words.length) {
+    // env runs its split string, read with env's own options, and none of the words after it on their own.
+    if (j < 0 || j >= words.length || (env && envSplitAt(words.slice(i + 1, j)) >= 0)) {
       break
     }
     wrappers.push({ name, words: words.slice(i, j) })
