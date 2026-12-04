@@ -147,19 +147,32 @@ const MAKE_LONGS = [
 ]
 const MAKE_OPTIONAL_NUMBER = new Set(['-j', '--jobs', '-l', '--load-average', '--max-load'])
 const DIGITS = /^\d/u
+// Short make flags that take a value, and the value-less ones -sC and -kf bundle ahead of them.
+const MAKE_SHORT: Record<string, string> = { C: 'C', f: 'f', E: 'E', o: 'skip', W: 'skip', I: 'skip' }
 // The make flag a word is: its kind (C, f, E or skip), its value, and whether the value was the next word.
 const makeFlag = (word: string, next: string) => {
-  const v = word.startsWith('--')
-    ? `${longOptName(word, MAKE_LONGS) ?? word.split('=')[0]}${word.includes('=') ? word.slice(word.indexOf('=')) : ''}`
-    : word
+  if (!word.startsWith('--')) {
+    if (!word.startsWith('-') || word === '-') {
+      return
+    }
+    for (let k = 1; k < word.length; k++) {
+      const kind = MAKE_SHORT[word[k] ?? '']
+      if (kind !== undefined) {
+        return k + 1 < word.length
+          ? { kind, value: word.slice(k + 1), used: 0 }
+          : { kind, value: next, used: 1 }
+      }
+    }
+    return
+  }
+  const v = `${longOptName(word, MAKE_LONGS) ?? word.split('=')[0]}${word.includes('=') ? word.slice(word.indexOf('=')) : ''}`
   for (const [kind, names] of Object.entries(MAKE_FLAG_VALUES)) {
-    for (const n of names) {
-      const long = n.startsWith('--')
+    for (const n of names.filter((x) => x.startsWith('--'))) {
       if (v === n) {
         return { kind, value: next, used: 1 }
       }
-      if (long ? v.startsWith(`${n}=`) : v.startsWith(n) && v.length > n.length) {
-        return { kind, value: v.slice(n.length + (long ? 1 : 0)), used: 0 }
+      if (v.startsWith(`${n}=`)) {
+        return { kind, value: v.slice(n.length + 1), used: 0 }
       }
     }
   }
@@ -185,9 +198,10 @@ const makeCommandLine = (words: string[], dir: string) => {
   const targets: string[] = []
   const vars: string[] = []
   for (let i = 0; i < words.length; i++) {
-    const v = words[i] ?? ''
+    const given = words[i] ?? ''
     const next = words[i + 1] ?? ''
-    const flag = makeFlag(v, next)
+    const flag = makeFlag(given, next)
+    const v = (!given.includes('=') && longOptName(given, MAKE_LONGS)) || given
     if (flag?.kind === 'C') {
       where = joinPath(where, flag.value) ?? where
     }
@@ -230,6 +244,8 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
     const v = words[i] ?? ''
     if (v.startsWith('--justfile=')) {
       file = v.slice('--justfile='.length)
+    } else if (v.startsWith('-f') && !v.startsWith('--') && v.length > 2) {
+      file = v.slice(v.startsWith('-f=') ? 3 : 2)
     } else if (v === '-f' || v === '--justfile') {
       file = words[i + 1] ?? file
       i += 1
@@ -257,6 +273,7 @@ const NPM_VALUE_FLAGS: Record<string, string[]> = {
   yarn: ['--cwd', '--cache-folder', '--registry'],
   bun: ['--cwd', '--filter', '-c', '--config', '--env-file', '--preload', '-r', '--registry'],
 }
+const NPM_LONGS = NPM_VALUE_FLAGS.npm?.filter((f) => f.startsWith('--')) ?? []
 const NPM_DIR_FLAGS = new Set(['--prefix', '-C', '--dir', '--cwd'])
 const NPM_WORKSPACE_FLAGS = new Set(['-w', '--workspace', '--filter', '-F'])
 const NPM_RUN = new Set(['run', 'run-script', 'rum', 'urn'])
@@ -296,37 +313,49 @@ const BUN_COMMANDS = new Set(
     ' ',
   ),
 )
-// A package manager's leading options: where they point it, and the words from its command on.
+// The value option a word is for `name` (npm abbreviates long ones): its full name and attached value.
+const npmFlag = (name: string, word: string) => {
+  const [head = '', attached] = word.split('=')
+  const flag = name === 'npm' ? (longOptName(head, NPM_LONGS) ?? head) : head
+  return { flag, attached, valued: (NPM_VALUE_FLAGS[name] ?? []).includes(flag) }
+}
+// A package manager's options: where they point it, and the words from its command on. npm also reads
+// options after its command; the others hand those to the script.
 const npmOptions = (name: string, words: string[], dir: string) => {
   let where = dir
   const workspaces: string[] = []
+  const read = (k: number) => {
+    const { flag, attached, valued } = npmFlag(name, words[k] ?? '')
+    if (!valued) {
+      return 1
+    }
+    const value = attached ?? words[k + 1]
+    if (NPM_WORKSPACE_FLAGS.has(flag) && value !== undefined) {
+      workspaces.push(value)
+    }
+    where = NPM_DIR_FLAGS.has(flag) ? (joinPath(where, value ?? '') ?? where) : where
+    return attached === undefined ? 2 : 1
+  }
   let i = 0
-  const valued = NPM_VALUE_FLAGS[name] ?? []
   while (i < words.length && words[i]?.startsWith('-')) {
-    const [flag = '', attached] = (words[i] ?? '').split('=')
-    if (valued.includes(flag)) {
-      if (NPM_WORKSPACE_FLAGS.has(flag) && (attached ?? words[i + 1]) !== undefined) {
-        workspaces.push(attached ?? words[i + 1] ?? '')
-      }
-      where = NPM_DIR_FLAGS.has(flag)
-        ? (joinPath(where, attached ?? words[i + 1] ?? '') ?? where)
-        : where
-      i += attached === undefined ? 2 : 1
-    } else {
-      i += 1
+    i += read(i)
+  }
+  if (name === 'npm') {
+    const end = words.indexOf('--', i)
+    for (let k = i + 1; k < (end < 0 ? words.length : end); ) {
+      k += read(k)
     }
   }
   return { where, workspaces, words: words.slice(i) }
 }
 // The scripts a package manager command runs.
 const npmTargets = (name: string, [head, ...rest]: string[]) => {
-  const valued = NPM_VALUE_FLAGS[name] ?? []
   const lifecycle = NPM_LIFECYCLE_VERBS[NPM_VERB_ALIASES[head ?? ''] ?? head ?? '']
   if (head === undefined) {
     return []
   }
   if (NPM_RUN.has(head)) {
-    const at = rest.findIndex((w, k) => !(w.startsWith('-') || valued.includes(rest[k - 1] ?? '')))
+    const at = rest.findIndex((w, k) => !(w.startsWith('-') || npmFlag(name, rest[k - 1] ?? '').valued))
     return at < 0 ? [] : [rest[at] ?? '']
   }
   if (lifecycle !== undefined) {
