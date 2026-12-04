@@ -2,6 +2,7 @@
 // whose shebang names an sh-family shell (or that has none, which sh runs), or a task runner's recipe
 // (`make ship`, `npm run ship`, `just ship`) the caller read from the Makefile, package.json or justfile.
 // No engine imports.
+import { longOptName } from './longOpt.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
 import { joinPath, SHELLS, scriptFileOf, type W } from './shellWords.ts'
 
@@ -100,10 +101,57 @@ const MAKE_FLAG_VALUES: Record<string, string[]> = {
     '--include-dir',
   ],
 }
+// Every long option make has, for resolving an abbreviation (`--dir` is `--directory`) as getopt_long does.
+const MAKE_LONGS = [
+  '--always-make',
+  '--assume-new',
+  '--assume-old',
+  '--check-symlink-times',
+  '--debug',
+  '--directory',
+  '--dry-run',
+  '--environment-overrides',
+  '--eval',
+  '--file',
+  '--help',
+  '--ignore-errors',
+  '--include-dir',
+  '--jobs',
+  '--jobserver-style',
+  '--just-print',
+  '--keep-going',
+  '--load-average',
+  '--makefile',
+  '--max-load',
+  '--new-file',
+  '--no-builtin-rules',
+  '--no-builtin-variables',
+  '--no-keep-going',
+  '--no-print-directory',
+  '--no-silent',
+  '--old-file',
+  '--output-sync',
+  '--print-data-base',
+  '--print-directory',
+  '--question',
+  '--quiet',
+  '--recon',
+  '--shuffle',
+  '--silent',
+  '--stop',
+  '--touch',
+  '--trace',
+  '--version',
+  '--warn-undefined-variables',
+  '--what-if',
+]
 const MAKE_OPTIONAL_NUMBER = new Set(['-j', '--jobs', '-l', '--load-average', '--max-load'])
 const DIGITS = /^\d/u
 // The make flag a word is: its kind (C, f, E or skip), its value, and whether the value was the next word.
-const makeFlag = (v: string, next: string) => {
+const makeFlag = (word: string, next: string) => {
+  const v = word.startsWith('--')
+    ? `${longOptName(word, MAKE_LONGS) ?? word.split('=')[0]}${word.includes('=') ? word.slice(word.indexOf('=')) : ''}`
+    : word
   for (const [kind, names] of Object.entries(MAKE_FLAG_VALUES)) {
     for (const n of names) {
       const long = n.startsWith('--')
