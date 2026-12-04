@@ -47,6 +47,10 @@ export interface WrapperSpec {
   triples?: string[]
   // Options that name what `lead` would count (`taskset -c LIST cmd` has no mask word).
   leadUnless?: string[]
+  // Short-option letters whose value is the next word when they end a cluster (`screen -dmS name`).
+  bundles?: string
+  // `-c CMD` / `--command CMD` right where the command would start hands CMD to a shell (`flock FILE -c CMD`).
+  shellAfter?: boolean
 }
 export const WRAPPERS = new Map<string, WrapperSpec>([
   [
@@ -173,8 +177,29 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['watch', { values: ['-n', '--interval', '-q', '--equexit', '-s', '--shotsdir'] }],
   ['busybox', { values: [] }],
   ['unbuffer', { values: [] }],
-  ['strace', { values: ['-o', '-e', '-p', '-s', '-u', '-E', '-P', '-b', '-I'] }],
-  ['ltrace', { values: ['-o', '-e', '-p', '-s', '-u', '-n'] }],
+  [
+    'strace',
+    {
+      values: [
+        ...['-o', '-e', '-p', '-s', '-u', '-E', '-P', '-b', '-I', '-a', '-X', '-O', '-S', '-U'],
+        ...['--output', '--attach', '--user', '--env', '--trace-path', '--detach-on'],
+        ...['--interruptible', '--columns', '--argv0', '--trace', '--signal', '--status'],
+        ...['--trace-fds', '--abbrev', '--verbose', '--raw', '--read', '--write', '--kvm'],
+        ...['--namespace', '--inject', '--fault', '--string-limit', '--const-print-style'],
+        ...['--summary-syscall-overhead', '--summary-sort-by', '--summary-columns'],
+        ...['--syscall-limit', '--stack-trace-frame-limit'],
+      ],
+    },
+  ],
+  [
+    'ltrace',
+    {
+      values: [
+        ...['-o', '-e', '-p', '-s', '-u', '-n', '-a', '-A', '-D', '-F', '-l', '-w', '-x'],
+        ...['--output', '--align', '--indent', '--config', '--library', '--where', '--debug'],
+      ],
+    },
+  ],
   ['valgrind', { values: [] }],
   ['unshare', { values: [] }],
   ['pkexec', { values: ['--user'] }],
@@ -278,11 +303,14 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--storage-opt',
         '--log-level',
         '-c',
-        '-r',
+        ...['--cdi-spec-dir', '--cgroup-manager', '--config', '--conmon', '--events-backend'],
+        ...['--hooks-dir', '--imagestore', '--module', '--network-cmd-path', '--out'],
+        ...['--network-config-dir', '--runtime', '--runtime-flag', '--ssh', '--tmpdir'],
+        ...['--volumepath', '--identity', '--url', '--tls-ca', '--tls-cert', '--tls-key'],
       ],
     },
   ],
-  ['screen', { values: ['-S', '-dmS', '-DmS', '-t', '-c', '-p', '-e', '-h', '-T', '-s'] }],
+  ['screen', { values: ['-Logfile'], bundles: 'ScehpstT' }],
   ['chrt', { values: [], lead: 1 }],
   [
     'flock',
@@ -293,12 +321,11 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--timeout',
         '-E',
         '--conflict-exit-code',
-        '-c',
-        '--command',
         '--start',
         '--length',
       ],
       lead: 1,
+      shellAfter: true,
     },
   ],
   [
@@ -355,6 +382,8 @@ const GETOPT_LONG = [
   'taskset',
   'nsenter',
   'flock',
+  'strace',
+  'ltrace',
   'systemd-run',
   'systemd-inhibit',
 ]

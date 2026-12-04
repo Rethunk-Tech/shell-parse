@@ -340,9 +340,6 @@ const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
   if (w.name === 'env') {
     return optionValue(w.words, new Set(['-S', '--split-string']))
   }
-  if (w.name === 'flock') {
-    return optionValue(w.words, new Set(['-c', '--command']))
-  }
   if (w.name === 'watch' && !w.words.some((a) => a.value === '-x' || a.value === '--exec')) {
     // Without -x, watch hands its command words to `sh -c`.
     const [only] = command

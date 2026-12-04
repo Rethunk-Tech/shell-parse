@@ -53,6 +53,18 @@ test('a runner hands the command it runs to the guards, one test per runner', ()
     ['distrobox enter box -- pkill node', 'pkill node'],
     ['distrobox enter -n box -- pkill node', 'pkill node'],
     ['podman unshare pkill node', 'pkill node'],
+    ['podman --runtime crun unshare pkill node', 'pkill node'],
+    ['podman --cgroup-manager cgroupfs unshare pkill node', 'pkill node'],
+    ['strace -a 40 pkill node', 'pkill node'],
+    ['strace --output /t pkill node', 'pkill node'],
+    ['strace --outp /t pkill node', 'pkill node'],
+    ['ltrace -l libc.so.6 pkill node', 'pkill node'],
+    ['screen -mdS job pkill node', 'pkill node'],
+    ['screen -dmLS job pkill node', 'pkill node'],
+    ['screen -AdmS job pkill node', 'pkill node'],
+    ['screen -L -Logfile /t -dm pkill node', 'pkill node'],
+    ['flock /tmp/l -c "git push -f"', 'git push -f'],
+    ['flock -w 1 /tmp/l --command "git push -f"', 'git push -f'],
     ['screen -dm git reset --hard', 'git reset --hard'],
     ['screen -dmS job git reset --hard', 'git reset --hard'],
     ["fish -c 'git push -f'", 'git push -f'],
@@ -342,6 +354,9 @@ test('a make call keys its recipe by the variables its command line sets', () =>
     vars: ['BUILD_DIR', 'X'],
   })
   expect(recipe('make -e clean')[0]?.vars).toEqual(['*'])
+  expect(recipe('make --env clean')[0]?.vars).toEqual(['*'])
+  expect(recipe('make --max 2')[0]?.target).toBe('')
+  expect(recipe('make --load 2 clean')[0]?.target).toBe('clean')
   expect(recipe('make --environment-overrides clean')[0]?.vars).toEqual(['*'])
 })
 
@@ -554,6 +569,14 @@ test('a task runner command line is resolved the way the runner reads it', () =>
     ['make --direc=sub ship', '/s/sub/Makefile#ship'],
     ['make --fi sub/Makefile ship', '/s/sub/Makefile#ship'],
     ['npm --prefix pkgs/a run ship', '/s/pkgs/a/package.json#ship'],
+    ['npm --prefi pkgs/a run ship', '/s/pkgs/a/package.json#ship'],
+    ['npm run ship --prefix pkgs/a', '/s/pkgs/a/package.json#ship'],
+    ['npm run ship --prefix=pkgs/a', '/s/pkgs/a/package.json#ship'],
+    ['npm run --prefix pkgs/a ship', '/s/pkgs/a/package.json#ship'],
+    ['make -sC sub ship', '/s/sub/Makefile#ship'],
+    ['make -kf x.mk ship', '/s/x.mk#ship'],
+    ['just -fsub/justfile ship', '/s/sub/justfile#ship'],
+    ['just -f=sub/justfile ship', '/s/sub/justfile#ship'],
     ['npm -w web run ship', '/s/package.json#ship@web'],
     ['npm rum ship', '/s/package.json#ship'],
     ['npm run-script ship', '/s/package.json#ship'],

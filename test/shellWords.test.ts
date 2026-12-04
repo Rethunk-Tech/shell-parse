@@ -503,6 +503,12 @@ test('peel unwraps the remaining wrappers and leaves a lone - as the command', (
     ['ltrace', '-s'],
     ['ltrace', '-u'],
     ['ltrace', '-n'],
+    ...['-a', '-X', '-O', '-S', '-U', '--output', '--trace', '--attach', '--env'].map(
+      (o) => ['strace', o] as const,
+    ),
+    ...['-a', '-A', '-D', '-F', '-l', '-w', '-x', '--output', '--library', '--where'].map(
+      (o) => ['ltrace', o] as const,
+    ),
     ['systemd-run', '-u'],
     ['systemd-run', '-E'],
     ['systemd-run', '-M'],
@@ -541,13 +547,18 @@ test('peel unwraps the remaining wrappers and leaves a lone - as the command', (
     wrappers: ['flock'],
     argv: ['git'],
   })
-  expect(wrap([wd('flock'), wd('-c'), wd('true'), wd('/lock')])).toEqual({
-    wrappers: ['flock'],
-    argv: ['git'],
+  // flock reads -c only after the lock file, and then runs a shell, not a command.
+  expect(wrap([wd('flock'), wd('/lock'), wd('-c'), wd('true')])).toEqual({
+    wrappers: [],
+    argv: ['flock', '/lock', '-c', 'true', 'git'],
   })
-  expect(wrap([wd('flock'), wd('--command'), wd('true'), wd('/lock')])).toEqual({
+  expect(wrap([wd('flock'), wd('/lock'), wd('--command=true')])).toEqual({
+    wrappers: [],
+    argv: ['flock', '/lock', '--command=true', 'git'],
+  })
+  expect(wrap([wd('flock'), wd('/lock')], [wd('git'), wd('-c'), wd('a=b')])).toEqual({
     wrappers: ['flock'],
-    argv: ['git'],
+    argv: ['git', '-c', 'a=b'],
   })
   expect(
     gitVerb(

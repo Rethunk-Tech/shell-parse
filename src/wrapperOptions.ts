@@ -5,10 +5,17 @@ import type { Word } from './shellNodes.ts'
 import { hasShellFlag, type WrapperSpec } from './wrappers.ts'
 
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
+const SHORT_CLUSTER = /^-[A-Za-z]+$/u
+// Whether a short cluster takes the next word: its first value letter ends it (`-dmS name`); mid-cluster the
+// rest of the word is the value (`-Sname`).
+const clusterValue = (cluster: string, letters: string) => {
+  const at = [...cluster].findIndex((c, k) => k > 0 && letters.includes(c))
+  return at === cluster.length - 1 ? 1 : 0
+}
 const skipOptions = (
   words: Word[],
   from: number,
-  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs'>,
+  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles'>,
   env?: Map<string, string>,
 ) => {
   const { values, pairs = [], triples = [] } = spec
@@ -31,6 +38,9 @@ const skipOptions = (
     } else if (triples.includes(named)) {
       extra = 3
     }
+    if (extra === 0 && spec.bundles && v !== undefined && SHORT_CLUSTER.test(v)) {
+      extra = clusterValue(v, spec.bundles)
+    }
     j += 1 + extra
   }
   return j
@@ -38,6 +48,7 @@ const skipOptions = (
 // The command a wrapper chain (sudo, env, timeout, xargs, ...) finally runs, and the wrappers.
 // A tool word: `node@20`, `npm:prettier@latest`.
 const TOOL_WORD = /^[^-\s][^\s@]*@\S+$/u
+const SHELL_FLAG_WORD = /^(?:-c|--command(?:=.*)?)$/u
 // Where a wrapper's own words end and its command starts, or -1 when it runs none.
 export const commandAt = (
   words: Word[],
@@ -80,5 +91,6 @@ export const commandAt = (
         spec.leadUnless?.includes(longOptName(x.value ?? '', spec.longs ?? []) ?? x.value ?? '') ??
         false,
     )
-  return dashes >= 0 ? dashes + 1 : end + (named ? 0 : (spec.lead ?? 0))
+  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : (spec.lead ?? 0))
+  return spec.shellAfter && SHELL_FLAG_WORD.test(words[cmd]?.value ?? '') ? -1 : cmd
 }
