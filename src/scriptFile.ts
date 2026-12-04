@@ -228,7 +228,9 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
   const targets: string[] = []
   for (let i = 0; i < words.length; i++) {
     const v = words[i] ?? ''
-    if (v === '-f' || v === '--justfile') {
+    if (v.startsWith('--justfile=')) {
+      file = v.slice('--justfile='.length)
+    } else if (v === '-f' || v === '--justfile') {
       file = words[i + 1] ?? file
       i += 1
     } else if (v === '-d' || v === '--working-directory') {

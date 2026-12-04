@@ -569,6 +569,7 @@ test('a task runner command line is resolved the way the runner reads it', () =>
     ['bun install', '/s/package.json#install'],
     ['pnpm add x', '/s/package.json#prepare'],
     ['just ship', '/s/justfile#ship'],
+    ['just --justfile=sub/justfile ship', '/s/sub/justfile#ship'],
   ]) {
     expect([command, read(command as string, key as string)]).toEqual([command, true])
   }
