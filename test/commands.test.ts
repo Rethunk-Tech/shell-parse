@@ -947,7 +947,10 @@ test('a repeated -c alias key runs its last value, and an alias may shadow a mix
     ["git -c alias.Status='checkout -- .' Status", 'checkout'],
     ["git -c alias.status='reset --hard' STATUS", 'reset'],
   ] as const) {
-    const verbs = commandsOf(sh(c, { aliases: new Map(), functions: new Map() }), { cwd: '/s', home: '/h' }).map((x) => gitVerb(x)?.verb)
+    const verbs = commandsOf(sh(c, { aliases: new Map(), functions: new Map() }), {
+      cwd: '/s',
+      home: '/h',
+    }).map((x) => gitVerb(x)?.verb)
     expect([c, verbs]).toEqual([c, expect.arrayContaining([want])])
   }
 })
