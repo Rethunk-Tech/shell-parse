@@ -5,7 +5,7 @@ import type { Word } from './shellNodes.ts'
 import { hasShellFlag, type WrapperSpec } from './wrappers.ts'
 
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
-const SHORT_CLUSTER = /^-[A-Za-z]+$/u
+const SHORT_CLUSTER = /^-[A-Za-z0-9]+$/u
 // Whether a short cluster takes the next word: its first value letter ends it (`-dmS name`); mid-cluster the
 // rest of the word is the value (`-Sname`).
 const clusterValue = (cluster: string, letters: string) => {
