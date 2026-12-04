@@ -5,6 +5,7 @@ import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { gitVerb, joinPath } from './shellWords.ts'
+import { commandAt } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
 const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
@@ -362,6 +363,49 @@ const attachedCallback = (args: Word[]): Piece[] =>
     }
     return next ? [next.script] : []
   })
+// pnpm runs a word that is none of its own commands, and `bun run` any word, from PATH when no script has that
+// name (`pnpm git push`); the script lookup reads the same call.
+const PNPM_VERBS = new Set(
+  'access init recursive multi m add edit install i install-test it update up upgrade outdated audit change version lane bugs issues list ls ll la licenses licences fund why view info show v sbom whoami deprecate undeprecate unpublish star unstar stars dist-tag dist-tags ping doctor search s se find rebuild rb pack publish stage remove uninstall rm un uni patch patch-commit patch-remove peers set-script ss test t tst run run-script tasks pipeline exec dlx create completion start stop restart find-hash runtime rt env shim bin clean purge ci clean-install ic install-clean root prefix config c get set pkg pack-app store cache catalog cat-file cat-index ignored-builds approve-builds permissions approve link ln import dedupe deploy prune fetch unlink dislink docs home repo self-update setup login adduser team owner owners logout with profile token help'.split(
+    ' ',
+  ),
+)
+const BUN_VALUES = new Set([
+  '--cwd',
+  '--filter',
+  '-F',
+  '--env-file',
+  '--config',
+  '-c',
+  '--elide-lines',
+  '--shell',
+])
+const bunWordAt = (args: Word[], from: number) => {
+  let i = from
+  while (args[i]?.value?.startsWith('-') === true) {
+    if (args[i]?.value === '--') {
+      return i + 1
+    }
+    i += BUN_VALUES.has(args[i]?.value ?? '') ? 2 : 1
+  }
+  return i
+}
+const pathCommandPieces = (call: Call): Piece[] => {
+  const spec = WRAPPERS.get('pnpm')
+  if (call.name === 'pnpm' && spec) {
+    const at = commandAt(call.argv, 0, { ...spec, sub: undefined })
+    const verb = call.argv[at]?.value
+    return at > 0 && verb !== undefined && !PNPM_VERBS.has(verb)
+      ? [handedRaw(call.argv.slice(at))]
+      : []
+  }
+  const run = call.name === 'bun' ? bunWordAt(call.argv, 1) : -1
+  if (run < 0 || call.argv[run]?.value !== 'run') {
+    return []
+  }
+  const at = bunWordAt(call.argv, run + 1)
+  return at < call.argv.length ? [handedRaw(call.argv.slice(at))] : []
+}
 export const runnerPieces = (call: Call): Piece[] => {
   const args = call.argv.slice(1)
   const values = args.map((a) => a.value)
@@ -416,7 +460,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   } else if (call.name === 'git') {
     pieces.push(...gitPieces(call))
   }
-  pieces.push(...toolPieces(call, args))
+  pieces.push(...toolPieces(call, args), ...pathCommandPieces(call))
   return pieces.filter((p) => p.text.trim() !== '')
 }
 // `env -C dir cmd` and `env --chdir=dir cmd` run cmd in dir.

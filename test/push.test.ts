@@ -109,3 +109,73 @@ test('chrt takes a -- after its priority', () => {
     expect([c, pushes(c)]).toEqual([c, true])
   }
 })
+
+test('pnpm WORD and bun run WORD run WORD from PATH when no script has that name', () => {
+  for (const c of [
+    'pnpm git push --force origin main',
+    'pnpm -s git push',
+    'pnpm --filter x git push',
+    'bun run git push --force origin main',
+    'bun run --cwd /tmp git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes('pnpm install git push')).toBe(false)
+})
+
+test('uv and pnpm options that take a value', () => {
+  for (const c of [
+    'uv run --preview-features x git push',
+    'uv run --preview-feature x git push',
+    'uv run --trusted-host x git push',
+    'uv run --max-recursion-depth 1 git push',
+    'uv run --config-settings k=v git push',
+    'uv --python-preference system run git push',
+    'uv --python-fetch manual run git push',
+    ...[
+      '--prefix',
+      '--store',
+      '--userconfig',
+      '--cache-dir',
+      '--lockfile-dir',
+      '--modules-dir',
+    ].map((o) => `pnpm exec ${o} x git push`),
+    ...['--virtual-store-dir', '--hoist-pattern', '--public-hoist-pattern'].map(
+      (o) => `pnpm exec ${o} x git push`,
+    ),
+    'pnpm exec --minimum-release-age-exclude x git push',
+    'pnpm --trust-policy-exclude x exec git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})
+
+test('an optional-argument letter ends a short cluster and takes no word', () => {
+  for (const c of [
+    'xargs -eI git push',
+    'xargs -iP git push',
+    'nsenter -t 1 -uS git push',
+    'nsenter -ut git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})
+
+test('screen takes a session name once, and R takes its operand as soon as it is read', () => {
+  for (const c of [
+    'screen -S a -R git push',
+    'screen -S a -dR git push',
+    'screen -S a -m -R git push',
+    'screen -R a -S git push',
+    'screen -R a -R git push',
+    'screen -S a -S git push',
+    'screen -dmS a -S git push',
+    'screen -Dm -SS a git push',
+    'screen -Rp 0 name git push',
+    'screen -Re x name git push',
+    'screen -Rpt name git push',
+    'screen -RcS name git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})
