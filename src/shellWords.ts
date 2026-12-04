@@ -2,7 +2,6 @@
 // and the wrappers that run another command. No engine imports.
 
 import { ansiC } from './ansi.ts'
-import { longOptName } from './longOpt.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
@@ -28,7 +27,10 @@ import {
   walkNodes,
 } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
-import { hasShellFlag, WRAPPERS, type WrapperSpec } from './wrappers.ts'
+import { ASSIGN_WORD, commandAt } from './wrapperOptions.ts'
+import { WRAPPERS } from './wrappers.ts'
+
+export { ASSIGN_WORD }
 
 interface Src {
   text: string
@@ -89,7 +91,6 @@ interface Val {
 const LINE_CONT = /\\\n/gu
 const BARE_ESC = /\\(.)/gsu
 const QUOTED_ESC = /\\([$`"\\])/gu
-export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 // An unquoted brace list or range expands to several words before the command runs.
 const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
 const EVALUATING = new Set(['ArithmCmd', 'LetClause', 'TestClause'])
@@ -328,74 +329,6 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[]) => {
   return bound
 }
 
-const skipOptions = (
-  words: Word[],
-  from: number,
-  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs'>,
-  env?: Map<string, string>,
-) => {
-  const { values, pairs = [], triples = [] } = spec
-  let j = from
-  while (j < words.length) {
-    const word_ = words[j]
-    const assign = env && ASSIGN_WORD.exec(word_?.text ?? '')?.groups
-    const v = word_?.value
-    if (assign) {
-      env.set(assign.name ?? '', assign.value ?? '')
-    } else if (v === '--') {
-      return j + 1
-    } else if (v === undefined || !v.startsWith('-') || v === '-') {
-      return j
-    }
-    const named = (!v?.includes('=') && longOptName(v ?? '', spec.longs ?? [])) || (v ?? '')
-    let extra = Number(values.includes(named))
-    if (pairs.includes(named)) {
-      extra = 2
-    } else if (triples.includes(named)) {
-      extra = 3
-    }
-    j += 1 + extra
-  }
-  return j
-}
-// The command a wrapper chain (sudo, env, timeout, xargs, ...) finally runs, and the wrappers.
-// A tool word: `node@20`, `npm:prettier@latest`.
-const TOOL_WORD = /^[^-\s][^\s@]*@\S+$/u
-// Where a wrapper's own words end and its command starts, or -1 when it runs none.
-const commandAt = (words: Word[], at: number, spec: WrapperSpec, env?: Map<string, string>) => {
-  const start = at + 1
-  // A wrapper whose -c hands its text to a shell runs no command of its own.
-  if (spec.shell && hasShellFlag(words, start)) {
-    return -1
-  }
-  let from = start
-  if (spec.sub !== undefined) {
-    let sub = skipOptions(words, start, spec)
-    if (spec.workspace && words[sub]?.value === 'workspace') {
-      sub = skipOptions(words, sub + 2, spec)
-    }
-    const named = words[sub]?.value
-    if (named !== spec.sub && (spec.alias === undefined || named !== spec.alias)) {
-      return -1
-    }
-    from = sub + 1
-  }
-  let end = skipOptions(words, from, spec, env)
-  const first = end
-  while (spec.tools && TOOL_WORD.test(words[end]?.value ?? '')) {
-    end += 1
-  }
-  if (words[end]?.value === '--' && end > first) {
-    return end + 1
-  }
-  // With no tool word named, a `--` further on may follow a bare tool name (`mise exec node -- cmd`).
-  const dashes =
-    spec.dashes && end === first ? words.findIndex((w, k) => k >= from && w.value === '--') : -1
-  const named = words
-    .slice(from, first)
-    .some((x) => spec.leadUnless?.includes(x.value ?? '') ?? false)
-  return dashes >= 0 ? dashes + 1 : end + (named ? 0 : (spec.lead ?? 0))
-}
 export const peel = (words: Word[]) => {
   const wrappers: Wrapper[] = []
   const assigns = new Map<string, string>()

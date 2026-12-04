@@ -102,7 +102,33 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['dotenv', { values: ['-e', '-v', '-c', '-p'] }],
   ['op', { sub: 'run', values: ['--env-file', '--account', '--session', '--cache'] }],
   ['chronic', { values: [] }],
-  ['sudo', { values: ['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '-T'] }],
+  [
+    'sudo',
+    {
+      values: [
+        '-u',
+        '-g',
+        '-h',
+        '-p',
+        '-C',
+        '-D',
+        '-r',
+        '-t',
+        '-U',
+        '-T',
+        '--user',
+        '--group',
+        '--host',
+        '--prompt',
+        '--close-from',
+        '--chdir',
+        '--role',
+        '--type',
+        '--other-user',
+        '--command-timeout',
+      ],
+    },
+  ],
   ['doas', { values: ['-u', '-C'] }],
   [
     'env',
@@ -118,10 +144,30 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['setsid', { values: [] }],
   ['nice', { values: ['-n', '--adjustment'] }],
   ['ionice', { values: ['-c', '-n', '-p', '--class', '--classdata'] }],
-  ['stdbuf', { values: ['-i', '-o', '-e'] }],
+  ['stdbuf', { values: ['-i', '-o', '-e', '--input', '--output', '--error'] }],
   ['time', { values: ['-f', '-o', '--format', '--output'] }],
   ['timeout', { values: ['-s', '-k', '--signal', '--kill-after'], lead: 1 }],
-  ['xargs', { values: ['-I', '-n', '-P', '-d', '-L', '-s', '-a', '-E', '--delimiter'] }],
+  [
+    'xargs',
+    {
+      values: [
+        '-I',
+        '-n',
+        '-P',
+        '-d',
+        '-L',
+        '-s',
+        '-a',
+        '-E',
+        '--delimiter',
+        '--max-args',
+        '--max-procs',
+        '--max-lines',
+        '--max-chars',
+        '--arg-file',
+      ],
+    },
+  ],
   ['watch', { values: ['-n', '--interval', '-q', '--equexit'] }],
   ['busybox', { values: [] }],
   ['unbuffer', { values: [] }],
@@ -237,3 +283,29 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     },
   ],
 ])
+// Wrappers that read their options with getopt_long, which takes any unique prefix of a long option: `--sig` is
+// `--signal`. Their long value options are what an abbreviation may spell. Tools with their own option parser
+// (bwrap, the Go and Rust CLIs) take no abbreviation.
+const GETOPT_LONG = [
+  'sudo',
+  'nice',
+  'ionice',
+  'stdbuf',
+  'time',
+  'timeout',
+  'xargs',
+  'watch',
+  'taskset',
+  'nsenter',
+  'flock',
+  'systemd-run',
+  'systemd-inhibit',
+]
+for (const name of GETOPT_LONG) {
+  const spec = WRAPPERS.get(name)
+  if (spec) {
+    spec.longs = [...new Set([...spec.values, ...(spec.leadUnless ?? [])])].filter((v) =>
+      v.startsWith('--'),
+    )
+  }
+}

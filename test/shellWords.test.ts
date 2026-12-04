@@ -134,6 +134,35 @@ test('joinPath resolves . and ..; a relative path without a base, or a tilde, is
   expect(nameOf({ ...wd('$x'), value: undefined })).toBe('')
 })
 
+test('an abbreviated long value flag still skips its value', () => {
+  const names = (words: Word[]) => {
+    const p = peel(words)
+    return { wrappers: p.wrappers.map((x) => x.name), argv: p.argv.map((a) => a.text) }
+  }
+  // getopt_long takes any unique prefix of a long option, so an abbreviated value flag still skips its value.
+  for (const args of [
+    ['sudo', '--us', 'x'],
+    ['nice', '--adj', '5'],
+    ['ionice', '--classd', '1'],
+    ['stdbuf', '--inp', 'L'],
+    ['time', '--form', 'x'],
+    ['timeout', '--kill', '1', '60'],
+    ['timeout', '--sig', 'TERM', '60'],
+    ['xargs', '--max-a', '1'],
+    ['watch', '--inter', '5'],
+    ['taskset', '--cpu-l', '0'],
+    ['nsenter', '--tar', '1'],
+    ['flock', '--timeo', '1', 'lock'],
+    ['systemd-run', '--prop', 'Type=exec'],
+    ['systemd-inhibit', '--wha', 'x'],
+  ]) {
+    expect([args, names([...args.map((a) => wd(a)), wd('git')])]).toEqual([
+      args,
+      { wrappers: args.slice(0, 1), argv: ['git'] },
+    ])
+  }
+})
+
 test('peel unwraps wrapper chains, binds env assigns, and leaves command -v alone', () => {
   const names = (words: Word[]) => {
     const p = peel(words)
