@@ -256,7 +256,18 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     'unshare',
     {
       values: [
-        ...['-R', '--root', '-w', '--wd', '-S', '--setuid', '-G', '--setgid', '-l', '--load-interp'],
+        ...[
+          '-R',
+          '--root',
+          '-w',
+          '--wd',
+          '-S',
+          '--setuid',
+          '-G',
+          '--setgid',
+          '-l',
+          '--load-interp',
+        ],
         ...['--propagation', '--map-user', '--map-group', '--map-users', '--map-groups'],
         ...['--owner', '--setgroups', '--monotonic', '--boottime'],
       ],
@@ -279,16 +290,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'nsenter',
     {
-      values: [
-        '-t',
-        '--target',
-        '-S',
-        '--setuid',
-        '-G',
-        '--setgid',
-        '-N',
-        '--net-socket',
-      ],
+      values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid', '-N', '--net-socket'],
     },
   ],
   ['firejail', { values: [] }],

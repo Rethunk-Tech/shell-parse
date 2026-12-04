@@ -33,7 +33,10 @@ const clusterExtra = (
 const skipOptions = (
   words: Word[],
   from: number,
-  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session'>,
+  spec: Pick<
+    WrapperSpec,
+    'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session'
+  >,
   env?: Map<string, string>,
 ) => {
   const { values, pairs = [], triples = [] } = spec
@@ -71,6 +74,10 @@ const skipOptions = (
 // A tool word: `node@20`, `npm:prettier@latest`.
 const TOOL_WORD = /^[^-\s][^\s@]*@\S+$/u
 const SHELL_FLAG_WORD = /^(?:-c|--command(?:=.*)?)$/u
+const NUMBER_WORD = /^\d+$/u
+// The words between the options and the command: the lead, unless it must be a number and the word is not one.
+const leadWords = (spec: Pick<WrapperSpec, 'lead' | 'leadNumeric'>, word: string | undefined) =>
+  spec.leadNumeric && !NUMBER_WORD.test(word ?? '') ? 0 : (spec.lead ?? 0)
 // Where a wrapper's own words end and its command starts, or -1 when it runs none.
 export const commandAt = (
   words: Word[],
@@ -113,7 +120,6 @@ export const commandAt = (
         spec.leadUnless?.includes(longOptName(x.value ?? '', spec.longs ?? []) ?? x.value ?? '') ??
         false,
     )
-  const leads = spec.leadNumeric && !/^\d+$/u.test(words[end]?.value ?? '') ? 0 : (spec.lead ?? 0)
-  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : leads)
+  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : leadWords(spec, words[end]?.value))
   return spec.shellAfter && SHELL_FLAG_WORD.test(words[cmd]?.value ?? '') ? -1 : cmd
 }
