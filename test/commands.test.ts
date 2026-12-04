@@ -938,3 +938,16 @@ test('a git alias name matches in any case', () => {
     expect([c, verbs]).toEqual([c, expect.arrayContaining(['checkout'])])
   }
 })
+
+test('a repeated -c alias key runs its last value, and an alias may shadow a mixed-case builtin name', () => {
+  for (const [c, want] of [
+    ["git -c alias.zz=version -c alias.zz='checkout -- .' zz", 'checkout'],
+    ["git -c alias.zz=version -c alias.ZZ='reset --hard' zz", 'reset'],
+    ["git -c alias.zz=version -c alias.zz='push origin main' zz", 'push'],
+    ["git -c alias.Status='checkout -- .' Status", 'checkout'],
+    ["git -c alias.status='reset --hard' STATUS", 'reset'],
+  ] as const) {
+    const verbs = commandsOf(sh(c, { aliases: new Map(), functions: new Map() }), { cwd: '/s', home: '/h' }).map((x) => gitVerb(x)?.verb)
+    expect([c, verbs]).toEqual([c, expect.arrayContaining([want])])
+  }
+})

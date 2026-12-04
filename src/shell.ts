@@ -383,13 +383,13 @@ const INLINE_ALIAS = /^alias\.(?<name>[^=]+)=(?<value>.*)$/isu
 const gitAlias = (w: W, ctx: Ctx, call: Call) => {
   const verb = gitVerb(call)
   const name = verb?.verb?.toLowerCase()
-  if (!verb || name === undefined || gitCommand(name) || ctx.expanding.has(`git ${name}`)) {
+  if (!verb || name === undefined || gitCommand(verb.verb ?? '') || ctx.expanding.has(`git ${name}`)) {
     return
   }
   const globals = call.argv.slice(0, verb.at)
   const inline = globals
     .map((g) => INLINE_ALIAS.exec(g.value ?? '')?.groups)
-    .find((g) => g?.name?.toLowerCase() === name)?.value
+    .findLast((g) => g?.name?.toLowerCase() === name)?.value
   const value = inline ?? w.script.env?.gitAliases?.get(name)
   if (value === undefined) {
     return
