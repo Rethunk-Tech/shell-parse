@@ -26,10 +26,10 @@ import {
 } from '../src/shellWords.ts'
 import { parse } from './parse.ts'
 
-const wd = (text: string, value: string | undefined = text): Word => ({
+const wd = (text: string, value = text): Word => ({
   text,
   value,
-  expands: value === undefined,
+  expands: false,
   subst: false,
   start: undefined,
   end: undefined,
