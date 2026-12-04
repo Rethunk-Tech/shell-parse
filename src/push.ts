@@ -26,16 +26,18 @@ export const takesValue = (v: string | undefined): boolean =>
 const SUBTREE_VALUE_BUNDLE = /^-[A-Za-z]*[Pbm]$/
 const SUBTREE_VALUE = ['prefix', 'annotate', 'branch', 'onto', 'message']
 
+// Whether a word of `git subtree` is an option taking the next word as its value (`-P lib`, `--prefix lib`).
+export const subtreeTakesValue = (v: string | undefined): boolean =>
+  v !== undefined &&
+  (SUBTREE_VALUE_BUNDLE.test(v) || (!v.includes('=') && SUBTREE_VALUE.some((n) => isLongOpt(v, n))))
+
 // The index of `git subtree`'s subcommand among its words: its own options come first and `-P lib` / `--prefix lib`
 // take a value, so the first plain word is not always the subcommand.
 export const subtreeAt = (args: Word[]): number => {
   for (let i = 0; i < args.length; i++) {
     const v = args[i]?.value ?? ''
-    if (
-      SUBTREE_VALUE_BUNDLE.test(v) ||
-      (!v.includes('=') && SUBTREE_VALUE.some((n) => isLongOpt(v, n)))
-    ) {
-      i++
+    if (subtreeTakesValue(v)) {
+      i += 1
     } else if (!v.startsWith('-')) {
       return i
     }

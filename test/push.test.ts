@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isPush } from '../src/push.ts'
+import { isPush, subtreeTakesValue } from '../src/push.ts'
 import { calls } from './parse.ts'
 
 const pushes = (c: string) => calls(c).some(isPush)
@@ -55,5 +55,19 @@ test('isPush is false for a dry run, help or a call that is no push', () => {
     'git subtree pull p',
   ]) {
     expect([c, pushes(c)]).toEqual([c, false])
+  }
+})
+
+test('subtreeTakesValue names the options of git subtree that take a value', () => {
+  for (const [v, want] of [
+    ['-P', true],
+    ['-qP', true],
+    ['--prefix', true],
+    ['--pre', true],
+    ['--prefix=lib', false],
+    ['-q', false],
+    ['lib', false],
+  ] as const) {
+    expect([v, subtreeTakesValue(v)]).toEqual([v, want])
   }
 })
