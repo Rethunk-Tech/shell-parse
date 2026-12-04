@@ -106,6 +106,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     'sudo',
     {
       values: [
+        '-R',
+        '--chroot',
         '-u',
         '-g',
         '-h',
@@ -162,13 +164,13 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--delimiter',
         '--max-args',
         '--max-procs',
-        '--max-lines',
         '--max-chars',
         '--arg-file',
+        '--process-slot-var',
       ],
     },
   ],
-  ['watch', { values: ['-n', '--interval', '-q', '--equexit'] }],
+  ['watch', { values: ['-n', '--interval', '-q', '--equexit', '-s', '--shotsdir'] }],
   ['busybox', { values: [] }],
   ['unbuffer', { values: [] }],
   ['strace', { values: ['-o', '-e', '-p', '-s', '-u', '-E', '-P', '-b', '-I'] }],
@@ -180,9 +182,14 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['chroot', { values: [], lead: 1 }],
   [
     'taskset',
-    { values: ['-c', '--cpu-list'], lead: 1, leadUnless: ['-c', '--cpu-list', '-p', '--pid'] },
+    { values: [], lead: 1, leadUnless: ['-p', '--pid'] },
   ],
-  ['nsenter', { values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid'] }],
+  [
+    'nsenter',
+    {
+      values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid', '-W', '--wdns', '-N', '--net-socket'],
+    },
+  ],
   ['firejail', { values: [] }],
   [
     'bwrap',
@@ -272,14 +279,21 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'flock',
     {
-      values: ['-w', '--wait', '--timeout', '-E', '--conflict-exit-code', '-c', '--command'],
+      values: ['-w', '--wait', '--timeout', '-E', '--conflict-exit-code', '-c', '--command', '--start', '--length'],
       lead: 1,
     },
   ],
   [
     'systemd-run',
     {
-      values: ['-p', '-u', '-E', '-M', '--property', '--unit', '--setenv', '--slice', '--machine'],
+      values: [
+        '-p', '-u', '-E', '-M', '-H',
+        '--property', '--unit', '--setenv', '--slice', '--machine', '--host', '--description',
+        '--uid', '--gid', '--nice', '--working-directory', '--root-directory', '--job-mode',
+        '--service-type', '--on-active', '--on-boot', '--on-startup', '--on-unit-active',
+        '--on-unit-inactive', '--on-calendar', '--timer-property', '--path-property',
+        '--socket-property', '--expand-environment', '--background', '--json',
+      ],
     },
   ],
 ])

@@ -163,6 +163,41 @@ test('an abbreviated long value flag still skips its value', () => {
   }
 })
 
+test('value options the wrappers take do not hide the command', () => {
+  for (const args of [
+    ['xargs', '--process-slot-var', 'X'],
+    ['watch', '-s', '/tmp'],
+    ['watch', '--shotsdir', '/tmp'],
+    ['taskset', '-c', '-a', '0'],
+    ['taskset', '--cpu-list', '--all-tasks', '0'],
+    ['taskset', '-c', '--', '0'],
+    ['flock', '--start', '0', 'lockf'],
+    ['flock', '--length', '1', 'lockf'],
+    ['systemd-run', '--description', 'x'],
+    ['systemd-run', '--uid', '0'],
+    ['systemd-run', '--nice', '5'],
+    ['systemd-run', '--on-active', '5'],
+    ['systemd-run', '-H', 'host'],
+    ['systemd-run', '--working-directory', '/x'],
+    ['sudo', '-R', '/'],
+    ['sudo', '--chroot', '/'],
+    ['nsenter', '--wdns', '/x'],
+    ['nsenter', '-W', '/x'],
+    ['nsenter', '--net-socket', '3'],
+    ['nsenter', '-N', '3'],
+  ]) {
+    const p = peel([...args.map((a) => wd(a)), wd('git'), wd('push')])
+    expect([args, p.argv.map((a) => a.text)]).toEqual([args, ['git', 'push']])
+  }
+  // xargs --max-lines takes its number only attached, so the next word is the command.
+  for (const flag of ['--max-lines', '--max-l']) {
+    expect(peel([wd('xargs'), wd(flag), wd('git'), wd('push')]).argv.map((a) => a.text)).toEqual([
+      'git',
+      'push',
+    ])
+  }
+})
+
 test('peel unwraps wrapper chains, binds env assigns, and leaves command -v alone', () => {
   const names = (words: Word[]) => {
     const p = peel(words)
