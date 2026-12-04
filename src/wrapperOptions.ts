@@ -120,6 +120,11 @@ export const commandAt = (
         spec.leadUnless?.includes(longOptName(x.value ?? '', spec.longs ?? []) ?? x.value ?? '') ??
         false,
     )
-  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : leadWords(spec, words[end]?.value))
+  const lead = named ? 0 : leadWords(spec, words[end]?.value)
+  let cmd = dashes >= 0 ? dashes + 1 : end + lead
+  // chrt reads a `--` after its priority as the end of its own words.
+  if (spec.leadNumeric && lead > 0 && words[cmd]?.value === '--') {
+    cmd += 1
+  }
   return spec.shellAfter && SHELL_FLAG_WORD.test(words[cmd]?.value ?? '') ? -1 : cmd
 }
