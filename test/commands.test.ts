@@ -571,6 +571,8 @@ test('a task runner command line is resolved the way the runner reads it', () =>
     ['npm --prefix pkgs/a run ship', '/s/pkgs/a/package.json#ship'],
     ['npm --prefi pkgs/a run ship', '/s/pkgs/a/package.json#ship'],
     ['npm run ship --prefix pkgs/a', '/s/pkgs/a/package.json#ship'],
+    ['npm run --pre ship', '/s/package.json#ship'],
+    ['npm run --ignore-s ship', '/s/package.json#ship'],
     ['npm run ship --prefix=pkgs/a', '/s/pkgs/a/package.json#ship'],
     ['npm run --prefix pkgs/a ship', '/s/pkgs/a/package.json#ship'],
     ['make -sC sub ship', '/s/sub/Makefile#ship'],
