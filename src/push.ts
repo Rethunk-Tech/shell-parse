@@ -31,9 +31,7 @@ export const subtreeAt = (args: Word[]): number => {
   for (let i = 0; i < args.length; i++) {
     const v = args[i]?.value ?? ''
     if (
-      v === '-P' ||
-      v === '-b' ||
-      v === '-m' ||
+      /^-[A-Za-z]*[Pbm]$/.test(v) ||
       (!v.includes('=') && SUBTREE_VALUE.some((n) => isLongOpt(v, n)))
     ) {
       i++

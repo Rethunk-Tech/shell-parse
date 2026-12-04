@@ -31,6 +31,7 @@ test('isPush is true for every verb that sends commits', () => {
     'git subtree -P lib push origin main',
     'git subtree --prefix lib push origin main',
     'git subtree --pre lib push origin main',
+    'git subtree -qP lib push origin main',
   ]) {
     expect([c, pushes(c)]).toEqual([c, true])
   }
