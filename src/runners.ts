@@ -338,7 +338,14 @@ const packageRunnerPieces = (call: Call, args: Word[]): Piece[] => {
 }
 const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
   if (w.name === 'env') {
-    return optionValue(w.words, new Set(['-S', '--split-string']))
+    // The command words follow the split string's own arguments, so the command it names is the join.
+    const pieces = optionValue(w.words, new Set(['-S', '--split-string']))
+    const last = pieces.at(-1)
+    if (!last || command.length === 0) {
+      return pieces
+    }
+    const text = [last.text, ...command.map((a) => a.value ?? a.raw)].join(' ')
+    return [...pieces.slice(0, -1), { text, base: undefined }]
   }
   if (w.name === 'watch' && !w.words.some((a) => a.value === '-x' || a.value === '--exec')) {
     // Without -x, watch hands its command words to `sh -c`.
