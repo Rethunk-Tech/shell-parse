@@ -12,10 +12,23 @@ const clusterValue = (cluster: string, letters: string) => {
   const at = [...cluster].findIndex((c, k) => k > 0 && letters.includes(c))
   return at === cluster.length - 1 ? 1 : 0
 }
+// Words a short-flag cluster takes: a value letter ends it, or a session letter
+// (`screen -dR job`) takes the next word that is not a flag.
+const clusterExtra = (
+  cluster: string,
+  next: string | undefined,
+  spec: Pick<WrapperSpec, 'bundles' | 'session'>,
+) => {
+  if (spec.bundles && clusterValue(cluster, spec.bundles)) {
+    return 1
+  }
+  const takesSession = [...cluster.slice(1)].some((c) => spec.session?.includes(c))
+  return takesSession && next?.startsWith('-') === false ? 1 : 0
+}
 const skipOptions = (
   words: Word[],
   from: number,
-  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles'>,
+  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'session'>,
   env?: Map<string, string>,
 ) => {
   const { values, pairs = [], triples = [] } = spec
@@ -38,8 +51,8 @@ const skipOptions = (
     } else if (triples.includes(named)) {
       extra = 3
     }
-    if (extra === 0 && spec.bundles && v !== undefined && SHORT_CLUSTER.test(v)) {
-      extra = clusterValue(v, spec.bundles)
+    if (extra === 0 && v !== undefined && SHORT_CLUSTER.test(v)) {
+      extra = clusterExtra(v, words[j + 1]?.value, spec)
     }
     j += 1 + extra
   }

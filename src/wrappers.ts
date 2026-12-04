@@ -49,6 +49,8 @@ export interface WrapperSpec {
   leadUnless?: string[]
   // Short-option letters whose value is the next word when they end a cluster (`screen -dmS name`).
   bundles?: string
+  // Letters whose cluster takes the next word as an operand unless it starts with `-`.
+  session?: string
   // `-c CMD` / `--command CMD` right where the command would start hands CMD to a shell (`flock FILE -c CMD`).
   shellAfter?: boolean
 }
@@ -185,7 +187,14 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         ...['--output', '--attach', '--user', '--env', '--trace-path', '--detach-on'],
         ...['--interruptible', '--columns', '--argv0', '--trace', '--signal', '--status'],
         ...['--trace-fds', '--abbrev', '--verbose', '--raw', '--read', '--write', '--kvm'],
-        ...['--namespace', '--inject', '--fault', '--string-limit', '--const-print-style'],
+        ...[
+          '--color',
+          '--decode-pids',
+          '--inject',
+          '--fault',
+          '--string-limit',
+          '--const-print-style',
+        ],
         ...['--summary-syscall-overhead', '--summary-sort-by', '--summary-columns'],
         ...['--syscall-limit', '--stack-trace-frame-limit'],
       ],
@@ -303,6 +312,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--storage-opt',
         '--log-level',
         '-c',
+        ...['--connection', '-H', '--host'],
         ...['--cdi-spec-dir', '--cgroup-manager', '--config', '--conmon', '--events-backend'],
         ...['--hooks-dir', '--imagestore', '--module', '--network-cmd-path', '--out'],
         ...['--network-config-dir', '--runtime', '--runtime-flag', '--ssh', '--tmpdir'],
@@ -310,7 +320,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
       ],
     },
   ],
-  ['screen', { values: ['-Logfile'], bundles: 'ScehpstT' }],
+  ['screen', { values: ['-Logfile'], bundles: 'ScehpstT', session: 'rRx' }],
   ['chrt', { values: [], lead: 1 }],
   [
     'flock',
