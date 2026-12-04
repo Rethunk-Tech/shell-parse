@@ -317,6 +317,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         ...['--hooks-dir', '--imagestore', '--module', '--network-cmd-path', '--out'],
         ...['--network-config-dir', '--runtime', '--runtime-flag', '--ssh', '--tmpdir'],
         ...['--volumepath', '--identity', '--url', '--tls-ca', '--tls-cert', '--tls-key'],
+        ...['--cpu-profile', '--memory-profile', '--default-mounts-file', '--registries-conf'],
+        ...['--pull-option', '--namespace'],
       ],
     },
   ],
@@ -372,6 +374,93 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
 // Wrappers that read their options with getopt_long, which takes any unique prefix of a long option: `--sig` is
 // `--signal`. Their long value options are what an abbreviation may spell. Tools with their own option parser
 // (bwrap, the Go and Rust CLIs) take no abbreviation.
+const STRACE_LONGS = [
+  '--abbrev',
+  '--absolute-timestamps',
+  '--always-show-pid',
+  '--arg-names',
+  '--argv0',
+  '--attach',
+  '--color',
+  '--columns',
+  '--const-print-style',
+  '--daemonize',
+  '--debug',
+  '--decode-fds',
+  '--decode-pids',
+  '--detach-on',
+  '--env',
+  '--failed-only',
+  '--fault',
+  '--follow-forks',
+  '--help',
+  '--inject',
+  '--instruction-pointer',
+  '--interruptible',
+  '--kill-on-exit',
+  '--kvm',
+  '--namespace',
+  '--no-abbrev',
+  '--output',
+  '--output-append-mode',
+  '--output-separately',
+  '--quiet',
+  '--raw',
+  '--read',
+  '--relative-timestamps',
+  '--seccomp-bpf',
+  '--secontext',
+  '--signal',
+  '--stack-trace',
+  '--stack-trace-frame-limit',
+  '--status',
+  '--string-limit',
+  '--strings-in-hex',
+  '--successful-only',
+  '--summary',
+  '--summary-columns',
+  '--summary-only',
+  '--summary-sort-by',
+  '--summary-syscall-overhead',
+  '--summary-wall-clock',
+  '--syscall-limit',
+  '--syscall-number',
+  '--syscall-times',
+  '--tips',
+  '--trace',
+  '--trace-fds',
+  '--trace-path',
+  '--user',
+  '--verbose',
+  '--version',
+  '--write',
+]
+const NSENTER_LONGS = [
+  '--all',
+  '--cgroup',
+  '--env',
+  '--help',
+  '--ipc',
+  '--join-cgroup',
+  '--keep-caps',
+  '--mount',
+  '--net',
+  '--net-socket',
+  '--no-fork',
+  '--pid',
+  '--preserve-credentials',
+  '--root',
+  '--setgid',
+  '--setuid',
+  '--target',
+  '--time',
+  '--user',
+  '--user-parent',
+  '--uts',
+  '--version',
+  '--wd',
+  '--wdns',
+]
 const GETOPT_LONG = [
   'sudo',
   'nice',
@@ -389,11 +478,24 @@ const GETOPT_LONG = [
   'systemd-run',
   'systemd-inhibit',
 ]
+// Every long option of a wrapper where a boolean one is an exact prefix of a valued one (`--stack-trace` and
+// `--stack-trace-frame-limit`), so the valued options alone would resolve it to the longer name.
+const FULL_LONGS = new Map([
+  ['strace', STRACE_LONGS],
+  ['nsenter', NSENTER_LONGS],
+])
 for (const name of GETOPT_LONG) {
   const spec = WRAPPERS.get(name)
   if (spec) {
-    spec.longs = [...new Set([...spec.values, ...(spec.leadUnless ?? [])])].filter((v) =>
-      v.startsWith('--'),
-    )
+    spec.longs =
+      FULL_LONGS.get(name) ??
+      [...new Set([...spec.values, ...(spec.leadUnless ?? [])])].filter((v) => v.startsWith('--'))
+  }
+}
+// The one-letter value options of a getopt wrapper end a short cluster that takes the next word (`strace -fo FILE`).
+for (const name of [...GETOPT_LONG, 'env', 'doas']) {
+  const spec = WRAPPERS.get(name)
+  if (spec && spec.bundles === undefined) {
+    spec.bundles = spec.values.filter((v) => /^-[A-Za-z]$/u.test(v)).map((v) => v[1]).join('')
   }
 }

@@ -13,16 +13,19 @@ const clusterValue = (cluster: string, letters: string) => {
   return at === cluster.length - 1 ? 1 : 0
 }
 // Words a short-flag cluster takes: a value letter ends it, or a session letter
-// (`screen -dR job`) takes the next word that is not a flag.
+// (`screen -dR job`) takes the next word that is not a flag. A cluster ending in a value letter other than `S`
+// that also holds a session letter takes both (`screen -Rt title name cmd`).
 const clusterExtra = (
   cluster: string,
   next: string | undefined,
+  after: string | undefined,
   spec: Pick<WrapperSpec, 'bundles' | 'session'>,
 ) => {
-  if (spec.bundles && clusterValue(cluster, spec.bundles)) {
-    return 1
-  }
+  const valued = spec.bundles !== undefined && clusterValue(cluster, spec.bundles)
   const takesSession = [...cluster.slice(1)].some((c) => spec.session?.includes(c))
+  if (valued) {
+    return takesSession && !cluster.endsWith('S') && after?.startsWith('-') === false ? 2 : 1
+  }
   return takesSession && next?.startsWith('-') === false ? 1 : 0
 }
 const skipOptions = (
@@ -52,7 +55,7 @@ const skipOptions = (
       extra = 3
     }
     if (extra === 0 && v !== undefined && SHORT_CLUSTER.test(v)) {
-      extra = clusterExtra(v, words[j + 1]?.value, spec)
+      extra = clusterExtra(v, words[j + 1]?.value, words[j + 2]?.value, spec)
     }
     j += 1 + extra
   }
