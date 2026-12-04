@@ -34,6 +34,8 @@ export interface WrapperSpec {
   // Every long option of the command, when it takes abbreviations (`env --chd`).
   longs?: string[]
   lead?: number
+  // The lead word is only there when it is a number (`chrt [PRIORITY] CMD`).
+  leadNumeric?: boolean
   sub?: string
   // A second spelling of `sub` (`mise x`).
   alias?: string
@@ -52,7 +54,9 @@ export interface WrapperSpec {
   leadUnless?: string[]
   // Short-option letters whose value is the next word when they end a cluster (`screen -dmS name`).
   bundles?: string
-  // Letters whose cluster takes the next word as an operand unless it starts with `-`.
+  // Letters that each take the next word, wherever they sit in a short cluster (`screen -tS title name`).
+  each?: string
+  // Letters whose cluster takes the next word as an operand unless it starts with `-`, or an `S` is in it.
   session?: string
   // `-c CMD` / `--command CMD` right where the command would start hands CMD to a shell (`flock FILE -c CMD`).
   shellAfter?: boolean
@@ -89,12 +93,47 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--config-file',
         '--exclude-newer',
         '--link-mode',
-        '--script',
+        '-w',
+        '--no-extra',
+        '--no-group',
+        '--only-group',
+        '--no-editable-package',
+        '--python-platform',
+        '--index-strategy',
+        '--keyring-provider',
+        '--upgrade-group',
+        '--resolution',
+        '--prerelease',
+        '--prerelease-package',
+        '--fork-strategy',
+        '--exclude-newer-package',
+        '--no-sources-package',
+        '-C',
+        '--config-setting',
+        '--config-settings-package',
+        '--no-build-isolation-package',
+        '--no-build-package',
+        '--no-binary-package',
+        '--refresh-package',
+        '--color',
+        '--allow-insecure-host',
       ],
     },
   ],
   ['poetry', { sub: 'run', values: ['-C', '--directory', '-P', '--project'] }],
-  ['pnpm', { sub: 'exec', values: ['-C', '--dir', '--filter', '-F'] }],
+  [
+    'pnpm',
+    {
+      sub: 'exec',
+      values: [
+        ...['-C', '--dir', '--filter', '-F', '--filter-prod', '--resume-from', '--env-file'],
+        ...['--store-dir', '--state-dir', '--npmrc-auth-file', '--workspace-packages'],
+        ...['--registry', '--https-proxy', '--http-proxy', '--no-proxy', '--reporter'],
+        ...['--loglevel', '--test-pattern', '--changed-files-ignore-pattern'],
+        '--workspace-concurrency',
+      ],
+    },
+  ],
   ['yarn', { sub: 'exec', values: ['--cwd'], workspace: true }],
   [
     'mise',
@@ -144,7 +183,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'env',
     {
-      values: ['-u', '-C', '-S', '--unset', '--chdir', '--split-string'],
+      values: ['-u', '-C', '-S', '-a', '--unset', '--chdir', '--split-string', '--argv0'],
       longs: ENV_LONGS,
     },
   ],
@@ -213,10 +252,29 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     },
   ],
   ['valgrind', { values: [] }],
-  ['unshare', { values: [] }],
+  [
+    'unshare',
+    {
+      values: [
+        ...['-R', '--root', '-w', '--wd', '-S', '--setuid', '-G', '--setgid', '-l', '--load-interp'],
+        ...['--propagation', '--map-user', '--map-group', '--map-users', '--map-groups'],
+        ...['--owner', '--setgroups', '--monotonic', '--boottime'],
+      ],
+    },
+  ],
   ['pkexec', { values: ['--user'] }],
-  ['setpriv', { values: [] }],
-  ['chroot', { values: [], lead: 1 }],
+  [
+    'setpriv',
+    {
+      values: [
+        ...['--ambient-caps', '--inh-caps', '--bounding-set', '--ruid', '--euid', '--rgid'],
+        ...['--egid', '--reuid', '--regid', '--groups', '--securebits', '--pdeathsig'],
+        ...['--ptracer', '--selinux-label', '--apparmor-profile', '--landlock-access'],
+        ...['--landlock-rule', '--seccomp-filter'],
+      ],
+    },
+  ],
+  ['chroot', { values: ['--userspec', '--groups'], lead: 1 }],
   ['taskset', { values: [], lead: 1, leadUnless: ['-p', '--pid'] }],
   [
     'nsenter',
@@ -228,8 +286,6 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--setuid',
         '-G',
         '--setgid',
-        '-W',
-        '--wdns',
         '-N',
         '--net-socket',
       ],
@@ -280,6 +336,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         '--bind-try',
         '--ro-bind',
         '--ro-bind-try',
+        '--bind-fd',
+        '--ro-bind-fd',
         '--dev-bind',
         '--dev-bind-try',
         '--symlink',
@@ -321,12 +379,20 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
         ...['--network-config-dir', '--runtime', '--runtime-flag', '--ssh', '--tmpdir'],
         ...['--volumepath', '--identity', '--url', '--tls-ca', '--tls-cert', '--tls-key'],
         ...['--cpu-profile', '--memory-profile', '--default-mounts-file', '--registries-conf'],
-        ...['--pull-option', '--namespace'],
+        ...['--pull-option', '--namespace', '--max-workers', '--db-backend'],
+        ...['--network-backend', '--cni-config-dir'],
       ],
     },
   ],
-  ['screen', { values: ['-Logfile'], bundles: 'ScehpstT', session: 'rRx' }],
-  ['chrt', { values: [], lead: 1 }],
+  ['screen', { values: ['-Logfile'], bundles: 'cep', each: 'SsTth', session: 'rRx' }],
+  [
+    'chrt',
+    {
+      values: ['-T', '-P', '-D', '--sched-runtime', '--sched-period', '--sched-deadline'],
+      lead: 1,
+      leadNumeric: true,
+    },
+  ],
   [
     'flock',
     {
@@ -385,6 +451,10 @@ const GETOPT_LONG = [
   'time',
   'timeout',
   'xargs',
+  'unshare',
+  'setpriv',
+  'chroot',
+  'chrt',
   'watch',
   'taskset',
   'nsenter',
@@ -407,7 +477,7 @@ for (const name of GETOPT_LONG) {
   }
 }
 // The one-letter value options of a getopt wrapper end a short cluster that takes the next word (`strace -fo FILE`).
-for (const name of [...GETOPT_LONG, 'env', 'doas']) {
+for (const name of [...GETOPT_LONG, 'env', 'doas', 'uv', 'exec']) {
   const spec = WRAPPERS.get(name)
   if (spec && spec.bundles === undefined) {
     spec.bundles = spec.values

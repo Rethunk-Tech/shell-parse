@@ -1033,3 +1033,14 @@ test('a repeated -c alias key runs its last value, and an alias may shadow a mix
     expect([c, verbs]).toEqual([c, expect.arrayContaining([want])])
   }
 })
+
+test('env -S appends the command words to its split string', () => {
+  expect(spelled('env -S git push origin main')).toContain('git push origin main')
+  expect(spelled('env -S"git push" origin main')).toContain('git push origin main')
+})
+
+test('a digit in a short cluster keeps its value letter', () => {
+  expect(spelled('xargs -0n 1 git push --force origin main')).toContain(
+    'git push --force origin main',
+  )
+})

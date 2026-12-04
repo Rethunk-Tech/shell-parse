@@ -181,14 +181,43 @@ test('value options the wrappers take do not hide the command', () => {
     ['systemd-run', '--working-directory', '/x'],
     ['sudo', '-R', '/'],
     ['sudo', '--chroot', '/'],
-    ['nsenter', '--wdns', '/x'],
-    ['nsenter', '-W', '/x'],
+    ['uv', 'run', '--no-extra', 'x'],
+    ['uv', 'run', '-w', 'x'],
+    ['uv', 'run', '-qp', '3.12'],
+    ['pnpm', '--loglevel', 'debug', 'exec'],
+    ['pnpm', 'exec', '--resume-from', 'pkg'],
+    ['env', '-a', 'name'],
+    ['env', '--argv0', 'name'],
+    ['exec', '-la', 'name'],
+    ['unshare', '--root', '/x'],
+    ['unshare', '--map-user', '1000'],
+    ['setpriv', '--ruid', '0'],
+    ['chroot', '--userspec', 'a:b', '/jail'],
+    ['chrt', '-f'],
+    ['chrt', '-d', '-T', '5', '-P', '10', '-D', '20', '0'],
+    ['podman', '--max-workers', '3', 'unshare'],
+    ['bwrap', '--bind-fd', '3', '/d'],
+    ['bwrap', '--ro-bind-fd', '3', '/d'],
+    ['screen', '-tS', 'a', 'b'],
+    ['screen', '-pR'],
+    ['screen', '-SR', 'job'],
     ['nsenter', '--net-socket', '3'],
     ['nsenter', '-N', '3'],
   ]) {
     const p = peel([...args.map((a) => wd(a)), wd('git'), wd('push')])
     expect([args, p.argv.map((a) => a.text)]).toEqual([args, ['git', 'push']])
   }
+  // nsenter -W takes its directory only attached, so the next word is the command.
+  for (const flag of ['--wdns', '-W']) {
+    expect(peel([wd('nsenter'), wd(flag), wd('git'), wd('push')]).argv.map((a) => a.text)).toEqual([
+      'git',
+      'push',
+    ])
+  }
+  // uv run --script is a flag: the word after it is the script, not a skipped value.
+  expect(peel([wd('uv'), wd('run'), wd('--script'), wd('git')]).argv.map((a) => a.text)).toEqual([
+    'git',
+  ])
   // xargs --max-lines takes its number only attached, so the next word is the command.
   for (const flag of ['--max-lines', '--max-l']) {
     expect(peel([wd('xargs'), wd(flag), wd('git'), wd('push')]).argv.map((a) => a.text)).toEqual([

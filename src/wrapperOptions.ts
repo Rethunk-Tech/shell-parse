@@ -6,32 +6,34 @@ import { hasShellFlag, type WrapperSpec } from './wrappers.ts'
 
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 const SHORT_CLUSTER = /^-[A-Za-z0-9]+$/u
-// Whether a short cluster takes the next word: its first value letter ends it (`-dmS name`); mid-cluster the
-// rest of the word is the value (`-Sname`).
-const clusterValue = (cluster: string, letters: string) => {
-  const at = [...cluster].findIndex((c, k) => k > 0 && letters.includes(c))
-  return at === cluster.length - 1 ? 1 : 0
-}
-// Words a short-flag cluster takes: a value letter ends it, or a session letter
-// (`screen -dR job`) takes the next word that is not a flag. A cluster ending in a value letter other than `S`
-// that also holds a session letter takes both (`screen -Rt title name cmd`).
+// Words a short-flag cluster takes after it: a `bundles` letter ends it (`-dmS name` for getopt wrappers; screen's
+// `-pR` hands the rest of the word to `p`) and takes the next word only when it is last, an `each` letter takes
+// one word wherever it sits, and a session letter (`screen -dR job`) takes the next word that is not a flag,
+// unless an `S` names the session already.
 const clusterExtra = (
   cluster: string,
-  next: string | undefined,
-  after: string | undefined,
-  spec: Pick<WrapperSpec, 'bundles' | 'session'>,
+  ahead: (string | undefined)[],
+  spec: Pick<WrapperSpec, 'bundles' | 'each' | 'session'>,
 ) => {
-  const valued = spec.bundles !== undefined && clusterValue(cluster, spec.bundles)
-  const takesSession = [...cluster.slice(1)].some((c) => spec.session?.includes(c))
-  if (valued) {
-    return takesSession && !cluster.endsWith('S') && after?.startsWith('-') === false ? 2 : 1
+  let words = 0
+  let session = false
+  for (const [k, c] of [...cluster].entries()) {
+    if (k === 0) {
+      continue
+    }
+    if (spec.bundles?.includes(c)) {
+      return words + (k === cluster.length - 1 ? 1 : 0)
+    }
+    words += Number(spec.each?.includes(c) === true)
+    session ||= spec.session?.includes(c) === true
   }
-  return takesSession && next?.startsWith('-') === false ? 1 : 0
+  const named = cluster.includes('S')
+  return words + Number(session && !named && ahead[words]?.startsWith('-') === false)
 }
 const skipOptions = (
   words: Word[],
   from: number,
-  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'session'>,
+  spec: Pick<WrapperSpec, 'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session'>,
   env?: Map<string, string>,
 ) => {
   const { values, pairs = [], triples = [] } = spec
@@ -55,7 +57,11 @@ const skipOptions = (
       extra = 3
     }
     if (extra === 0 && v !== undefined && SHORT_CLUSTER.test(v)) {
-      extra = clusterExtra(v, words[j + 1]?.value, words[j + 2]?.value, spec)
+      extra = clusterExtra(
+        v,
+        words.slice(j + 1, j + 5).map((w) => w.value),
+        spec,
+      )
     }
     j += 1 + extra
   }
@@ -107,6 +113,7 @@ export const commandAt = (
         spec.leadUnless?.includes(longOptName(x.value ?? '', spec.longs ?? []) ?? x.value ?? '') ??
         false,
     )
-  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : (spec.lead ?? 0))
+  const leads = spec.leadNumeric && !/^\d+$/u.test(words[end]?.value ?? '') ? 0 : (spec.lead ?? 0)
+  const cmd = dashes >= 0 ? dashes + 1 : end + (named ? 0 : leads)
   return spec.shellAfter && SHELL_FLAG_WORD.test(words[cmd]?.value ?? '') ? -1 : cmd
 }

@@ -4,7 +4,7 @@
 import { longOptName } from './longOpt.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { gitVerb, joinPath } from './shellWords.ts'
-import { ENV_LONGS, hasShellFlag, SHELL_FLAGS } from './wrappers.ts'
+import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
 const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
 // The words as the outer shell hands them to a wrapped program: a word it expands to a known value is that value,
@@ -303,7 +303,7 @@ const miseExecPieces = (args: Word[]): Piece[] => {
   const end = args.findIndex((a) => a.value === '--')
   return sub < 0 ? [] : optionValue(args.slice(sub + 1, end < 0 ? undefined : end), SHELL_FLAGS)
 }
-const PNPM_VALUE_FLAG = new Set(['-C', '--dir', '--filter', '-F'])
+const PNPM_VALUE_FLAG = new Set(WRAPPERS.get('pnpm')?.values)
 const PNPM_SHELL_MODE = new Set(['-c', '--shell-mode'])
 // `pnpm [opts] exec -c CMD...` runs the command words through a shell; `words` is the wrapper's own, `command` what follows.
 const pnpmShellPieces = (words: Word[], command: Word[]): Piece[] => {
