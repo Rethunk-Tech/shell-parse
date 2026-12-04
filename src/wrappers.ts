@@ -479,7 +479,7 @@ for (const name of GETOPT_LONG) {
   }
 }
 // The one-letter value options of a getopt wrapper end a short cluster that takes the next word (`strace -fo FILE`).
-for (const name of [...GETOPT_LONG, 'env', 'doas', 'uv', 'exec']) {
+for (const name of [...GETOPT_LONG, 'env', 'doas', 'uv', 'exec', 'pnpm']) {
   const spec = WRAPPERS.get(name)
   if (spec && spec.bundles === undefined) {
     spec.bundles = spec.values
