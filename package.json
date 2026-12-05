@@ -1,6 +1,6 @@
 {
   "name": "@rethunk/shell-parse",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reads a Bash command as the calls a shell would run, from shfmt's JSON syntax tree.",
   "exports": {
     "./src/*": "./src/*"
