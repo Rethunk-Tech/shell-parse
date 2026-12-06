@@ -17,8 +17,8 @@ gate
 
 ## Exports
 
-Only nomad-hud vendors this module, through its own `vendor-shell-parse` script. A new export needs a
-call site there, not a use for it here. Tests sit beside the code and import it by relative path, so they
+nomad-hud vendors this module through its own `vendor-shell-parse` script and bosun links it as a sibling. A new export needs a
+call site in one of them, not a use for it here. Tests sit beside the code and import it by relative path, so they
 are not a reason to export anything.
 
 ## Dependencies
