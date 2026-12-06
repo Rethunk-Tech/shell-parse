@@ -15,4 +15,4 @@ shfmt and passes each parse in.
 
 ## Gate
 
-`gate` runs lint, typecheck and `bun test`; the tests need `shfmt` on PATH.
+`gate --list` shows the steps; the tests need `shfmt` on PATH.
