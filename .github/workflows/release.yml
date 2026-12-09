@@ -16,6 +16,10 @@ concurrency:
 jobs:
   gate:
     uses: ./.github/workflows/ci.yml
+    # A called workflow gets no more than this: ci.yml's job asks for actions: write (setup-go prunes its old cache).
+    permissions:
+      contents: read
+      actions: write
 
   release:
     needs: gate
