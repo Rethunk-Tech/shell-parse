@@ -5,6 +5,7 @@
 ### Fixed
 
 - A script file run by a shell or by path binds its `$1`.. and `"$@"` to the call's words; a sourced file or eval keeps the caller's.
+- A trap handler and a mapfile or readarray callback are read in the shell that sets them, so they see its unexported names.
 - The release workflow grants its gate the `actions: write` the CI job asks for; without it a tag's release run failed at startup.
 
 ## [0.2.0] - 2026-12-05

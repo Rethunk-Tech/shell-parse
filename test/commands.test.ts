@@ -688,6 +688,12 @@ test('a script read by path binds $0 and BASH_SOURCE to its own path, a recipe o
   )
 })
 
+test("a trap handler and a mapfile callback see the shell's unexported names, find -exec does not", () => {
+  expect(withFiles(`m=/tmp/a; trap 'rm -f "$m"' EXIT`, {})).toContain('rm -f /tmp/a')
+  expect(withFiles(`m=/tmp/a; mapfile -C 'rm -f "$m"' -c 1 x <f`, {})).toContain('rm -f /tmp/a')
+  expect(withFiles(`m=/tmp/a; find . -exec sh -c 'rm -f "$m"' \\;`, {})).toContain(`rm -f ${DYN}`)
+})
+
 test('a script file run by a shell or by path gets its $1.. and "$@" from the call, a sourced file ignores its words', () => {
   const body = 'echo "$1" "$2" "$@"'
   expect(withFiles('bash x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')

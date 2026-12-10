@@ -222,8 +222,10 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
       assigns: call.name === 'eval' ? undefined : assigns,
     })
   }
+  // A trap handler and a mapfile callback run in this shell and see its unexported names.
+  const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
   for (const piece of runnerPieces(call)) {
-    nest(w, ctx, piece, { sameShell: false, via: call.name, outer, cwd: call.cwd })
+    nest(w, ctx, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
   }
   expand(w, ctx, call, words[0])
   gitAlias(w, ctx, call)
