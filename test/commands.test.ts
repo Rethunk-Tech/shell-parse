@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { dirname } from 'node:path'
 import { ansiC } from '../src/ansi.ts'
 import { writesRedirect } from '../src/fileOps.ts'
 import { fdExec } from '../src/runners.ts'
@@ -296,6 +297,27 @@ const withFiles = (command: string, files: Record<string, string>) =>
     }) as Script,
     { cwd: '/s', home: '/h' },
   ).map((c) => c.argv.map((w) => w.text).join(' '))
+
+test('a command substitution of cds then pwd is the directory reached; anything else stays computed', () => {
+  const touches = (command: string, script = '') =>
+    commandsOf(
+      scriptOf(command, parse, undefined, {
+        files: new Map([['/s/scripts/x', script]]),
+        cwd: '/s',
+      }) as Script,
+      {
+        cwd: '/s',
+        home: '/h',
+        known: (c) => (c.name === 'dirname' ? dirname(c.argv[1]?.text ?? '') : undefined),
+      },
+    )
+      .map((c) => c.argv.map((w) => w.text).join(' '))
+      .filter((w) => w.startsWith('touch'))
+  const idiom = 'root=$(cd "$(dirname "$0")/.." && pwd)\ntouch $root/w'
+  expect(touches('scripts/x', idiom)).toEqual(['touch /s/w'])
+  expect(touches('d=$(cd /a/b; pwd -P); touch $d/w')).toEqual(['touch /a/b/w'])
+  expect(touches('d=$(cd "$X" && pwd); touch $d/w')[0]).not.toMatch(/^touch \/.*\/w$/u)
+})
 
 test('a script run by its path is read when its shebang names an sh-family shell', () => {
   const push = '#!/usr/bin/env bash\ngit push origin main\n'

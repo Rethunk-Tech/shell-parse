@@ -26,7 +26,7 @@ import {
   type Wrapper,
   walkNodes,
 } from './shellNodes.ts'
-import { joinPath } from './shellPath.ts'
+import { isCdFlag, joinPath } from './shellPath.ts'
 import { ASSIGN_WORD, commandAt, envSplitAt } from './wrapperOptions.ts'
 import { WRAPPERS } from './wrappers.ts'
 
@@ -204,8 +204,63 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   return { text, expands: true, subst: false }
 }
+const literalOf = (n: Node | undefined) => {
+  const parts = many(n, 'Parts')
+  return parts.length === 1 && parts[0]?.Type === 'Lit' ? str(parts[0], 'Value') : undefined
+}
+// The calls of a chain joined by `;` and `&&`, or undefined when anything else is in it.
+const chainCalls = (stmts: Node[]): Node[] | undefined => {
+  const out: Node[] = []
+  for (const s of stmts) {
+    const cmd = one(s, 'Cmd')
+    if (many(s, 'Redirs').length > 0 || s.Background === true || s.Negated === true) {
+      return undefined
+    }
+    if (cmd?.Type === 'CallExpr') {
+      out.push(cmd)
+    } else if (cmd?.Type === 'BinaryCmd' && opName(cmd) === '&&') {
+      const sub = chainCalls([one(cmd, 'X'), one(cmd, 'Y')].filter((x) => x !== undefined))
+      if (!sub) {
+        return undefined
+      }
+      out.push(...sub)
+    } else {
+      return undefined
+    }
+  }
+  return out
+}
+// `cd PATH && pwd`: the directory a chain of one-operand cds then a plain pwd reaches.
+const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): string | undefined => {
+  const calls = chainCalls(stmts)
+  const last = calls?.pop()
+  if (!(calls?.length && last)) {
+    return undefined
+  }
+  const [pwd, ...flags] = many(last, 'Args').map(literalOf)
+  const plainCd = (c: Node) => {
+    const [name, arg, ...rest] = many(c, 'Args')
+    return (
+      literalOf(name) === 'cd' &&
+      arg !== undefined &&
+      rest.length === 0 &&
+      !isCdFlag(literalOf(arg))
+    )
+  }
+  if (pwd !== 'pwd' || !flags.every((f) => f === '-P' || f === '-L') || !calls.every(plainCd)) {
+    return undefined
+  }
+  const inner = substCtx(ctx)
+  w.stmts(inner, stmts)
+  const cwd = inner.scope.cwd
+  return cwd?.includes(DYN) === false ? cwd : undefined
+}
 const cmdSubst = (w: W, ctx: Ctx, p: Node): Val => {
   const stmts = many(p, 'Stmts')
+  const pwd = cdPwdValue(w, ctx, stmts)
+  if (pwd !== undefined) {
+    return { text: pwd, expands: true, subst: true }
+  }
   const inner = substCtx(ctx)
   const [only] = stmts
   if (
