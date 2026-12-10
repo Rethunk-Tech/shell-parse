@@ -691,6 +691,28 @@ test('shellFlags, readsStdin, aliases, bash < file and recorded script writes', 
   expect(scriptFileOf(asCall([wd('bash')], { redirects: [fed('/s/t.sh', '0')] }), '/x')).toBe(
     '/s/t.sh',
   )
+  // -s and a lone `-` read the script from stdin; the operands after them are positional parameters.
+  for (const argv of [
+    ['bash', '-s'],
+    ['sh', '-es', 'a1'],
+    ['bash', '-'],
+    ['bash', '-', 'a1'],
+  ]) {
+    expect([
+      argv,
+      scriptFileOf(
+        asCall(
+          argv.map((a) => wd(a)),
+          { redirects: [fed('/s/t.sh')] },
+        ),
+        '/x',
+      ),
+    ]).toEqual([argv, '/s/t.sh'])
+  }
+  expect(scriptFileOf(asCall([wd('bash'), wd('-s'), wd('a1')]), '/x')).toBeUndefined()
+  expect(
+    scriptFileOf(asCall([wd('bash'), wd('-c'), wd('x')], { redirects: [fed('/s/t.sh')] }), '/x'),
+  ).toBeUndefined()
   expect(
     scriptFileOf(asCall([wd('bash')], { redirects: [fed('/s/t.sh', '1')] }), '/x'),
   ).toBeUndefined()

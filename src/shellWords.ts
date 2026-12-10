@@ -481,12 +481,15 @@ export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   const { i, dashS } = shellFlags(call.argv.slice(1))
   const at = i + 1
   const fed = call.redirects.find((r) => r.op === '<' && (r.fd === undefined || r.fd === '0'))
-  const operand = at >= call.argv.length && SHELLS.has(call.name) ? fed?.target : call.argv[at]
+  // `bash < file`, `bash -s < file` and `bash - < file` run the file as `bash file` does; with -s or `-` the
+  // operands are positional parameters, so with no `<` file the script comes from a pipe or the terminal.
+  const fromStdin =
+    SHELLS.has(call.name) && (dashS || call.argv[at]?.value === '-' || at >= call.argv.length)
+  const operand = fromStdin ? fed?.target : call.argv[at]
   const name = operand?.value === '-' ? undefined : operand
   const runs = SHELLS.has(call.name) || call.name === 'source' || call.name === '.'
   const pre = call.argv.slice(1, at)
-  // `bash < file` runs the file as `bash file` does; a lone `-` is stdin; with -s the operands are positional parameters.
-  if (!runs || dashS || name?.value === undefined || pre.some(noFile)) {
+  if (!runs || name?.value === undefined || pre.some(noFile)) {
     return
   }
   return joinPath(call.cwd ?? cwd, name.value)

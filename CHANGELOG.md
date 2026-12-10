@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `bash -s < file` and `bash - < file` name the file as the script they run, as `bash < file` already did, so its calls are read; the operands after `-s` or `-` stay positional parameters.
 - A command substitution of `cd PATH` calls then `pwd` (as in `root=$(cd "$(dirname "$0")/.." && pwd)`) has the directory reached as its value; an unknown target, `cd -` or CDPATH keeps it computed.
 - A function no word of the run names adds no calls; a call name only the run knows, eval, an unreadable sourced script or an exported function still keeps every body.
 - A script file run by a shell or by path binds its `$1`.. and `"$@"` to the call's words; a sourced file or eval keeps the caller's.
