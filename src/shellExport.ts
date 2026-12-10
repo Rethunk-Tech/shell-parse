@@ -106,6 +106,46 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
     const expanding = new Set([...ctx.expanding, name])
     w.stmt({ ...ctx, scope: cloneScope(ctx.scope), expanding }, body)
     definitionCalls.set(body, w.out.calls.slice(before))
+    definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
+  }
+}
+const definedIn = new WeakMap<W, { name: string; body: Node }[]>()
+const FUNCTION_FLAG = /^-[a-zA-Z]*f/u
+const NOT_NAME = /[^\w.:-]+/u
+const SETS_FUNCTION_ATTRS = new Set(['export', 'declare', 'typeset', 'readonly', 'local'])
+// A run reaches a function the walk cannot see through a name only the run knows, eval, a script it
+// cannot read, or an exported function a child shell calls.
+const mayRunAnyFunction = (c: Call) =>
+  (c.argv.length > 0 && c.argv[0]?.value === undefined) ||
+  c.name === 'eval' ||
+  ((c.name === 'source' || c.name === '.') && c.argv[1]?.value === undefined) ||
+  (SETS_FUNCTION_ATTRS.has(c.name) && c.argv.some((a) => FUNCTION_FLAG.test(a.raw)))
+// A function no word of the run names never runs, so the calls its definition walk guessed are dropped.
+export const dropUncalled = (w: W) => {
+  const open = (definedIn.get(w) ?? []).filter((d) => definitionCalls.has(d.body))
+  if (open.length === 0 || w.out.calls.some(mayRunAnyFunction)) {
+    return
+  }
+  const words = new Map<Call, Set<string>>()
+  const naming = new Map<string, number>()
+  for (const c of w.out.calls) {
+    const said = new Set(c.argv.flatMap((a) => a.raw.split(NOT_NAME)))
+    words.set(c, said)
+    for (const token of said) {
+      naming.set(token, (naming.get(token) ?? 0) + 1)
+    }
+  }
+  const dead = new Set<Call>()
+  for (const { name, body } of open) {
+    const own = definitionCalls.get(body) ?? []
+    if ((naming.get(name) ?? 0) === own.filter((c) => words.get(c)?.has(name)).length) {
+      for (const c of own) {
+        dead.add(c)
+      }
+    }
+  }
+  if (dead.size > 0) {
+    w.out.calls.splice(0, w.out.calls.length, ...w.out.calls.filter((c) => !dead.has(c)))
   }
 }
 // A call that runs the function reads its positional parameters from the call site, which replaces the

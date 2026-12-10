@@ -694,6 +694,24 @@ test("a trap handler and a mapfile callback see the shell's unexported names, fi
   expect(withFiles(`m=/tmp/a; find . -exec sh -c 'rm -f "$m"' \\;`, {})).toContain(`rm -f ${DYN}`)
 })
 
+test('a function no word of the run names adds no calls; a name the walk cannot see keeps every body', () => {
+  const lib = 'put() { mkdir -p "$2"; }; check() { echo ok; }'
+  expect(withFiles('. ./lib.sh; check', { '/s/lib.sh': lib })).not.toContain(`mkdir -p ${DYN}`)
+  expect(withFiles('. ./lib.sh; check', { '/s/lib.sh': lib })).toContain('echo ok')
+  expect(withFiles('. ./lib.sh; put x /o', { '/s/lib.sh': lib })).toContain(`mkdir -p ${DYN}`)
+  for (const run of [
+    'command put x "$Y"',
+    '"$f"',
+    'eval "$g"',
+    'export -f put; bash -c "put x $Y"',
+  ]) {
+    expect([run, withFiles(`. ./lib.sh; ${run}`, { '/s/lib.sh': lib })]).toEqual([
+      run,
+      expect.arrayContaining([`mkdir -p ${DYN}`]),
+    ])
+  }
+})
+
 test('a script file run by a shell or by path gets its $1.. and "$@" from the call, a sourced file ignores its words', () => {
   const body = 'echo "$1" "$2" "$@"'
   expect(withFiles('bash x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')

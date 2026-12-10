@@ -6,7 +6,13 @@ import { fileScriptOf } from './scriptFile.ts'
 import { aliasText, defineAliases } from './shellAlias.ts'
 import { completing } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
-import { bindNames, callFunction, declareFunction, setsAllexport } from './shellExport.ts'
+import {
+  bindNames,
+  callFunction,
+  declareFunction,
+  dropUncalled,
+  setsAllexport,
+} from './shellExport.ts'
 import { fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
@@ -429,6 +435,7 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
     },
     many(script.file, 'Stmts'),
   )
+  dropUncalled(w)
   return w.out
 }
 
