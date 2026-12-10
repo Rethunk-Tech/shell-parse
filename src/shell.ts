@@ -29,14 +29,7 @@ import {
   type Word,
 } from './shellNodes.ts'
 import { cdTo, isCdFlag } from './shellPath.ts'
-import {
-  bindOwnPath,
-  callOf,
-  exportedEnv,
-  feedOf,
-  scriptRuns,
-  shellFromPipe,
-} from './shellPieces.ts'
+import { bindScope, callOf, feedOf, scriptArgs, scriptRuns, shellFromPipe } from './shellPieces.ts'
 import {
   anyIn,
   assignsOf,
@@ -223,6 +216,7 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
       via: ctx.via,
       outer,
       runs: scriptRuns(call),
+      args: scriptArgs(call),
       cwd: call.cwd,
       // eval runs in this shell; every other script runs in a child process.
       assigns: call.name === 'eval' ? undefined : assigns,
@@ -301,6 +295,7 @@ const nest = (
     via,
     outer = ctx.outer,
     runs,
+    args,
     assigns,
     cwd = ctx.scope.cwd,
   }: {
@@ -309,6 +304,7 @@ const nest = (
     outer?: readonly string[]
     // How the call reads its script file: run as a program or by a shell (own $0), or sourced.
     runs?: 'program' | 'source'
+    args?: Word[]
     // The call's prefix assignments: they reach the child process, unexported names in the parent do not.
     assigns?: Map<string, string>
     cwd?: string | undefined
@@ -326,15 +322,7 @@ const nest = (
     return
   }
   const scope = sameShell ? ctx.scope : cloneScope(ctx.scope, false)
-  // A child process gets the exported names only and starts in cwd (`env -C` moves it); the call's prefix assignments reach it.
-  if (!sameShell) {
-    scope.env = new Map(exportedEnv(ctx.scope))
-    scope.cwd = cwd
-  }
-  for (const [k, v] of assigns ?? []) {
-    scope.env.set(k, v)
-  }
-  bindOwnPath(scope, piece.file, runs)
+  bindScope(scope, ctx.scope, { sameShell, cwd, assigns, file: piece.file, runs, args })
   const inner = {
     ...ctx,
     src: srcOf(piece.text, piece.base),

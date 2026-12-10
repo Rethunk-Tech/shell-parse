@@ -1,7 +1,7 @@
 // What a call feeds the next stage of a pipeline, and how a shell call reads its script. No engine imports.
 import { ansiC } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
-import type { Call, Piece, Redirect, Word, Wrapper } from './shellNodes.ts'
+import { type Call, DYN, type Piece, type Redirect, type Word, type Wrapper } from './shellNodes.ts'
 import { type Ctx, nameOf, SHELLS, shellFlags } from './shellWords.ts'
 
 const ECHO_FLAG = /^-[neE]+$/u
@@ -88,22 +88,43 @@ export const scriptRuns = (call: Call) => {
     ? 'program'
     : undefined
 }
+// The words a script file's call hands it: after the operand of a shell (`bash x.sh A B`), after the name of a
+// program run by path.
+export const scriptArgs = (call: Call) =>
+  SHELLS.has(call.name) ? call.argv.slice(shellFlags(call.argv.slice(1)).i + 2) : call.argv.slice(1)
 // What a pipeline stage feeds the next: its output, none when an echo or printf has a word only the run knows.
 export const feedOf = (call: Call | undefined) =>
   call && (call.name === 'echo' || call.name === 'printf') && !literalOutput(call)
     ? undefined
     : call && output(call)
-// A script read by path knows its own name: `$(dirname "$0")` resolves. A sourced file keeps its caller's $0.
-export const bindOwnPath = (
+// The shell a nested script runs in. A child process gets the exported names only and starts in cwd (`env -C`
+// moves it); the call's prefix assignments reach it. A script read by path knows its own name (`$(dirname "$0")`
+// resolves) and takes the call's words as $1.. ; a sourced file keeps its caller's $0 and parameters.
+export const bindScope = (
   scope: Ctx['scope'],
-  file: string | undefined,
-  runs: 'program' | 'source' | undefined,
+  parent: Ctx['scope'],
+  o: {
+    sameShell: boolean
+    cwd: string | undefined
+    assigns: Map<string, string> | undefined
+    file: string | undefined
+    runs: 'program' | 'source' | undefined
+    args: Word[] | undefined
+  },
 ) => {
-  if (file !== undefined && runs !== undefined) {
-    if (runs === 'program') {
-      scope.env.set('0', file)
+  if (!o.sameShell) {
+    scope.env = new Map(exportedEnv(parent))
+    scope.cwd = o.cwd
+  }
+  for (const [k, v] of o.assigns ?? []) {
+    scope.env.set(k, v)
+  }
+  if (o.file !== undefined && o.runs !== undefined) {
+    if (o.runs === 'program') {
+      scope.env.set('0', o.file)
+      scope.positional = o.args?.map((a) => a.value ?? DYN)
     }
-    scope.env.set('BASH_SOURCE', file)
+    scope.env.set('BASH_SOURCE', o.file)
   }
 }
 

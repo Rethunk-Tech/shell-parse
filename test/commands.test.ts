@@ -688,6 +688,14 @@ test('a script read by path binds $0 and BASH_SOURCE to its own path, a recipe o
   )
 })
 
+test('a script file run by a shell or by path gets its $1.. and "$@" from the call, a sourced file ignores its words', () => {
+  const body = 'echo "$1" "$2" "$@"'
+  expect(withFiles('bash x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
+  expect(withFiles('./x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
+  expect(withFiles('bash x.sh A "$X"', { '/s/x.sh': body })).toContain(`echo A ${DYN} ${DYN}`)
+  expect(withFiles('source x.sh A', { '/s/x.sh': 'echo "$1"' })).toContain(`echo ${DYN}`)
+})
+
 test('printf and echo -e decode their escapes before a shell reads them; other producers are opaque', () => {
   expect(argv("printf 'ls\\nrm -rf /tmp/x\\n' | sh")).toContain('rm -rf /tmp/x')
   expect(argv("printf '%s\\n' 'git status' 'ls' | sh")).toEqual(
