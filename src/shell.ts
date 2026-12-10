@@ -198,7 +198,7 @@ const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefin
   w.out.calls.push(callOf(ctx, { argv: [], wrappers: [] }, assigns, range(ctx, n)))
 }
 const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
-  const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'))
+  const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
   if (words.length === 0) {
     return bindAll(w, ctx, cmd, assigns)
@@ -259,6 +259,9 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     if (allexport !== undefined) {
       ctx.scope.allexport = allexport
     }
+  } else if (call.name === 'shift') {
+    // The walk cannot tell whether a shift ran (`[[ ... ]] && shift`), so no positional parameter is known after it.
+    ctx.scope.positional = undefined
   } else if (call.name === 'unset') {
     for (const a of args) {
       ctx.scope.env.delete(a.value ?? '')

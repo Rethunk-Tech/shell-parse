@@ -319,6 +319,27 @@ test('a command substitution of cds then pwd is the directory reached; anything 
   expect(touches('d=$(cd "$X" && pwd); touch $d/w')[0]).not.toMatch(/^touch \/.*\/w$/u)
 })
 
+test('assignments with no command word bind in order; a shift leaves the parameters unknown', () => {
+  const run = (command: string, files: Record<string, string> = {}) =>
+    commandsOf(
+      scriptOf(command, parse, undefined, {
+        files: new Map(Object.entries(files)),
+        cwd: '/s',
+      }) as Script,
+      {
+        cwd: '/s',
+        home: '/h',
+        known: (c) => (c.name === 'dirname' ? dirname(c.argv[1]?.text ?? '') : undefined),
+      },
+    ).map((c) => c.argv.map((w) => w.text).join(' '))
+  expect(run('A=x B=$A; touch $B')).toContain('touch x')
+  const lib = 'TP=$(cd "$(dirname "$0")" && pwd) ROOT=$(realpath "$TP/..")\n. "$TP/b.lib.sh"'
+  expect(run('t/x', { '/s/t/x': lib })).toContain('. /s/t/b.lib.sh')
+  const twice = 'OUT=/o\n[[ "$1" == --twice ]] && { shift; }\nmkdir -p "$OUT/$1"'
+  const [mkdir] = run('s/y --twice', { '/s/s/y': twice }).filter((c) => c.startsWith('mkdir'))
+  expect(mkdir).not.toContain('--twice')
+})
+
 test('a script run by its path is read when its shebang names an sh-family shell', () => {
   const push = '#!/usr/bin/env bash\ngit push origin main\n'
   expect(withFiles('./ship.sh', { '/s/ship.sh': push })).toContain('git push origin main')

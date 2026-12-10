@@ -366,7 +366,8 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   }
   return { op, fd: str(one(n, 'N'), 'Value'), target: word_, body }
 }
-export const assignsOf = (w: W, ctx: Ctx, nodes: Node[]) => {
+// With no command word the assignments bind in order, each visible to the next: `A=1 B=$A` sets B to 1.
+export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
   const bound = new Map<string, string>()
   for (const a of nodes) {
     const name = str(one(a, 'Name'), 'Value')
@@ -379,6 +380,9 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[]) => {
       bound.set(name, DYN)
     } else {
       bound.set(name, value ? word(w, ctx, value).text : '')
+    }
+    if (inOrder) {
+      ctx.scope.env.set(name, bound.get(name) ?? '')
     }
   }
   return bound
