@@ -5,7 +5,7 @@ import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { gitVerb, joinPath } from './shellWords.ts'
-import { commandAt } from './wrapperOptions.ts'
+import { commandAt, hyperfinePieces } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
 const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
@@ -294,6 +294,9 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
   }
   if (call.name === 'mise') {
     return miseExecPieces(args)
+  }
+  if (call.name === 'hyperfine') {
+    return hyperfinePieces(args)
   }
   return call.name === 'gate' ? gatePieces(args) : []
 }

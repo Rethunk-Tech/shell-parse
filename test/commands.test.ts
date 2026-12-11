@@ -98,11 +98,29 @@ test('a runner hands the command it runs to the guards, one test per runner', ()
     ["tmux new-session -d 'git push --force'", 'git push --force'],
     ["tmux send-keys -t s 'git push -f' Enter", 'git push -f Enter'],
     ["nix-shell --run 'pkill node'", 'pkill node'],
+    ['perf stat -- pkill node', 'pkill node'],
+    ['perf stat -e cycles -r 3 -I 100 pkill node', 'pkill node'],
+    ['perf stat -ae cycles --out /t pkill node', 'pkill node'],
+    ['perf --debug verbose record -b -F 99 -g pkill node', 'pkill node'],
+    ['prlimit --as=2000000000 -n pkill node', 'pkill node'],
+    ['prlimit -o RESOURCE --nofile=1024:4096 pkill node', 'pkill node'],
+    ['numactl -N 0 --membind 0 -l pkill node', 'pkill node'],
+    ['gdb -q -ex run --args pkill node', 'pkill node'],
+    ['faketime -f "+2d" pkill node', 'pkill node'],
+    ['faketime -p 4 "last friday" pkill node', 'pkill node'],
+    ['eatmydata -- pkill node', 'pkill node'],
+    ["hyperfine -N -w 3 'pkill node' 'git status'", 'pkill node'],
+    ["hyperfine -P n 1 4 -L x a,b --prepare 'pkill node' 'sleep {n}'", 'pkill node'],
+    ["hyperfine --export-json /t --cleanup='pkill node' -- 'git status'", 'pkill node'],
   ] as const) {
     expect([c, argv(c)]).toEqual([c, expect.arrayContaining([ran])])
   }
   // Runners with no command of their own run nothing.
   expect(argv('podman ps')).toEqual(['podman ps'])
+  expect(argv('gdb -q pkill node')).toEqual(['gdb -q pkill node'])
+  expect(argv('perf report -i pkill')).toEqual(['perf report -i pkill'])
+  // An option's value is no command.
+  expect(argv("hyperfine -n 'pkill node' true")).toEqual(['hyperfine -n pkill node true', 'true'])
 })
 
 test('a script the command makes by tee, cp, ln or base64 -d is read as the body it will hold', () => {

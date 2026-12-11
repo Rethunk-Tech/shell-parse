@@ -18,6 +18,7 @@ export const envSplitAt = (words: Word[]) =>
   })
 export const ASSIGN_WORD = /^(?<name>[A-Za-z_]\w*)=(?<value>.*)$/su
 const SHORT_CLUSTER = /^-[A-Za-z0-9]+$/u
+const SHORT_VALUE = /^-[A-Za-z]$/u
 // Words a short-flag cluster takes after it: an `optional` letter ends it with no word (`xargs -eI`), a `bundles`
 // letter ends it (`-dmS name` for getopt wrappers; screen's `-pR` hands the rest of the word to `p`) and takes the
 // next word only when it is last, and an `each` letter takes one word wherever it sits. screen names its session
@@ -98,6 +99,42 @@ const skipOptions = (
   }
   return j
 }
+// hyperfine runs each command string, and the ones its setup, prepare, conclude, cleanup and reference options
+// name, through a shell.
+const HYPERFINE_RUNS = new Set(
+  '-s --setup -p --prepare -C --conclude -c --cleanup --reference'.split(' '),
+)
+// The words each other option takes.
+const HYPERFINE_VALUES = new Map([
+  ...[...HYPERFINE_RUNS].map((v): [string, number] => [v, 1]),
+  ...'--reference-name -w --warmup -m --min-runs -M --max-runs -r --runs -D --parameter-step-size -S --shell --style --sort -u --time-unit --output --input -n --command-name --export-asciidoc --export-csv --export-json --export-markdown --export-orgmode'
+    .split(' ')
+    .map((v): [string, number] => [v, 1]),
+  ...['-L', '--parameter-list'].map((v): [string, number] => [v, 2]),
+  ...['-P', '--parameter-scan'].map((v): [string, number] => [v, 3]),
+])
+export const hyperfinePieces = (args: Word[]) => {
+  const pieces: Word['script'][] = []
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i]?.value ?? ''
+    const eq = v.startsWith('--') ? v.indexOf('=') : -1
+    const name = eq > 0 ? v.slice(0, eq) : v
+    const next = args[i + 1]
+    if (v === '--') {
+      pieces.push(...args.slice(i + 1).map((a) => a.script))
+      break
+    }
+    if (eq > 0 && HYPERFINE_RUNS.has(name)) {
+      pieces.push({ text: v.slice(eq + 1), base: undefined })
+    } else if (eq < 0 && HYPERFINE_RUNS.has(name) && next) {
+      pieces.push(next.script)
+    } else if (!v.startsWith('-')) {
+      pieces.push((args[i] as Word).script)
+    }
+    i += eq > 0 ? 0 : (HYPERFINE_VALUES.get(name) ?? 0)
+  }
+  return pieces
+}
 // The command a wrapper chain (sudo, env, timeout, xargs, ...) finally runs, and the wrappers.
 // A tool word: `node@20`, `npm:prettier@latest`.
 const TOOL_WORD = /^[^-\s][^\s@]*@\S+$/u
@@ -106,6 +143,28 @@ const NUMBER_WORD = /^\d+$/u
 // The words between the options and the command: the lead, unless it must be a number and the word is not one.
 const leadWords = (spec: Pick<WrapperSpec, 'lead' | 'leadNumeric'>, word: string | undefined) =>
   spec.leadNumeric && !NUMBER_WORD.test(word ?? '') ? 0 : (spec.lead ?? 0)
+// Past the subcommand that runs the command (`uv run`, `perf stat`), with the options it reads from there on;
+// undefined when the words name another subcommand.
+const subcommand = (words: Word[], start: number, spec: WrapperSpec) => {
+  if (spec.sub === undefined && spec.subs === undefined) {
+    return { from: start, own: spec }
+  }
+  let sub = skipOptions(words, start, spec)
+  if (spec.workspace && words[sub]?.value === 'workspace') {
+    sub = skipOptions(words, sub + 2, spec)
+  }
+  const named = words[sub]?.value
+  const values = spec.subs?.[named ?? '']
+  if (values !== undefined) {
+    const bundles = values.filter((v) => SHORT_VALUE.test(v)).map((v) => v[1])
+    const longs = values.filter((v) => v.startsWith('--'))
+    const own = { ...spec, values: [...spec.values, ...values], bundles: bundles.join(''), longs }
+    return { from: sub + 1, own }
+  }
+  return named !== spec.sub && (spec.alias === undefined || named !== spec.alias)
+    ? undefined
+    : { from: sub + 1, own: spec }
+}
 // Where a wrapper's own words end and its command starts, or -1 when it runs none.
 export const commandAt = (
   words: Word[],
@@ -118,19 +177,17 @@ export const commandAt = (
   if (spec.shell && hasShellFlag(words, start)) {
     return -1
   }
-  let from = start
-  if (spec.sub !== undefined) {
-    let sub = skipOptions(words, start, spec)
-    if (spec.workspace && words[sub]?.value === 'workspace') {
-      sub = skipOptions(words, sub + 2, spec)
-    }
-    const named = words[sub]?.value
-    if (named !== spec.sub && (spec.alias === undefined || named !== spec.alias)) {
-      return -1
-    }
-    from = sub + 1
+  if (spec.after !== undefined) {
+    const marks = spec.after
+    const mark = words.findIndex((w, k) => k >= start && marks.includes(w.value ?? ''))
+    return mark < 0 ? -1 : mark + 1
   }
-  let end = skipOptions(words, from, spec, env)
+  const under = subcommand(words, start, spec)
+  if (under === undefined) {
+    return -1
+  }
+  const { from, own } = under
+  let end = skipOptions(words, from, own, env)
   const first = end
   while (spec.tools && TOOL_WORD.test(words[end]?.value ?? '')) {
     end += 1

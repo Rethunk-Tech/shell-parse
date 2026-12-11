@@ -1,5 +1,5 @@
 // The commands that run another command after their own options (sudo, env, timeout, uv run, ...). No engine imports.
-import { NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
+import { MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
 export const hasShellFlag = (words: { value?: string }[], from: number) => {
@@ -62,8 +62,13 @@ export interface WrapperSpec {
   session?: string
   // `-c CMD` / `--command CMD` right where the command would start hands CMD to a shell (`flock FILE -c CMD`).
   shellAfter?: boolean
+  // The subcommands that run a command, each with the value options it adds (`perf stat`, `perf record`).
+  subs?: Record<string, string[]>
+  // The command follows the first of these words, and without one there is none (`gdb --args`).
+  after?: string[]
 }
 export const WRAPPERS = new Map<string, WrapperSpec>([
+  ...MEASURING,
   [
     'uv',
     {
@@ -466,6 +471,8 @@ const GETOPT_LONG = [
   'ltrace',
   'systemd-run',
   'systemd-inhibit',
+  'prlimit',
+  'numactl',
 ]
 const FULL_LONGS = new Map([
   ['strace', STRACE_LONGS],

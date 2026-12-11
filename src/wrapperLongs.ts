@@ -1,5 +1,7 @@
 // Every long option of the wrappers where a boolean one is an exact prefix of a valued one, so the valued
 // options alone would resolve it to the longer name (`strace --stack-trace` vs `--stack-trace-frame-limit`).
+import type { WrapperSpec } from './wrappers.ts'
+
 export const STRACE_LONGS = [
   '--abbrev',
   '--absolute-timestamps',
@@ -103,4 +105,35 @@ export const XARGS_VALUES = [
   '--max-chars',
   '--arg-file',
   '--process-slot-var',
+]
+const words = (list: string) => list.split(' ')
+// The measuring and limiting tools that run the command after their own words.
+export const MEASURING: [string, WrapperSpec][] = [
+  [
+    'perf',
+    {
+      values: ['--debug', '--buildid-dir', '--debugfs-dir'],
+      subs: {
+        stat: words(
+          '-b --bpf-prog -C --cpu -D --delay -e --event -G --cgroup -I --interval-print -M --metrics -o --output -p --pid -r --repeat -t --tid -x --field-separator --bpf-attr-map --control --cputype --filter --for-each-cgroup --interval-count --log-fd --pfm-events --pmu-filter --post --pre --td-level --timeout --tpebs-mode',
+        ),
+        record: words(
+          '-c --count -C --cpu -D --delay -e --event -F --freq -G --cgroup -j --branch-filter -k --clockid -m --mmap-pages -o --output -p --pid -r --realtime -t --tid -u --uid --affinity --call-graph --control --filter --max-size --mmap-flush --num-thread-synthesize --off-cpu-thresh --pfm-events --proc-map-timeout --setup-filter --switch-max-files --switch-output-event --synth --vmlinux',
+        ),
+      },
+    },
+  ],
+  // A resource option takes its limit attached (`--as=N`, `-vN`), never as the next word.
+  ['prlimit', { values: ['-p', '--pid', '-o', '--output'], optional: 'cdefilmnqrstuvxy' }],
+  [
+    'numactl',
+    {
+      values: words(
+        '-i --interleave -w --weighted-interleave -p --preferred -P --preferred-many -C --physcpubind -N --cpunodebind -c --cpubind -m --membind -S --shm -f --file -o --offset -L --length -M --shmmode -I --shmid',
+      ),
+    },
+  ],
+  ['gdb', { values: [], after: ['--args', '-args', '--no-escape-args', '-no-escape-args'] }],
+  ['faketime', { values: ['-p', '--date-prog'], lead: 1 }],
+  ['eatmydata', { values: [] }],
 ]
