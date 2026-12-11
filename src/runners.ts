@@ -407,8 +407,12 @@ const pathCommandPieces = (call: Call): Piece[] => {
     return []
   }
   const at = bunWordAt(call.argv, run + 1)
-  return at < call.argv.length ? [handedRaw(call.argv.slice(at))] : []
+  // bun runs a JS or TS file itself, so its text is code, not a command on PATH.
+  return at < call.argv.length && !BUN_FILE.test(call.argv[at]?.value ?? '')
+    ? [handedRaw(call.argv.slice(at))]
+    : []
 }
+const BUN_FILE = /\.[cm]?[jt]sx?$/u
 export const runnerPieces = (call: Call): Piece[] => {
   const args = call.argv.slice(1)
   const values = args.map((a) => a.value)

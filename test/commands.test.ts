@@ -1195,3 +1195,21 @@ test('consecutive calls with an unchanged environment share one env Map', () => 
   expect(cs[3]?.env.get('B')).toBe('2')
   expect(cs[4]?.env.has('B')).toBe(false)
 })
+
+test('bun run of a JS or TS file runs it with bun, so its text is never parsed as a shell script', () => {
+  const ts = 'const value: string = "ok"\nconsole.log(value)\n'
+  const files = new Map([
+    ['/s/scripts/a.ts', ts],
+    ['/s/a.mjs', ts],
+    ['/s/x/a.tsx', ts],
+  ])
+  for (const c of ['bun run scripts/a.ts', 'bun run ./a.mjs', 'bun run --bun x/a.tsx']) {
+    const script = scriptOf(c, parse, undefined, { files, cwd: '/s' }) as Script
+    commandsOf(script, { cwd: '/s', home: '/h' })
+    expect([c, [...script.nested.values()].includes(undefined)]).toEqual([c, false])
+  }
+  // Control: a shell file bun runs is still read as one.
+  expect(withFiles('bun run ./ship.sh', { '/s/ship.sh': 'git push origin main\n' })).toContain(
+    'git push origin main',
+  )
+})
