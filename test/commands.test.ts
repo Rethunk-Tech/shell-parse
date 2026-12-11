@@ -861,6 +861,34 @@ test('a repeat walk of the same command over the same script files is served fro
   expect(walk(`${body(2)}\nh19`).found[0]).not.toBe(first.found[0])
 })
 
+test('a script file run again from the same state is walked once, and its calls are this run’s own', () => {
+  const walk = (text: string) => {
+    const script = scriptOf(
+      'bash /s/x.sh b; bash /s/x.sh a | cat; bash /s/x.sh a | cat',
+      parse,
+      undefined,
+      { files: new Map([['/s/x.sh', text]]), cwd: '/s' },
+    )
+    return commandsOf(script as Script, { cwd: '/s', home: '/h' })
+  }
+  const found = walk('unused() { pkill node; }\nsay() { echo "$1"; }\nsay "$1" | tee /dev/null\n')
+  const echoes = found.filter((c) => c.name === 'echo')
+  expect(echoes.map((c) => c.argv[1]?.value)).toEqual(['b', 'a', 'a'])
+  // A replayed call shares its words with the walked one; another argument is another walk.
+  expect([echoes[2]?.argv === echoes[1]?.argv, echoes[2] === echoes[1]]).toEqual([true, false])
+  // Each run's pipelines keep their own numbers, under the pipe the run itself sits in.
+  const pipes = found.filter((c) => c.name === 'tee').map((c) => c.pipes.map((p) => p.id))
+  expect(pipes.map((p) => p.length)).toEqual([1, 2, 2])
+  expect(new Set(pipes.flat()).size).toBe(pipes.flat().length)
+  // The replayed run declares its functions as a walked one does: the last declaration's unused body is dropped.
+  expect(found.map((c) => c.name).join(' ')).toBe(
+    'bash pkill say echo tee bash pkill say echo tee cat bash say echo tee cat',
+  )
+  // An edited file is walked again.
+  const edited = walk('say() { echo "$1"; git push; }\nsay "$1" | tee /dev/null\n')
+  expect(edited.map((c) => c.name)).toContain('git')
+})
+
 test('a kept walk is not served to a script whose alias of the same name expands differently', () => {
   const names = (alias: string) => {
     const script = scriptOf(

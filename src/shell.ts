@@ -53,13 +53,11 @@ import {
   type W,
   word,
 } from './shellWords.ts'
-import { memoWalk } from './walkMemo.ts'
+import { MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
 import { known } from './zshTypes.ts'
 
 const MAX_DEPTH = 8
 const MAX_UNROLL = 16
-// Calls of helpers that call helpers re-walk each body: past this many (a long real script needs under 2,000) a body is walked only where declared.
-const MAX_EXPANSIONS = 10_000
 const NAME = /^[A-Za-z_]\w*$/u
 const GLOB = /[*?[{]/u
 
@@ -345,7 +343,9 @@ const nest = (
     dialect,
     background: ctx.background || piece.background === true,
   }
-  stmtsIn(w, { ...inner, nested: true, stdin: undefined, redirects: [] }, many(file, 'Stmts'))
+  const run = { ...inner, nested: true, stdin: undefined, redirects: [] }
+  const walk = () => stmtsIn(w, run, many(file, 'Stmts'))
+  return piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)
 }
 // A call to an alias or a function runs what it stands for: a function's body, an alias's words.
 const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {

@@ -110,6 +110,36 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
   }
 }
 const definedIn = new WeakMap<W, { name: string; body: Node }[]>()
+// What a stretch of a walk declared, for a kept walk of a script file (walkMemo): each function, and where in
+// the stretch's calls its definition calls sit (none once a call has retired them).
+export interface Declared {
+  name: string
+  body: Node
+  calls: number[] | undefined
+}
+export const isOpen = (body: Node) => definitionCalls.has(body)
+export const declaredCount = (w: W) => definedIn.get(w)?.length ?? 0
+export const declaredSince = (w: W, from: number, calls: Call[]): Declared[] => {
+  const at = new Map(calls.map((c, i) => [c, i]))
+  return (definedIn.get(w) ?? []).slice(from).map(({ name, body }) => ({
+    name,
+    body,
+    calls: definitionCalls.get(body)?.flatMap((c) => at.get(c) ?? []),
+  }))
+}
+export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
+  for (const { body, calls: own } of declared) {
+    if (own === undefined) {
+      definitionCalls.delete(body)
+    } else {
+      definitionCalls.set(
+        body,
+        own.flatMap((i) => calls[i] ?? []),
+      )
+    }
+  }
+  definedIn.set(w, [...(definedIn.get(w) ?? []), ...declared])
+}
 const FUNCTION_FLAG = /^-[a-zA-Z]*f/u
 const NOT_NAME = /[^\w.:-]+/u
 const SETS_FUNCTION_ATTRS = new Set(['export', 'declare', 'typeset', 'readonly', 'local'])

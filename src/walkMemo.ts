@@ -1,4 +1,6 @@
-import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
+import type { Call, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import type { Ctx, W } from './shellWords.ts'
 
 // A walk depends only on its script and options, and a consumer walks one command many times (each guard,
 // each completion pass); a long script costs a tenth of a second a walk, so a repeat is served from here.
@@ -111,5 +113,159 @@ export const memoWalk = <T>(walk: (script: Script, opts: WalkOptions) => T) => {
     }
     byPlace.set(place, { key: walkKey(script, opts), env: script.env, out })
     return out
+  }
+}
+
+// Calls of helpers that call helpers re-walk each body: past this many (a long real script needs under 2,000) a body is walked only where declared.
+export const MAX_EXPANSIONS = 10_000
+
+// A script file's walk, kept: a loop, a second mention or a later walk of the command runs the file from the
+// same state (text, arguments, exported names, directory, place in the command) and gets the same calls, so it
+// is walked once. The file's text is part of the key, so an edited file is walked again. A kept walk is used
+// only while the files the command reads and writes are as they were when it was walked, and while the script
+// texts it found unparsed still are.
+const FILE_WALKS = 256
+const FILE_CALLS = 400_000
+interface FileWalk {
+  world: Recorded
+  added: Recorded
+  calls: Call[]
+  pipeBase: number
+  pipes: number
+  expanded: number
+  missing: string[]
+  declared: Declared[]
+}
+const fileWalks = new Map<string, FileWalk>()
+let keptCalls = 0
+const texts = new Map<string, number>()
+const envKeys = new WeakMap<ShellEnv, string>()
+const keptEnv = (env: ShellEnv | undefined) => {
+  if (env === undefined) {
+    return ''
+  }
+  const key = envKeys.get(env) ?? envKey(env)
+  envKeys.set(env, key)
+  return key
+}
+const fileKey = (w: W, ctx: Ctx, text: string) => {
+  if (!texts.has(text) && texts.size >= FILE_WALKS) {
+    texts.clear()
+    fileWalks.clear()
+    keptCalls = 0
+  }
+  texts.set(text, texts.get(text) ?? texts.size + 1)
+  const { scope } = ctx
+  return JSON.stringify([
+    texts.get(text),
+    [ctx.file, ctx.dialect, ctx.depth, ctx.subst, ctx.loop, ctx.bounded, ctx.background, ctx.via],
+    [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
+    [[...scope.env], [...scope.exported], scope.allexport, scope.cwd, scope.positional],
+    [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
+    [w.opts.cwd, w.opts.home, idOf(w.opts.known), keptEnv(w.script.env)],
+  ])
+}
+const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
+const within = (s: Script, world: Recorded) =>
+  world.files.every(([k, v]) => s.files?.get(k) === v) &&
+  world.unknown.every((k) => s.unknown?.has(k) === true) &&
+  world.copies.every(([k, v]) => s.copies?.get(k) === v)
+const holds = (s: Script, world: Recorded) =>
+  sizes(s).join() === [world.files.length, world.unknown.length, world.copies.length].join() &&
+  within(s, world)
+// What the script holds now that `world` did not.
+const addedTo = (s: Script, world: Recorded): Recorded => {
+  const files = new Set(world.files.map(([k]) => k))
+  const unknown = new Set(world.unknown)
+  const copies = new Set(world.copies.map(([k]) => k))
+  const now = worldOf(s)
+  return {
+    files: now.files.filter(([k]) => !files.has(k)),
+    unknown: now.unknown.filter((k) => !unknown.has(k)),
+    copies: now.copies.filter(([k]) => !copies.has(k)),
+  }
+}
+const keep = (key: string, walk: FileWalk) => {
+  keptCalls += walk.calls.length - (fileWalks.get(key)?.calls.length ?? 0)
+  fileWalks.delete(key)
+  fileWalks.set(key, walk)
+  for (const [oldest, old] of fileWalks) {
+    if (fileWalks.size <= FILE_WALKS && keptCalls <= FILE_CALLS) {
+      break
+    }
+    fileWalks.delete(oldest)
+    keptCalls -= old.calls.length
+  }
+}
+// A kept walk's calls as this walk's own: new objects, since a walk drops calls by identity, under the pipes
+// this run sits in and with the pipelines inside it numbered from this walk's count.
+const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
+  const shift = w.out.pipes - hit.pipeBase
+  const calls = hit.calls.map((c) => ({
+    ...c,
+    pipes: [
+      ...ctx.pipes,
+      ...c.pipes.slice(ctx.pipes.length).map((p) => ({ ...p, id: p.id + shift })),
+    ],
+  }))
+  for (const c of calls) {
+    w.out.calls.push(c)
+  }
+  for (const k of hit.missing) {
+    w.out.missing.add(k)
+  }
+  w.out.pipes += hit.pipes
+  w.out.expanded += hit.expanded
+  replay(w.script, hit.added)
+  redeclare(w, hit.declared, calls)
+}
+// Walks a script file's text under `ctx` (`walk` does it), or replays the kept walk of the same run.
+export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
+  const { script, out } = w
+  const key = fileKey(w, ctx, text)
+  const hit = fileWalks.get(key)
+  if (
+    hit &&
+    holds(script, hit.world) &&
+    hit.missing.every((k) => !script.nested.get(k)) &&
+    out.expanded + hit.expanded <= MAX_EXPANSIONS
+  ) {
+    keep(key, hit)
+    replayed(w, ctx, hit)
+    return
+  }
+  const world = worldOf(script)
+  const before = { at: out.calls.length, last: out.calls.at(-1), pipes: out.pipes }
+  const { expanded, missing } = out
+  const inherited = [...ctx.scope.funcs.values()].map((f) => f.body)
+  const open = inherited.map(isOpen)
+  const declaredBefore = declaredCount(w)
+  out.missing = new Set()
+  walk()
+  const own = [...out.missing]
+  out.missing = missing
+  for (const k of own) {
+    missing.add(k)
+  }
+  const calls = out.calls.slice(before.at)
+  // Not kept: a walk that changed anything before its own calls or files (a function of the caller it ran
+  // retires that function's definition calls), or one cut short by the expansion cap.
+  if (
+    out.calls[before.at - 1] === before.last &&
+    inherited.every((body, i) => isOpen(body) === open[i]) &&
+    within(script, world) &&
+    out.expanded <= MAX_EXPANSIONS &&
+    calls.length <= FILE_CALLS
+  ) {
+    keep(key, {
+      world,
+      added: addedTo(script, world),
+      calls,
+      pipeBase: before.pipes,
+      pipes: out.pipes - before.pipes,
+      expanded: out.expanded - expanded,
+      missing: own,
+      declared: declaredSince(w, declaredBefore, calls),
+    })
   }
 }

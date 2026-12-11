@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A script file run again from the same state (text, arguments, exported names, directory, place in the command) is walked once: a loop, a second mention and a later walk of the command replay its calls. An edited file, or a change to the files the command reads and writes, walks it again.
+
 ### Fixed
 
 - `bash -s < file` and `bash - < file` name the file as the script they run, as `bash < file` already did, so its calls are read; the operands after `-s` or `-` stay positional parameters.
