@@ -76,7 +76,9 @@ const replay = (s: Script, r: Recorded) => {
   }
 }
 
-export const memoWalk = <T>(walk: (script: Script, opts: WalkOptions) => T) => {
+export const memoWalk = <T extends { calls: Call[] }>(
+  walk: (script: Script, opts: WalkOptions) => T,
+) => {
   interface Walked {
     key: string
     env: ShellEnv | undefined
@@ -105,7 +107,7 @@ export const memoWalk = <T>(walk: (script: Script, opts: WalkOptions) => T) => {
     }
     const before = sizes(script)
     const out = walk(script, opts)
-    if (kept !== undefined) {
+    if (kept !== undefined && bytesOf(out.calls) <= FILE_BYTES) {
       recent.set(kept, { out, added: recorded(script, before) })
       if (recent.size > KEPT) {
         recent.delete(recent.keys().next().value as string)
@@ -125,11 +127,17 @@ export const MAX_EXPANSIONS = 10_000
 // only while the files the command reads and writes are as they were when it was walked, and while the script
 // texts it found unparsed still are.
 const FILE_WALKS = 256
-const FILE_CALLS = 400_000
+// Kept calls are bounded by an estimate of their bytes (a call's argv text plus its object and env share),
+// since a long script's calls are retained for the process life.
+const FILE_BYTES = 16_000_000
+const callBytes = (c: Call) =>
+  600 + 16 * c.env.size + 2 * c.argv.reduce((n, a) => n + a.text.length, 0)
+export const bytesOf = (calls: Call[]) => calls.reduce((n, c) => n + callBytes(c), 0)
 interface FileWalk {
   world: Recorded
   added: Recorded
   calls: Call[]
+  bytes: number
   pipeBase: number
   pipes: number
   expanded: number
@@ -137,7 +145,8 @@ interface FileWalk {
   declared: Declared[]
 }
 const fileWalks = new Map<string, FileWalk>()
-let keptCalls = 0
+let keptBytes = 0
+export const keptSize = () => keptBytes
 const texts = new Map<string, number>()
 const envKeys = new WeakMap<ShellEnv, string>()
 const keptEnv = (env: ShellEnv | undefined) => {
@@ -152,7 +161,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
   if (!texts.has(text) && texts.size >= FILE_WALKS) {
     texts.clear()
     fileWalks.clear()
-    keptCalls = 0
+    keptBytes = 0
   }
   texts.set(text, texts.get(text) ?? texts.size + 1)
   const { scope } = ctx
@@ -186,15 +195,15 @@ const addedTo = (s: Script, world: Recorded): Recorded => {
   }
 }
 const keep = (key: string, walk: FileWalk) => {
-  keptCalls += walk.calls.length - (fileWalks.get(key)?.calls.length ?? 0)
+  keptBytes += walk.bytes - (fileWalks.get(key)?.bytes ?? 0)
   fileWalks.delete(key)
   fileWalks.set(key, walk)
   for (const [oldest, old] of fileWalks) {
-    if (fileWalks.size <= FILE_WALKS && keptCalls <= FILE_CALLS) {
+    if (fileWalks.size <= FILE_WALKS && keptBytes <= FILE_BYTES) {
       break
     }
     fileWalks.delete(oldest)
-    keptCalls -= old.calls.length
+    keptBytes -= old.bytes
   }
 }
 // A kept walk's calls as this walk's own: new objects, since a walk drops calls by identity, under the pipes
@@ -248,6 +257,7 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
     missing.add(k)
   }
   const calls = out.calls.slice(before.at)
+  const bytes = bytesOf(calls)
   // Not kept: a walk that changed anything before its own calls or files (a function of the caller it ran
   // retires that function's definition calls), or one cut short by the expansion cap.
   if (
@@ -255,12 +265,13 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
     inherited.every((body, i) => isOpen(body) === open[i]) &&
     within(script, world) &&
     out.expanded <= MAX_EXPANSIONS &&
-    calls.length <= FILE_CALLS
+    bytes <= FILE_BYTES
   ) {
     keep(key, {
       world,
       added: addedTo(script, world),
       calls,
+      bytes,
       pipeBase: before.pipes,
       pipes: out.pipes - before.pipes,
       expanded: out.expanded - expanded,

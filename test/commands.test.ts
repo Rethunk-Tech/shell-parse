@@ -7,6 +7,7 @@ import { recipesOf, selectsWorkspace, workspacePatterns } from '../src/scriptFil
 import { commandsOf, completeAsync, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { DYN, type Script } from '../src/shellNodes.ts'
 import { gitVerb } from '../src/shellWords.ts'
+import { keptSize } from '../src/walkMemo.ts'
 import { calls, parse, sh } from './parse.ts'
 
 const argv = (command: string) =>
@@ -1164,4 +1165,33 @@ test('a digit in a short cluster keeps its value letter', () => {
   expect(spelled('xargs -0n 1 git push --force origin main')).toContain(
     'git push --force origin main',
   )
+})
+
+test('the kept script-file walks are bounded by bytes, and a repeat of a small one is still served from the memo', () => {
+  const run = (n: number) => {
+    const text = ['h() { ls "$1"; }', ...Array.from({ length: n }, (_, i) => `h f${i}`)].join('\n')
+    const once = () =>
+      commandsOf(
+        scriptOf('bash /s/r.sh', parse, undefined, {
+          files: new Map([['/s/r.sh', text]]),
+          cwd: '/s',
+        }) as Script,
+        { cwd: '/s', home: '/h' },
+      ).map((c) => c.argv.map((w) => w.text).join(' '))
+    return { a: once(), b: once() }
+  }
+  const big = run(12_000)
+  expect(keptSize()).toBeLessThanOrEqual(16_000_000)
+  expect(big.b).toEqual(big.a)
+  const before = keptSize()
+  const small = run(50)
+  expect(small.b).toEqual(small.a)
+  expect(keptSize()).toBeGreaterThan(before)
+})
+
+test('consecutive calls with an unchanged environment share one env Map', () => {
+  const cs = calls('export A=1; ls; ls; B=2 ls; ls')
+  expect(cs[1]?.env).toBe(cs[2]?.env)
+  expect(cs[3]?.env.get('B')).toBe('2')
+  expect(cs[4]?.env.has('B')).toBe(false)
 })

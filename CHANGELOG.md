@@ -8,6 +8,7 @@
 
 ### Changed
 
+- The kept walks of script files are bounded by an estimate of bytes (16 MB) instead of 400,000 calls, a walk over that is not kept, and consecutive calls whose environment did not change share one `env` Map (read it, never write it). A 30,000-call expansion leaves 2 MB of live heap, not 70 MB.
 - A script file run again from the same state (text, arguments, exported names, directory, place in the command) is walked once: a loop, a second mention and a later walk of the command replay its calls. An edited file, or a change to the files the command reads and writes, walks it again.
 
 ### Fixed

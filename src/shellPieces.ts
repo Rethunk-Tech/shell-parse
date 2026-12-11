@@ -150,6 +150,21 @@ export const exportedEnv = ({ env, exported }: Ctx['scope']): [string, string][]
         return v === undefined ? [] : [[k, v] as [string, string]]
       })
     : [...env].filter(([k]) => exported.has(k))
+// Consecutive calls of one scope whose environment did not change share one Map (read-only to consumers).
+const lastEnv = new WeakMap<Ctx['scope'], Map<string, string>>()
+const envOf = (scope: Ctx['scope'], assigns: Map<string, string>) => {
+  const next = new Map([...exportedEnv(scope), ...assigns])
+  const last = lastEnv.get(scope)
+  if (
+    last !== undefined &&
+    last.size === next.size &&
+    [...next].every(([k, v]) => last.get(k) === v)
+  ) {
+    return last
+  }
+  lastEnv.set(scope, next)
+  return next
+}
 export const callOf = (
   ctx: Ctx,
   { argv, wrappers }: { argv: Word[]; wrappers: Wrapper[] },
@@ -160,7 +175,7 @@ export const callOf = (
   name: nameOf(gitProgramSpelled(argv)[0]),
   wrappers,
   assigns,
-  env: new Map([...exportedEnv(ctx.scope), ...assigns]),
+  env: envOf(ctx.scope, assigns),
   redirects: ctx.redirects,
   cwd: wrapperCwd(wrappers, ctx.scope.cwd),
   start: r.start,
