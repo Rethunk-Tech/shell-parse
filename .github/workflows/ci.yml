@@ -50,7 +50,7 @@ jobs:
       - name: Set up Go
         uses: Rethunk-Tech/gh-actions/setup-go@137cc7a9323938b98c8e4883ce1229263b20dcd2 # v1.37
         with:
-          go-version: 1.27.4
+          go-version: stable
 
       # Pinned rather than floating: a gate release that changes detection must not change this
       # repository's verdict without a commit here.
