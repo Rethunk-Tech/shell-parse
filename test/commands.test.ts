@@ -1217,14 +1217,14 @@ test('bun run of a JS or TS file runs it with bun, so its text is never parsed a
 test('a default expansion (X:-d, X-d) resolves to the value of X', () => {
   const arg = (cmd: string, vars: Record<string, string>) =>
     calls(cmd, { cwd: '/s', home: '/h', vars }).at(-1)?.argv[2]?.text
-  const $ = '$'
-  expect(arg(`rm -- ${$}{TMPDIR:-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
-  expect(arg(`rm -- ${$}{TMPDIR-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+  const dollar = '$'
+  expect(arg(`rm -- ${dollar}{TMPDIR:-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+  expect(arg(`rm -- ${dollar}{TMPDIR-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
 })
 
 test('a command inside an unsettled default still runs', () => {
-  const $ = '$'
-  const names = calls(`echo "${$}{X:-$(git stash)}"`).map((c) =>
+  const dollar = '$'
+  const names = calls(`echo "${dollar}{X:-$(git stash)}"`).map((c) =>
     c.argv.map((w) => w.text).join(' '),
   )
   expect(names).toContain('git stash')
