@@ -31,5 +31,5 @@ of is a peer dependency, never a dependency.
 [`CHANGELOG.md`](CHANGELOG.md): Keep a Changelog, newest first. Add to Unreleased in the same commit
 as a behaviour change. Refactors, tests and docs do not.
 
-Cut a release by setting `package.json` `version`, committing, and tagging `vX.Y.Z`; the tag
+Run `rgit release vX.Y.Z` to cut a release (it bumps `package.json` `version`, tags, and pushes); the tag
 workflow publishes it.

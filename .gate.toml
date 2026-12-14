@@ -1,3 +1,5 @@
+inert = ["**/*.md", "LICENSE"]
+
 # No-op in CI, like gitleaks: the pre-push hook already ran this gate on every pushed commit, and a runner's
 # download of the pinned binary fails the whole run whenever GitHub release downloads answer 504.
 [gates.workflows]
