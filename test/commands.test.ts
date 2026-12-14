@@ -1221,3 +1221,11 @@ test('a default expansion (X:-d, X-d) resolves to the value of X', () => {
   expect(arg(`rm -- ${$}{TMPDIR:-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
   expect(arg(`rm -- ${$}{TMPDIR-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
 })
+
+test('a command inside an unsettled default still runs', () => {
+  const $ = '$'
+  const names = calls(`echo "${$}{X:-$(git stash)}"`).map((c) =>
+    c.argv.map((w) => w.text).join(' '),
+  )
+  expect(names).toContain('git stash')
+})

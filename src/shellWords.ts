@@ -197,7 +197,8 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   if (dflt !== undefined) {
     return dflt
   }
-  if (!(isSourceZero(p) || isPlainDefault(p)) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
+  // A default withDefault could not settle still runs any command it holds, so walk it.
+  if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
     anyIn(w, ctx, p)
     return dyn(false)
   }
