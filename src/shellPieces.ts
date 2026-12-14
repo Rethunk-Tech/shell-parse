@@ -1,8 +1,9 @@
 // What a call feeds the next stage of a pipeline, and how a shell call reads its script. No engine imports.
 import { ansiC } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
+import { SHELLS, shellFlags } from './shellCall.ts'
 import { type Call, DYN, type Piece, type Redirect, type Word, type Wrapper } from './shellNodes.ts'
-import { type Ctx, nameOf, SHELLS, shellFlags } from './shellWords.ts'
+import { type Ctx, nameOf } from './shellWords.ts'
 
 const ECHO_FLAG = /^-[neE]+$/u
 // printf's directives (`%s`, `%b`, `%%`, `%5d`): each takes the next argument, and the format runs again while
