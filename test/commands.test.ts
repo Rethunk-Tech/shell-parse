@@ -1217,6 +1217,7 @@ test('bun run of a JS or TS file runs it with bun, so its text is never parsed a
 test('a default expansion (X:-d, X-d) resolves to the value of X', () => {
   const arg = (cmd: string, vars: Record<string, string>) =>
     calls(cmd, { cwd: '/s', home: '/h', vars }).at(-1)?.argv[2]?.text
-  expect(arg('rm -- ${TMPDIR:-/tmp}/p', { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
-  expect(arg('rm -- ${TMPDIR-/tmp}/p', { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+  const $ = '$'
+  expect(arg(`rm -- ${$}{TMPDIR:-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+  expect(arg(`rm -- ${$}{TMPDIR-/tmp}/p`, { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
 })
