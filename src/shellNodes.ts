@@ -85,7 +85,8 @@ const REDIRECT_OPS = ['>', '>>', '<', '<>', '<&', '>&', '>|', '<<', '<<-', '<<<'
 for (const [i, op] of REDIRECT_OPS.entries()) {
   CODE_OPS.set(FIRST_REDIRECT + i, op)
 }
-const KNOWN_OPS = new Set(CODE_OPS.values())
+// ${X:-d} and ${X-d} defaults arrive as text only (shfmt 3.13 and later).
+const KNOWN_OPS = new Set([...CODE_OPS.values(), ':-', '-'])
 const decodeOp = (v: unknown) => {
   const op = isNumber(v) ? CODE_OPS.get(v) : v
   return isString(op) && KNOWN_OPS.has(op) ? op : ''

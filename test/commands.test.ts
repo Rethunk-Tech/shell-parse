@@ -1213,3 +1213,10 @@ test('bun run of a JS or TS file runs it with bun, so its text is never parsed a
     'git push origin main',
   )
 })
+
+test('a ${X:-d} or ${X-d} default resolves to the value, or the default when X is unknown', () => {
+  const arg = (cmd: string, vars: Record<string, string>) =>
+    calls(cmd, { cwd: '/s', home: '/h', vars }).at(-1)?.argv[2]?.text
+  expect(arg('rm -- ${TMPDIR:-/tmp}/p', { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+  expect(arg('rm -- ${TMPDIR-/tmp}/p', { TMPDIR: '/var/tmp' })).toBe('/var/tmp/p')
+})
