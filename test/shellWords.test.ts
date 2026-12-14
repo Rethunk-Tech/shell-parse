@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { defineAliases } from '../src/shellAlias.ts'
+import { gitCommand, gitVerb, readsStdin, scriptFileOf, shellFlags } from '../src/shellCall.ts'
 import { type Call, DYN, LAST_JOB, many, one, type Word } from '../src/shellNodes.ts'
 import {
   ASSIGN_WORD,
@@ -8,18 +9,13 @@ import {
   baseName,
   type Ctx,
   cloneScope,
-  gitCommand,
-  gitVerb,
   hasShort,
   isLongOpt,
   joinPath,
   nameOf,
   peel,
   range,
-  readsStdin,
   redirect,
-  scriptFileOf,
-  shellFlags,
   srcOf,
   type W,
   word,

@@ -4,6 +4,7 @@ import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import { fileScriptOf } from './scriptFile.ts'
 import { aliasText, defineAliases } from './shellAlias.ts'
+import { gitCommand, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
 import { completing } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
 import {
@@ -41,14 +42,9 @@ import {
   assignsOf,
   type Ctx,
   cloneScope,
-  gitCommand,
-  gitVerb,
   peel,
   range,
-  readsStdin,
   redirect,
-  SHELLS,
-  shellFlags,
   srcOf,
   type W,
   word,
@@ -111,12 +107,12 @@ const forClause = (w: W, ctx: Ctx, cmd: Node) => {
   const loop = one(cmd, 'Loop')
   const body = many(cmd, 'Do')
   const name = str(one(loop, 'Name'), 'Value')
-  const items = many(loop, 'Items').map((i) => word(w, ctx, i))
+  const items = many(loop, 'Items').flatMap((i) => fieldsOf(word(w, ctx, i)))
   const literal =
     one(loop, 'InPos') !== undefined &&
     items.length > 0 &&
     items.length <= MAX_UNROLL &&
-    items.every((i) => i.value !== undefined && !GLOB.test(i.raw))
+    items.every((i) => i.value !== undefined && !GLOB.test(i.raw) && !GLOB.test(i.value))
   // A for body runs again for every word, so a command in it repeats as a loop's does.
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
   if (loop?.Type !== 'WordIter' || name === undefined) {

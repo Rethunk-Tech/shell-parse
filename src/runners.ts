@@ -3,8 +3,9 @@
 
 import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'
+import { gitVerb } from './shellCall.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
-import { gitVerb, joinPath } from './shellWords.ts'
+import { joinPath } from './shellWords.ts'
 import { commandAt, hyperfinePieces } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
