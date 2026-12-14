@@ -1,6 +1,5 @@
-import { gitVerb } from './shellCall.ts'
 import type { Call, Word } from './shellNodes.ts'
-import { isLongOpt } from './shellWords.ts'
+import { gitVerb, isLongOpt } from './shellWords.ts'
 
 // Flags whose next word is their value, so a `-h` or `-n` there is data (`-o -n`).
 const VALUE_LONG = ['push-option', 'receive-pack', 'exec', 'repo', 'message', 'recurse-submodules']

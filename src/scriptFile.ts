@@ -3,9 +3,8 @@
 // (`make ship`, `npm run ship`, `just ship`) the caller read from the Makefile, package.json or justfile.
 // No engine imports.
 import { longOptName } from './longOpt.ts'
-import { SHELLS, scriptFileOf } from './shellCall.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
-import { joinPath, type W } from './shellWords.ts'
+import { joinPath, SHELLS, scriptFileOf, type W } from './shellWords.ts'
 
 const SH_SHEBANG =
   /^#![ \t]*(?:\S*\/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:busybox[ \t]+)?(?:bash|sh|zsh|dash|ksh|mksh|ash)(?:[ \t].*)?$/u

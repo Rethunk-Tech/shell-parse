@@ -47,8 +47,6 @@ export interface Scope {
   aliases: Map<string, string>
   // Inside a function: the words of its call site ($1, $2, "$@"), DYN for one only the run knows.
   positional?: string[]
-  // Arrays assigned from written-out words, for "${a[@]}".
-  arrays?: Map<string, string[]>
 }
 export interface Ctx {
   src: Src
@@ -112,7 +110,6 @@ export const cloneScope = (s: Scope, keepArgs = true): Scope => ({
   funcs: new Map(s.funcs),
   aliases: new Map(s.aliases),
   positional: keepArgs ? s.positional : undefined,
-  arrays: new Map(s.arrays),
 })
 export const range = (ctx: Ctx, n: Node) => {
   const { start, end } = spanOf(ctx.src.at, n)
@@ -188,28 +185,17 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   if (rawOp(exp) === '@' && str(many(one(exp, 'Word'), 'Parts')[0], 'Value') === 'P') {
     evaluated(w, ctx, { Type: 'ParamExp', Param: one(p, 'Param') })
   }
-  const pname = str(one(p, 'Param'), 'Value') ?? ''
-  const all = arrayAll(ctx, p, pname)
-  if (all) {
-    return positionalAll(all, rawOp(p) === '*', quoted) ?? { ...dyn(false), splits: true }
-  }
-  const dflt = withDefault(w, ctx, p, pname)
-  if (dflt !== undefined) {
-    return dflt
-  }
-  if (!(isSourceZero(p) || isPlainDefault(p)) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
+  if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
     anyIn(w, ctx, p)
     return dyn(false)
   }
-  const name = isSourceZero(p) ? 'BASH_SOURCE' : pname
+  const name = isSourceZero(p) ? 'BASH_SOURCE' : (str(one(p, 'Param'), 'Value') ?? '')
   const given = ctx.scope.positional
   if (given !== undefined && (name === '@' || name === '*')) {
     return positionalAll(given, name === '*', quoted) ?? { ...dyn(false), splits: true }
   }
   const inFunction = given !== undefined && POSITIONAL.test(name)
-  const env = inFunction
-    ? (given[Number(name) - 1] ?? '')
-    : (ctx.scope.env.get(name) ?? pwdOf(ctx, name))
+  const env = inFunction ? (given[Number(name) - 1] ?? '') : (ctx.scope.env.get(name) ?? DYN)
   const text = name === '!' ? LAST_JOB : env
   // An unquoted variable splits into words at the IFS in effect.
   const ifs = ctx.scope.env.get('IFS')
@@ -218,38 +204,6 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   return { text, expands: true, subst: false }
 }
-// $PWD is the cwd the caller passed, until the command assigns it.
-const pwdOf = (ctx: Ctx, name: string) =>
-  name === 'PWD' && ctx.scope.cwd !== undefined && !ctx.scope.cwd.includes(DYN)
-    ? ctx.scope.cwd
-    : DYN
-// `${a[@]}` / `${a[*]}` of an array assigned from written-out words.
-const arrayAll = (ctx: Ctx, p: Node, name: string) => {
-  const idx = many(one(p, 'Index'), 'Parts')
-  const at = idx.length === 1 ? str(idx[0], 'Value') : undefined
-  const plain = !COMPLEX_PARAM.some((k) => k !== 'Index' && Boolean(p[k]))
-  return plain && (at === '@' || at === '*') ? ctx.scope.arrays?.get(name) : undefined
-}
-const isPlainDefault = (p: Node) => {
-  const op = rawOp(one(p, 'Exp'))
-  return (op === ':-' || op === '-') && !COMPLEX_PARAM.some((k) => k !== 'Exp' && Boolean(p[k]))
-}
-// `${VAR:-d}` / `${VAR-d}` where the walk knows VAR (assigned, or passed in vars): its value, else the default.
-// A name the walk never saw may be set in the real environment, so it stays DYN.
-const withDefault = (w: W, ctx: Ctx, p: Node, name: string): Val | undefined => {
-  const exp = one(p, 'Exp')
-  const known = isPlainDefault(p) ? (ctx.scope.env.get(name) ?? pwdOf(ctx, name)) : DYN
-  if (known.includes(DYN)) {
-    return undefined
-  }
-  const colon = rawOp(exp) === ':-'
-  if (known !== '' || !colon) {
-    return known.length > 0 && splits(known, ctx.scope.env.get('IFS')) ? undefined : lit(known)
-  }
-  const d = word(w, ctx, one(exp, 'Word') ?? {})
-  return { text: d.text, expands: true, subst: d.subst, splits: d.splits, fields: d.fields }
-}
-const GLOB = /[*?[{]/u
 const literalOf = (n: Node | undefined) => {
   const parts = many(n, 'Parts')
   return parts.length === 1 && parts[0]?.Type === 'Lit' ? str(parts[0], 'Value') : undefined
@@ -413,16 +367,6 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   return { op, fd: str(one(n, 'N'), 'Value'), target: word_, body }
 }
 // With no command word the assignments bind in order, each visible to the next: `A=1 B=$A` sets B to 1.
-// The elements of `a=(x y)` when every one is a plain written-out word.
-const literalItems = (w: W, ctx: Ctx, a: Node) => {
-  const words = many(one(a, 'Array'), 'Elems').map((e) => {
-    const v = one(e, 'Value')
-    return v && !one(e, 'Index') ? word(w, ctx, v) : undefined
-  })
-  return words.every((x) => x?.value !== undefined && !x.splits && !GLOB.test(x.raw))
-    ? words.map((x) => x?.value ?? '')
-    : undefined
-}
 export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
   const bound = new Map<string, string>()
   for (const a of nodes) {
@@ -431,13 +375,7 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
     if (name === undefined || a.Naked === true) {
       continue
     }
-    ctx.scope.arrays?.delete(name)
-    const items = one(a, 'Array') && a.Append !== true ? literalItems(w, ctx, a) : undefined
-    if (items) {
-      ctx.scope.arrays ??= new Map()
-      ctx.scope.arrays.set(name, items)
-      bound.set(name, DYN)
-    } else if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
+    if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
       anyIn(w, ctx, a)
       bound.set(name, DYN)
     } else {
@@ -470,4 +408,89 @@ export const peel = (words: Word[]) => {
     i = j
   }
   return { wrappers, argv: words.slice(i), assigns }
+}
+
+// git's own subcommands, which no alias can shadow: anything else may be an alias worth looking up.
+const GIT_COMMANDS = new Set(
+  'add am apply archive bisect blame branch bundle cat-file check-ignore checkout cherry cherry-pick clean clone commit config describe diff diff-files diff-index diff-tree difftool fetch for-each-ref format-patch fsck gc grep hash-object help init log ls-files ls-remote ls-tree maintenance merge merge-base merge-tree mergetool mv notes prune pull push range-diff rebase reflog remote repack replace reset restore rev-list rev-parse revert rm shortlog show show-branch show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version whatchanged worktree write-tree'.split(
+    ' ',
+  ),
+)
+export const gitCommand = (verb: string) => GIT_COMMANDS.has(verb)
+// git's subcommand, past its global options.
+const GIT_VALUE_OPTS = new Set([
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--config-env',
+])
+const RGIT_VALUE_OPTS = new Set(['-C'])
+export const gitVerb = (call: Call) => {
+  if (call.name !== 'git' && call.name !== 'rgit') {
+    return
+  }
+  // rgit's globals are `--json` and `-C DIR`; git's are GIT_VALUE_OPTS.
+  const valueOpts = call.name === 'git' ? GIT_VALUE_OPTS : RGIT_VALUE_OPTS
+  let at = 1
+  while (at < call.argv.length) {
+    const v = call.argv[at]?.value
+    if (v === undefined || !v.startsWith('-')) {
+      return { verb: v, at }
+    }
+    at += valueOpts.has(v) ? 2 : 1
+  }
+  return { verb: undefined, at }
+}
+
+const SHELL_FLAG = /^(?:[-+][A-Za-z]+|--.*)$/u
+// Options whose value is the next word: `--rcfile FILE`, and a short cluster ending in o or O (`-o errexit`, `-euo pipefail`).
+const SET_OPTION = /^(?:--rcfile|--init-file|[-+][A-Za-z]*[oO])$/u
+const STDIN_FILES = new Set(['/dev/stdin', '/dev/fd/0', '/proc/self/fd/0'])
+// A shell's leading flags: where its operands start, and whether they said -c or -s.
+export const shellFlags = (args: Word[]) => {
+  let i = 0
+  let dashC = false
+  let dashS = false
+  while (i < args.length && SHELL_FLAG.test(args[i]?.value ?? '')) {
+    const v = args[i]?.value ?? ''
+    i += SET_OPTION.test(v) ? 2 : 1
+    if (v === '--') {
+      break
+    }
+    // A short group says -c or -s; a long option never does.
+    const short = v.startsWith('-') && !v.startsWith('--')
+    dashC ||= short && v.includes('c')
+    dashS ||= short && v.includes('s')
+  }
+  // `bash /dev/stdin` reads the commands it is fed, as -s does.
+  return { i, dashC, dashS: dashS || STDIN_FILES.has(args[i]?.value ?? '') }
+} // at and batch queue the commands they read on stdin; `source /dev/stdin` runs them now.
+export const readsStdin = (call: Call, args: Word[]) =>
+  call.name === 'at' ||
+  call.name === 'batch' ||
+  ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))
+export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish'])
+// Before the script name, -c runs its argument instead and -n (or -o noexec) only parses: no script file runs.
+const NO_FILE = /^-[a-z]*[cn]/u
+const noFile = (a: Word, k: number, pre: Word[]) =>
+  NO_FILE.test(a.value ?? '') || (a.value === 'noexec' && pre[k - 1]?.value === '-o')
+// The script file a shell or source call runs, as an absolute path, when its name is literal.
+export const scriptFileOf = (call: Call, cwd: string | undefined) => {
+  const { i, dashS } = shellFlags(call.argv.slice(1))
+  const at = i + 1
+  const fed = call.redirects.find((r) => r.op === '<' && (r.fd === undefined || r.fd === '0'))
+  // `bash < file`, `bash -s < file` and `bash - < file` run the file as `bash file` does; with -s or `-` the
+  // operands are positional parameters, so with no `<` file the script comes from a pipe or the terminal.
+  const fromStdin =
+    SHELLS.has(call.name) && (dashS || call.argv[at]?.value === '-' || at >= call.argv.length)
+  const operand = fromStdin ? fed?.target : call.argv[at]
+  const name = operand?.value === '-' ? undefined : operand
+  const runs = SHELLS.has(call.name) || call.name === 'source' || call.name === '.'
+  const pre = call.argv.slice(1, at)
+  if (!runs || name?.value === undefined || pre.some(noFile)) {
+    return
+  }
+  return joinPath(call.cwd ?? cwd, name.value)
 }

@@ -169,14 +169,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
     texts.get(text),
     [ctx.file, ctx.dialect, ctx.depth, ctx.subst, ctx.loop, ctx.bounded, ctx.background, ctx.via],
     [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
-    [
-      [...scope.env],
-      [...scope.exported],
-      scope.allexport,
-      scope.cwd,
-      scope.positional,
-      [...(scope.arrays ?? [])],
-    ],
+    [[...scope.env], [...scope.exported], scope.allexport, scope.cwd, scope.positional],
     [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
     [w.opts.cwd, w.opts.home, idOf(w.opts.known), keptEnv(w.script.env)],
   ])
