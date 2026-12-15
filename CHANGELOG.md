@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - `$PWD`, `${VAR:-d}` / `${VAR-d}` of a name the walk knows, `files="a b"; for f in $files` and `a=(x y); "${a[@]}"` resolve to their literal values; a name the walk never saw, a substitution and a glob stay opaque.
