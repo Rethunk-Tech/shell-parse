@@ -347,6 +347,25 @@ test('known positional comparisons prune only impossible branches', () => {
   expect(run('if ! [[ $1 == --install ]]; then cp x /etc/; fi')).toContain('cp x /etc/')
 })
 
+test('option-only set preserves positional assignments and branch pruning', () => {
+  const body = [
+    'set -euo pipefail',
+    'SRC=$1 OUT=$2',
+    'if [[ $1 == /var/tmp/src ]]; then touch "$OUT/x"; else touch /wrong; fi',
+  ].join('\n')
+  expect(withFiles('bash s/k.sh /var/tmp/src /var/tmp/out', { '/s/s/k.sh': body })).toContain(
+    'touch /var/tmp/out/x',
+  )
+  expect(withFiles('bash s/k.sh /var/tmp/src /var/tmp/out', { '/s/s/k.sh': body })).not.toContain(
+    'touch /wrong',
+  )
+  for (const set of ['set --', 'set -e -- new', 'set -o pipefail new', 'set "$X"']) {
+    expect(withFiles('bash s/k.sh old', { '/s/s/k.sh': `${set}; echo "$1"` })).toContain(
+      `echo ${DYN}`,
+    )
+  }
+})
+
 test('a command substitution of cds then pwd is the directory reached; anything else stays computed', () => {
   const touches = (command: string, script = '') =>
     commandsOf(

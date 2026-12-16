@@ -315,6 +315,25 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   return call
 }
 
+const changesPositionals = (args: Word[]) => {
+  for (let i = 0; i < args.length; i += 1) {
+    const value = args[i]?.value
+    if (
+      value === '--' ||
+      value === undefined ||
+      !(value.startsWith('-') || value.startsWith('+'))
+    ) {
+      return true
+    }
+    if (value === '-' || value === '+') {
+      return i + 1 < args.length
+    }
+    if (value.includes('o')) {
+      i += 1
+    }
+  }
+  return false
+}
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
@@ -336,7 +355,9 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     if (allexport !== undefined) {
       ctx.scope.allexport = allexport
     }
-    ctx.scope.positional = undefined
+    if (changesPositionals(args)) {
+      ctx.scope.positional = undefined
+    }
   } else if (call.name === 'shift' || call.name === 'shopt') {
     // The walk cannot tell whether a shift ran (`[[ ... ]] && shift`), so no positional parameter is known after it.
     ctx.scope.positional = undefined

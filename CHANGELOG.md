@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Option-only `set` preserves known positional parameters for assignments and branch pruning.
 - Known positional comparisons and literal case arms skip impossible branches; unknown tests and patterns remain conservative.
 
 ## [0.3.0] - 2026-12-15
