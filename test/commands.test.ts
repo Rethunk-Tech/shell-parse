@@ -317,6 +317,36 @@ const withFiles = (command: string, files: Record<string, string>) =>
     { cwd: '/s', home: '/h' },
   ).map((c) => c.argv.map((w) => w.text).join(' '))
 
+test('known positional comparisons prune only impossible branches', () => {
+  const run = (body: string, args = '') => withFiles(`bash x.sh${args}`, { '/s/x.sh': body })
+  const dollar = '$'
+  for (const cond of [
+    `[[ ${dollar}{1:-} == --install ]]`,
+    '[[ $1 == --install ]]',
+    '[ "$1" = --install ]',
+  ]) {
+    const body = `if ${cond}; then cp x /etc/; else echo safe; fi`
+    expect(run(body)).not.toContain('cp x /etc/')
+    expect(run(body, ' --install')).toContain('cp x /etc/')
+    expect(run(body, ' "$X"')).toEqual(expect.arrayContaining(['cp x /etc/', 'echo safe']))
+  }
+  const inverted = 'if [[ $1 != --install ]]; then echo safe; else cp x /etc/; fi'
+  expect(run(inverted)).not.toContain('cp x /etc/')
+  expect(run(inverted, ' --install')).toContain('cp x /etc/')
+  expect(run('if [[ -f x ]]; then cp x /etc/; else echo safe; fi')).toEqual(
+    expect.arrayContaining(['cp x /etc/', 'echo safe']),
+  )
+  const cases = 'case "$1" in --install) cp x /etc/ ;; build) echo safe ;; esac'
+  expect(run(cases)).not.toContain('cp x /etc/')
+  expect(run(cases, ' --install')).toContain('cp x /etc/')
+  expect(run(cases, ' "$X"')).toEqual(expect.arrayContaining(['cp x /etc/', 'echo safe']))
+  expect(run('case "$1" in *) echo safe ;& --install) cp x /etc/ ;; esac')).toContain('cp x /etc/')
+  expect(run('set -- --install; if [[ $1 == --install ]]; then cp x /etc/; fi')).toContain(
+    'cp x /etc/',
+  )
+  expect(run('if ! [[ $1 == --install ]]; then cp x /etc/; fi')).toContain('cp x /etc/')
+})
+
 test('a command substitution of cds then pwd is the directory reached; anything else stays computed', () => {
   const touches = (command: string, script = '') =>
     commandsOf(

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Known positional comparisons and literal case arms skip impossible branches; unknown tests and patterns remain conservative.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

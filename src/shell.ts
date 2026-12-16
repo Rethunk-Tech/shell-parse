@@ -1,5 +1,6 @@
 // A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run. No engine imports
 // and no spawning: the caller runs `shfmt --to-json` and passes each parse in.
+// biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import { fileScriptOf } from './scriptFile.ts'
@@ -56,6 +57,9 @@ const MAX_DEPTH = 8
 const MAX_UNROLL = 16
 const NAME = /^[A-Za-z_]\w*$/u
 const GLOB = /[*?[{]/u
+const POSITIONAL_WORD = /^(?:\$[1-9]|\$\{[1-9](?::-)?\}|"\$[1-9]"|"\$\{[1-9](?::-)?\}")$/u
+const POSITIONAL_DIGIT = /[1-9]/u
+const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
 function stmtsIn(w: W, ctx: Ctx, stmts: Node[]) {
   for (const s of stmts) {
@@ -96,11 +100,76 @@ const pipeline = (w: W, ctx: Ctx, cmd: Node) => {
     feed = feedOf(call ?? last)
   }
 }
+const positionalValue = (ctx: Ctx, n: Node | undefined) => {
+  if (!(n && POSITIONAL_WORD.test(range(ctx, n).raw))) {
+    return
+  }
+  const index = Number(range(ctx, n).raw.match(POSITIONAL_DIGIT)?.[0]) - 1
+  const value = ctx.scope.positional?.[index] ?? (ctx.scope.positional ? '' : DYN)
+  return value.includes(DYN) ? undefined : value
+}
+const literalWord = (ctx: Ctx, n: Node | undefined) => {
+  if (!n) {
+    return
+  }
+  const raw = range(ctx, n).raw
+  return LITERAL_WORD.test(raw) ? raw : undefined
+}
+const condition = (w: W, ctx: Ctx, stmts: Node[]) => {
+  const s = stmts[0]
+  if (stmts.length !== 1 || !s || s.Negated || s.Background || many(s, 'Redirs').length) {
+    return
+  }
+  const cmd = one(s, 'Cmd')
+  let left: Node | undefined
+  let right: Node | undefined
+  let op: string | undefined
+  if (cmd?.Type === 'TestClause') {
+    const expr = one(cmd, 'X')
+    if (expr?.Type !== 'BinaryTest') {
+      return
+    }
+    left = one(expr, 'X')
+    right = one(expr, 'Y')
+    op = str(expr, 'Op')
+  } else if (cmd?.Type === 'CallExpr' && many(cmd, 'Assigns').length === 0) {
+    const args = many(cmd, 'Args')
+    if (
+      args.length !== 5 ||
+      ctx.scope.funcs.has('[') ||
+      ctx.scope.aliases.has('[') ||
+      w.script.env?.functions.has('[') ||
+      w.script.env?.aliases.has('[') ||
+      range(ctx, args[0] ?? {}).raw !== '[' ||
+      range(ctx, args[4] ?? {}).raw !== ']'
+    ) {
+      return
+    }
+    left = args[1]
+    right = args[3]
+    op = range(ctx, args[2] ?? {}).raw
+    if (!(left && range(ctx, left).raw.startsWith('"'))) {
+      return
+    }
+  }
+  const value = positionalValue(ctx, left)
+  const target = literalWord(ctx, right)
+  if (value === undefined || target === undefined || !['=', '==', '!='].includes(op ?? '')) {
+    return
+  }
+  return op === '!=' ? value !== target : value === target
+}
 const ifClause = (w: W, ctx: Ctx, n: Node | undefined) => {
   if (n) {
-    stmtsIn(w, ctx, many(n, 'Cond'))
-    stmtsIn(w, ctx, many(n, 'Then'))
-    ifClause(w, ctx, one(n, 'Else'))
+    const cond = many(n, 'Cond')
+    const result = cond.length ? condition(w, ctx, cond) : true
+    stmtsIn(w, ctx, cond)
+    if (result !== false) {
+      stmtsIn(w, ctx, many(n, 'Then'))
+    }
+    if (result !== true) {
+      ifClause(w, ctx, one(n, 'Else'))
+    }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
 const forClause = (w: W, ctx: Ctx, cmd: Node) => {
@@ -153,13 +222,27 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
     case 'ForClause':
       forClause(w, ctx, cmd)
       break
-    case 'CaseClause':
+    case 'CaseClause': {
       anyIn(w, ctx, one(cmd, 'Word'))
-      for (const item of many(cmd, 'Items')) {
+      const items = many(cmd, 'Items')
+      const value = positionalValue(ctx, one(cmd, 'Word'))
+      const patterns = items.map((item) => many(item, 'Patterns').map((p) => literalWord(ctx, p)))
+      const decidable =
+        value !== undefined &&
+        items.every(
+          (item, i) =>
+            (item.Op === ';;' || item.Op === undefined) &&
+            patterns[i]?.length &&
+            patterns[i]?.every((p) => p !== undefined),
+        )
+      for (const [i, item] of items.entries()) {
         anyIn(w, ctx, item.Patterns)
-        stmtsIn(w, ctx, many(item, 'Stmts'))
+        if (!decidable || patterns[i]?.includes(value)) {
+          stmtsIn(w, ctx, many(item, 'Stmts'))
+        }
       }
       break
+    }
     case 'FuncDecl':
       declareFunction(w, ctx, cmd)
       break
@@ -253,7 +336,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     if (allexport !== undefined) {
       ctx.scope.allexport = allexport
     }
-  } else if (call.name === 'shift') {
+    ctx.scope.positional = undefined
+  } else if (call.name === 'shift' || call.name === 'shopt') {
     // The walk cannot tell whether a shift ran (`[[ ... ]] && shift`), so no positional parameter is known after it.
     ctx.scope.positional = undefined
   } else if (call.name === 'unset') {
