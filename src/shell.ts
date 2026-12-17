@@ -72,6 +72,28 @@ const POSITIONAL_WORD = /^(?:\$[1-9]|\$\{[1-9](?::-)?\}|"\$[1-9]"|"\$\{[1-9](?::
 const POSITIONAL_DIGIT = /[1-9]/u
 const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
+// Walks an && / || list; returns the directory after its first command, which always runs.
+const andOr = (w: W, ctx: Ctx, cmd: Node): string | undefined => {
+  const side = (s: Node | undefined) => {
+    const inner = s && one(s, 'Cmd')
+    if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
+      return andOr(w, ctx, inner)
+    }
+    stmtsIn(w, ctx, s ? [s] : [])
+    return ctx.scope.cwd
+  }
+  const first = side(one(cmd, 'X'))
+  side(one(cmd, 'Y'))
+  return first
+}
+// A body that may not run: a directory it changed is unknown afterwards.
+const maybe = (ctx: Ctx, run: () => void) => {
+  const before = ctx.scope.cwd
+  run()
+  if (ctx.scope.cwd !== before) {
+    ctx.scope.cwd = undefined
+  }
+}
 function stmtsIn(w: W, ctx: Ctx, stmts: Node[]) {
   for (const s of stmts) {
     stmt(w, ctx, s)
@@ -185,11 +207,12 @@ const ifClause = (w: W, ctx: Ctx, n: Node | undefined) => {
     const cond = many(n, 'Cond')
     const result = cond.length ? condition(w, ctx, cond) : true
     stmtsIn(w, ctx, cond)
+    const branch = (run: () => void) => (result === undefined ? maybe(ctx, run) : run())
     if (result !== false) {
-      stmtsIn(w, ctx, many(n, 'Then'))
+      branch(() => stmtsIn(w, ctx, many(n, 'Then')))
     }
     if (result !== true) {
-      ifClause(w, ctx, one(n, 'Else'))
+      branch(() => ifClause(w, ctx, one(n, 'Else')))
     }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
@@ -207,12 +230,20 @@ const forClause = (w: W, ctx: Ctx, cmd: Node) => {
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
   if (loop?.Type !== 'WordIter' || name === undefined) {
     anyIn(w, ctx, loop)
-    stmtsIn(w, bodyCtx, body)
+    maybe(ctx, () => stmtsIn(w, bodyCtx, body))
     return
   }
-  for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
-    ctx.scope.env.set(name, value)
-    stmtsIn(w, bodyCtx, body)
+  const unrolled = () => {
+    for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
+      ctx.scope.env.set(name, value)
+      stmtsIn(w, bodyCtx, body)
+    }
+  }
+  // A for over written-out words runs at least once; any other may run no pass.
+  if (literal) {
+    unrolled()
+  } else {
+    maybe(ctx, unrolled)
   }
 }
 const compound = (w: W, ctx: Ctx, cmd: Node) => {
@@ -221,11 +252,11 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       if (opName(cmd) === '|') {
         pipeline(w, ctx, cmd)
       } else {
-        stmtsIn(
-          w,
-          ctx,
-          [one(cmd, 'X'), one(cmd, 'Y')].filter((s) => s !== undefined),
-        )
+        const first = andOr(w, ctx, cmd)
+        // The first command always ran; a later one may not have, so a directory it changed is unknown after the list.
+        if (ctx.scope.cwd !== first) {
+          ctx.scope.cwd = undefined
+        }
       }
       break
     case 'Subshell':
@@ -238,7 +269,12 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       ifClause(w, ctx, cmd)
       break
     case 'WhileClause':
-      stmtsIn(w, { ...ctx, loop: true, bounded: false }, [...many(cmd, 'Cond'), ...many(cmd, 'Do')])
+      maybe(ctx, () =>
+        stmtsIn(w, { ...ctx, loop: true, bounded: false }, [
+          ...many(cmd, 'Cond'),
+          ...many(cmd, 'Do'),
+        ]),
+      )
       break
     case 'ForClause':
       forClause(w, ctx, cmd)
@@ -259,7 +295,12 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       for (const [i, item] of items.entries()) {
         anyIn(w, ctx, item.Patterns)
         if (!decidable || patterns[i]?.includes(value)) {
-          stmtsIn(w, ctx, many(item, 'Stmts'))
+          const run = () => stmtsIn(w, ctx, many(item, 'Stmts'))
+          if (decidable) {
+            run()
+          } else {
+            maybe(ctx, run)
+          }
         }
       }
       break
@@ -413,6 +454,10 @@ const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
   evaluatedNames(w, ctx, call)
+  // Under env, sudo and the like the word is a program in a child process, which changes nothing here.
+  if (call.wrappers.some((x) => x.name !== 'command' && x.name !== 'builtin')) {
+    return
+  }
   if (call.name === 'cd' || call.name === 'pushd') {
     const [target] = args.filter((a) => !isCdFlag(a.value))
     ctx.scope.cwd = cdTo(ctx.scope, call.assigns, target ? target.value : w.opts.home)

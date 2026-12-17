@@ -167,3 +167,22 @@ test('a script file that runs itself is read, not marked cut at the depth cap', 
   expect(commandsOf(s, { cwd: '/s', home: '/h' }).length).toBeGreaterThan(2)
   expect([...s.nested.values()].includes(undefined)).toBe(false)
 })
+
+test('the directory after a cd that may not have run is unknown', () => {
+  const cwdOfLast = (text: string) => {
+    const s = scriptOf(text, parse) as NonNullable<ReturnType<typeof scriptOf>>
+    return commandsOf(s, { cwd: '/s', home: '/h' }).at(-1)?.cwd
+  }
+  expect(cwdOfLast('false && cd /tmp; rm x')).toBeUndefined()
+  expect(cwdOfLast('x || cd /tmp; rm x')).toBeUndefined()
+  expect(cwdOfLast('if x; then cd /a; fi; rm y')).toBeUndefined()
+  expect(cwdOfLast('while x; do cd /a; done; rm y')).toBeUndefined()
+  expect(cwdOfLast('case $x in a) cd /a;; esac; rm y')).toBeUndefined()
+  expect(cwdOfLast('for f in $(ls); do cd $f; done; rm y')).toBeUndefined()
+  expect(cwdOfLast('cd /tmp && rm x')).toBe('/tmp')
+  expect(cwdOfLast('cd /tmp; rm x')).toBe('/tmp')
+  expect(cwdOfLast('cd /a && cd b && rm y')).toBe('/a/b')
+  expect(cwdOfLast('for d in a b; do cd /$d; done; rm y')).toBe('/b')
+  expect(cwdOfLast('env cd /tmp; rm x')).toBe('/s')
+  expect(cwdOfLast('command cd /tmp; rm x')).toBe('/tmp')
+})

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A directory changed by a command that may not have run (after `&&` or `||`, in an `if`, `case` or loop body) is unknown afterwards, and `env cd`, `sudo cd` and the like change nothing: `false && cd /tmp; rm x` no longer reads `/tmp`.
 - A walk read with a nested text unparsed is no longer replayed after the text parses; the kept walk now follows which nested texts parsed, and the `tools` array itself (changed in place, reassigned, or a fresh `[rgit, gate]` per read), compared against a snapshot instead of a stringified key, so a repeat walk of a long script file is cheaper.
 - The README parse snippet sets `maxBuffer` (the default 1 MiB failed near 4.5 KB of command) and passes the dialect on to shfmt.
 - `sudo NAME=value cmd` and `env - cmd` read `cmd` as the command, not `NAME=value` or `-`.
