@@ -769,8 +769,8 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
 ]
 
 // A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
-type Parse = (text: string, dialect?: Dialect) => Node | undefined
-type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
+export type Parse = (text: string, dialect?: Dialect) => Node | undefined
+export type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
 // The walk that finds the texts left to parse reads with the consumer's own options, so it derives the same texts.
 const missingWith = (opts?: WalkOptions) => (script: Script) =>
   walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd }).missing
@@ -794,7 +794,7 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
   }
   return step.value
 }
-interface Read {
+export interface Read {
   files?: Map<string, string>
   cwd?: string
   tools?: readonly ToolRule[]

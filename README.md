@@ -33,4 +33,37 @@ const script = scriptOf('rgit push', parse, undefined, { tools: [rgit, gate] })
 It reads the command text only. A program a variable or a config file carries is out of scope: `BASH_ENV`, `ENV`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER`, a key in `.git/config` and the like run a program the text never names. The config a git call sets on its own command line or in `GIT_CONFIG_*` is read: `gitConfigOf(call)` (`@rethunk/shell-parse/shellCall`) maps each key (`core.pager`, `core.sshcommand`) to its value, `undefined` where only the run knows it, so a guard can refuse `git -c core.pager=CMD log`. `writeTexts(call)`, `writtenBy(calls)` and the rest of `@rethunk/shell-parse/writes` list the paths a call writes through its arguments (`dd of=F`, `sed -i F`, `tee F`, `cp A DEST`, inline interpreter code); `writtenBy` is `undefined` when a call (`python3 -c`, an xargs placeholder) may write any path. The list over-reports (a writer's option words, such as `tee -a`, appear beside its paths): match it against the paths you guard.
 `scriptOf` and `scriptOfAsync` complete the parse by walking the script, so pass the options you will later call `commandsOf` with as `walk`: `scriptOf(text, parse, env, { walk: { cwd, home, vars, known } })`. A text the walk reads but the completion never parsed (a nested `eval git -C ~ push` once `home` is known) would otherwise stay unread. Texts that never parsed, or that the walk cut at its depth cap, are entries of `script.nested` set to `undefined`; `completeAsync(script, parse, walkOptions)` takes the same options.
 
+Without file text, `bash x.sh` reads as a call to bash only. `scriptOfFiles` (`@rethunk/shell-parse/readFiles`) finds the script files, sourced files and make, npm and just recipes a command runs, reads them through a `FileReader` you supply, and completes the parse with their text; `unreadScripts` and `unwrittenScripts` list the files it could not read and the ones another call may write.
+
+```ts
+import { open, readdir, readFile, stat } from 'node:fs/promises'
+import { scriptOfFiles, type FileReader } from '@rethunk/shell-parse/readFiles'
+
+const reader: FileReader = {
+  exists: (p) =>
+    stat(p).then(
+      () => true,
+      () => false,
+    ),
+  stat: async (p) => {
+    const s = await stat(p)
+    return { kind: s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other', size: s.size }
+  },
+  read: (p) => readFile(p, 'utf8'),
+  readHead: async (p, n) => {
+    const f = await open(p)
+    try {
+      return (await f.read(new Uint8Array(n), 0, n, 0)).buffer.subarray(0, n)
+    } finally {
+      await f.close()
+    }
+  },
+  list: (dir) => readdir(dir),
+}
+const script = await scriptOfFiles('bash x.sh', parse, reader, undefined, {
+  cwd,
+  walk: { cwd, home },
+})
+```
+
 Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It reads the trees of shfmt 3.7 and newer; `${VAR:-d}` defaults resolve with 3.13 or newer (`scripts/shfmt` pins the tested release).

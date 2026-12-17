@@ -1,0 +1,299 @@
+// The shell text a task runner runs for a target, read from its Makefile, package.json or justfile, so the walk sees
+// the calls a `make ship` or `npm run ship` makes. Make and just variables are left as unknown shell variables, and a
+// recipe that names another is followed. A make variable assigned once as a plain literal reads as that literal; `$@`,
+// `$<` and `$^` read as the target and the prerequisites the rule names. No engine imports.
+
+import { isShShebang } from './scriptFile.ts'
+import { isString, readJson } from './util.ts'
+
+type Runner = 'make' | 'npm' | 'just'
+interface Rule {
+  names: string[]
+  deps: string[]
+  lines: string[]
+  // How a line of the rule reads once its target is known.
+  render: (line: string, target: string, rule: Rule) => string
+}
+const DEPTH = 8
+
+const npmBody = (source: string, target: string) => {
+  const raw = (readJson(source) as { scripts?: Record<string, unknown> } | null)?.scripts
+  const scripts = Object.fromEntries(
+    Object.entries(raw ?? {}).filter((kv): kv is [string, string] => isString(kv[1])),
+  )
+  const parts = [`pre${target}`, target, `post${target}`].flatMap((k) => scripts[k] ?? [])
+  return parts.length > 0 ? parts.join('\n') : undefined
+}
+
+// A recipe line as the shell sees it after make or just: escapes, prefixes and variables resolved to what the
+// shell will treat as unknown.
+const DOLLAR = '\u0000'
+const LINE_PREFIX = /^[@+-]+/u
+const MAKE_SELF = /\$[({]MAKE[)}]/gu
+const MAKE_VAR = /\$[({]([A-Za-z_]\w*)[)}]/gu
+const MAKE_FUNCTION = /\$\((?!shell )[^()]*\)/gu
+const MAKE_SHELL = /\$\(shell ([^()]*)\)/gu
+const MAKE_AUTO = /\$[@<^*?%]/gu
+const JUST_VAR = /\{\{[^}]*\}\}/gu
+const unknown = (name: string) => `\${${name}}`
+// What a rule line's variables read as: the literal make variables, and the rule's target and prerequisites.
+interface MakeContext {
+  vars: ReadonlyMap<string, string>
+  target: string
+  // Undefined when a prerequisite is not written out.
+  deps: string[] | undefined
+}
+const autoWord = (word: string, { target, deps }: MakeContext) => {
+  if (word === '@') {
+    return target
+  }
+  if (deps === undefined || (word !== '<' && word !== '^')) {
+    return unknown('MAKEVAR_auto')
+  }
+  return word === '<' ? (deps[0] ?? '') : [...new Set(deps)].join(' ')
+}
+const makeLine = (line: string, ctx: MakeContext) =>
+  line
+    .replace(LINE_PREFIX, '')
+    .replaceAll('$$', DOLLAR)
+    .replace(MAKE_SELF, 'make')
+    .replace(MAKE_VAR, (_, name: string) => ctx.vars.get(name) ?? unknown(`MAKEVAR_${name}`))
+    .replace(MAKE_FUNCTION, () => unknown('MAKEFN'))
+    .replace(MAKE_AUTO, (m) => autoWord(m.slice(1), ctx))
+    .replace(MAKE_SHELL, '$($1)')
+    .replaceAll(DOLLAR, '$')
+const justLine = (line: string) =>
+  line.replace(LINE_PREFIX, '').replace(JUST_VAR, () => unknown('JUSTVAR'))
+
+const SPACES = /\s+/u
+const INDENTED = /^\s/u
+const JUST_DEP = /\(?([A-Za-z_][\w-]*)/gu
+const MAKE_RULE = /^(?<names>[^\s#:=\t][^:=#]*):{1,2}(?!=)\s*(?<rest>[^#]*)/u
+const MAKE_PREFIX = '(?:(?:export|override|private)\\s+)*'
+const MAKE_ASSIGN = new RegExp(
+  `^${MAKE_PREFIX}(?<name>[A-Za-z_][\\w.-]*)\\s*(?<op>:::=|::=|:=|\\+=|\\?=|!=|=)\\s*(?<value>[^#]*)`,
+  'u',
+)
+const MAKE_TARGET_VAR = new RegExp(
+  `^[^\\s#:=][^:=#]*:\\s*${MAKE_PREFIX}(?<name>[A-Za-z_][\\w.-]*)\\s*(?:::?=|\\+=|\\?=|!=|=)`,
+  'u',
+)
+const MAKE_DEFINE = /^\s*define\s+(?<name>[A-Za-z_][\w.-]*)/u
+const MAKE_IF = /^\s*(?:ifeq|ifneq|ifdef|ifndef)\b/u
+const LITERAL_OPS = new Set(['=', ':=', '::='])
+const MAKE_ENDEF = /^\s*endef\b/u
+const MAKE_ENDIF = /^\s*endif\b/u
+const logicalLines = (text: string) => text.replace(/\\\r?\n/gu, ' ').split('\n')
+// The name a variable line assigns and its text when that is a plain literal, else undefined for the text.
+const assignmentOf = (line: string, conditional: boolean) => {
+  const targeted = MAKE_TARGET_VAR.exec(line)?.groups?.name
+  if (targeted !== undefined) {
+    return { name: targeted }
+  }
+  const assign = MAKE_ASSIGN.exec(line)?.groups
+  if (assign?.name === undefined) {
+    return
+  }
+  const value = (assign.value ?? '').trim()
+  const literal =
+    LITERAL_OPS.has(assign.op ?? '') &&
+    !conditional &&
+    !value.includes('$') &&
+    !value.includes('\\')
+  return { name: assign.name, value: literal ? value : undefined }
+}
+// The variables the Makefile assigns exactly once, at top level, to a text with no `$`: any other assignment
+// (appended, conditional, target-specific, defined, computed or repeated) leaves its name unknown.
+const makeVars = (text: string, overridden: ReadonlySet<string>) => {
+  const seen = new Map<string, string | undefined>()
+  const note = (name: string, value?: string) => seen.set(name, seen.has(name) ? undefined : value)
+  let depth = 0
+  let defining = false
+  for (const line of logicalLines(text)) {
+    const define = MAKE_DEFINE.exec(line)?.groups?.name
+    if (defining) {
+      defining = !MAKE_ENDEF.test(line)
+    } else if (define !== undefined) {
+      note(define)
+      defining = true
+    } else if (MAKE_IF.test(line)) {
+      depth += 1
+    } else if (MAKE_ENDIF.test(line)) {
+      depth = Math.max(0, depth - 1)
+    } else if (!line.startsWith('\t')) {
+      const found = assignmentOf(line, depth > 0)
+      if (found) {
+        note(found.name, found.value)
+      }
+    }
+  }
+  return new Map(
+    [...seen].filter((e): e is [string, string] => e[1] !== undefined && !overridden.has(e[0])),
+  )
+}
+const expandVars = (word: string, vars: ReadonlyMap<string, string>) =>
+  word.replace(MAKE_VAR, (m, name: string) => vars.get(name) ?? m)
+// The commands `$(shell ...)` and `VAR != cmd` run while make reads the file, outside any recipe: they run on
+// any target, so they read as lines of every one.
+const SHELL_OPEN = '$(shell '
+const PAREN: Record<string, number> = { '(': 1, ')': -1 }
+const MAKE_BANG = /^[A-Za-z_][\w.-]*\s*!=\s*(?<cmd>.*)$/u
+const shellCalls = (line: string) => {
+  const found: string[] = []
+  let at = line.indexOf(SHELL_OPEN)
+  while (at >= 0) {
+    let depth = 1
+    let end = at + SHELL_OPEN.length
+    while (end < line.length && depth > 0) {
+      depth += PAREN[line[end] ?? ''] ?? 0
+      end += 1
+    }
+    found.push(line.slice(at + SHELL_OPEN.length, depth === 0 ? end - 1 : end))
+    at = line.indexOf(SHELL_OPEN, end)
+  }
+  return found
+}
+const topLevelShells = (text: string, vars: ReadonlyMap<string, string>) =>
+  logicalLines(text)
+    .filter((line) => !line.startsWith('\t'))
+    .flatMap((line) => [
+      ...shellCalls(line),
+      ...[MAKE_BANG.exec(line)?.groups?.cmd].filter((cmd) => cmd !== undefined),
+    ])
+    .map((cmd) => makeLine(cmd, { vars, target: '', deps: [] }))
+const makeRules = (text: string, overrides: readonly string[]) => {
+  const vars = overrides.includes('*')
+    ? new Map<string, string>()
+    : makeVars(text, new Set(overrides))
+  const render: Rule['render'] = (line, target, rule) => {
+    const deps = rule.deps.some((d) => d.includes('$')) ? undefined : rule.deps
+    return makeLine(line, { vars, target, deps })
+  }
+  const rules: Rule[] = []
+  let open: Rule | undefined
+  for (const line of logicalLines(text)) {
+    const header =
+      line.startsWith('\t') || MAKE_TARGET_VAR.test(line) || MAKE_ASSIGN.test(line)
+        ? undefined
+        : MAKE_RULE.exec(line)?.groups
+    if (line.startsWith('\t') && open) {
+      open.lines.push(line.slice(1))
+    } else if (header) {
+      const rest = header.rest ?? ''
+      const semi = rest.indexOf(';')
+      const deps = semi < 0 ? rest : rest.slice(0, semi)
+      const inline = semi < 0 ? undefined : rest.slice(semi + 1)
+      open = {
+        names: (header.names ?? '')
+          .trimEnd()
+          .split(SPACES)
+          .map((n) => expandVars(n, vars)),
+        deps:
+          deps
+            .split('|')[0]
+            ?.split(SPACES)
+            .flatMap((d) => expandVars(d, vars).split(SPACES))
+            .filter(Boolean) ?? [],
+        lines: inline === undefined ? [] : [inline.trim()],
+        render,
+      }
+      rules.push(open)
+    } else if (line.trim() !== '' && !line.trimStart().startsWith('#')) {
+      open = undefined
+    }
+  }
+  return { rules, pre: topLevelShells(text, vars) }
+}
+
+const JUST_NAME = /^@?(?<name>[A-Za-z_][\w-]*)/u
+// A recipe header is a name, then anything up to the line's first colon, which is not `:=`.
+const justHeader = (line: string) => {
+  const name = JUST_NAME.exec(line)?.groups?.name
+  const colon = line.indexOf(':')
+  return name === undefined || colon < 0 || line[colon + 1] === '='
+    ? undefined
+    : { name, deps: line.slice(colon + 1) }
+}
+const justRules = (text: string) => {
+  const rules: Rule[] = []
+  let open: Rule | undefined
+  for (const line of text.split('\n')) {
+    const header = INDENTED.test(line) ? undefined : justHeader(line)
+    if (header) {
+      const deps = (header.deps ?? '').split('&&')[0] ?? ''
+      open = {
+        names: [header.name ?? ''],
+        deps: [...deps.matchAll(JUST_DEP)].map((m) => m[1] ?? ''),
+        lines: [],
+        render: (l) => l,
+      }
+      rules.push(open)
+    } else if (INDENTED.test(line) && open && line.trim() !== '') {
+      open.lines.push(line.trim())
+    } else if (line.trim() !== '' && !INDENTED.test(line)) {
+      open = undefined
+    }
+  }
+  return {
+    rules: rules.map((r) => {
+      const shebang = r.lines[0]?.startsWith('#!') === true
+      const readable = !shebang || isShShebang(r.lines[0] ?? '')
+      return { ...r, lines: readable ? r.lines.map(justLine) : [] }
+    }),
+    pre: [] as string[],
+  }
+}
+
+// A pattern rule's name as the stem it makes of a target (`%.done` of `a.done` is `a`).
+const stemOf = (pattern: string, target: string) => {
+  const at = pattern.indexOf('%')
+  const [head, tail] = [pattern.slice(0, at), pattern.slice(at + 1)]
+  return at >= 0 &&
+    target.length > head.length + tail.length &&
+    target.startsWith(head) &&
+    target.endsWith(tail)
+    ? target.slice(head.length, target.length - tail.length)
+    : undefined
+}
+// The rules that make a target: every one naming it (a double-colon target has several), and the pattern rules it matches.
+const rulesFor = (rules: Rule[], target: string): Rule[] =>
+  rules.flatMap((r) => {
+    if (r.names.includes(target)) {
+      return [r]
+    }
+    const stems = r.names.map((n) => stemOf(n, target)).filter((st) => st !== undefined)
+    const [stem] = stems
+    return stem === undefined ? [] : [{ ...r, deps: r.deps.map((d) => d.replaceAll('%', stem)) }]
+  })
+
+// The target's own lines after those of its prerequisites, each once.
+const ruleBody = (rules: Rule[], target: string, seen: Set<string>, depth: number): string[] => {
+  const found = rulesFor(rules, target)
+  if (found.length === 0 || seen.has(target) || depth > DEPTH) {
+    return []
+  }
+  seen.add(target)
+  return [
+    ...found.flatMap((rule) => rule.deps.flatMap((d) => ruleBody(rules, d, seen, depth + 1))),
+    ...found.flatMap((rule) => rule.lines.map((l) => rule.render(l, target, rule))),
+  ]
+}
+
+// `overrides` names the make variables the command line sets (`*` for -e), which beat the Makefile's own.
+export const recipeBody = (
+  runner: Runner,
+  source: string,
+  target: string,
+  overrides: readonly string[] = [],
+) => {
+  if (runner === 'npm') {
+    return npmBody(source, target)
+  }
+  const { rules, pre } = runner === 'make' ? makeRules(source, overrides) : justRules(source)
+  const first = rules.find(
+    (r) => !((r.names[0] ?? '.').startsWith('.') || r.names[0]?.includes('%')),
+  )
+  const wanted = target === '' ? first?.names[0] : target
+  const lines = wanted === undefined ? [] : ruleBody(rules, wanted, new Set(), 0)
+  return lines.length > 0 ? [...pre, ...lines].join('\n') : undefined
+}

@@ -1,0 +1,98 @@
+import { expect, test } from 'bun:test'
+import { isPush } from '../src/push.ts'
+import {
+  type FileReader,
+  readScriptFiles,
+  scriptOfFiles,
+  unreadScripts,
+  unwrittenScripts,
+} from '../src/readFiles.ts'
+import { commandsOf, scriptOfAsync } from '../src/shell.ts'
+import type { Script } from '../src/shellNodes.ts'
+import { parse } from './parse.ts'
+
+const CWD = '/w'
+const WALK = { cwd: CWD, home: '/h' }
+const asyncParse = async (text: string) => parse(text)
+
+// A real FileReader over a map of path to bytes; a path with no entry is missing.
+const memory = (files: Record<string, string | Uint8Array>): FileReader => {
+  const bytes = (p: string) => {
+    const f = files[p]
+    if (f === undefined) {
+      throw new Error('ENOENT')
+    }
+    return typeof f === 'string' ? new TextEncoder().encode(f) : f
+  }
+  return {
+    exists: async (p) => p in files,
+    stat: async (p) => ({ kind: 'file', size: bytes(p).length }),
+    read: async (p) => new TextDecoder().decode(bytes(p)),
+    readHead: async (p, n) => bytes(p).slice(0, n),
+    list: async (dir) =>
+      Object.keys(files)
+        .filter((p) => p.startsWith(`${dir}/`))
+        .map((p) => p.slice(dir.length + 1).split('/')[0] ?? ''),
+  }
+}
+const run = async (command: string, files: Record<string, string | Uint8Array>) => {
+  const script = await scriptOfFiles(command, asyncParse, memory(files), undefined, {
+    cwd: CWD,
+    walk: WALK,
+  })
+  if (!script) {
+    throw new Error('refused')
+  }
+  return script
+}
+const pushes = (s: Script) => commandsOf(s, WALK).some(isPush)
+// The command parsed alone, then read with the given limits.
+const readWith = async (
+  command: string,
+  files: Record<string, string | Uint8Array>,
+  limits: { passes?: number; fileCap?: number },
+) => {
+  const script = await scriptOfAsync(command, asyncParse)
+  if (!script) {
+    throw new Error('refused')
+  }
+  await readScriptFiles(script, asyncParse, memory(files), { ...WALK, ...limits })
+  return script
+}
+
+test('scriptOfFiles finds a push in the files and recipes a command runs', async () => {
+  const rows: [string, string, Record<string, string>][] = [
+    ['bash script.sh', 'bash', { '/w/script.sh': 'git push' }],
+    ['./script.sh', 'exec', { '/w/script.sh': '#!/bin/sh\ngit push' }],
+    ['source script.sh', 'source', { '/w/script.sh': 'git push' }],
+    ['make push', 'make', { '/w/Makefile': 'push:\n\tgit push\n' }],
+    [
+      'npm run deploy',
+      'npm',
+      { '/w/package.json': JSON.stringify({ scripts: { deploy: 'git push' } }) },
+    ],
+    ['bash a.sh', 'two passes', { '/w/a.sh': 'source /w/b.sh', '/w/b.sh': 'git push' }],
+    ["printf 'git push' > s.sh; bash s.sh", 'written first', {}],
+  ]
+  for (const [command, label, files] of rows) {
+    expect([label, pushes(await run(command, files))]).toEqual([label, true])
+  }
+})
+
+test('a missing script is unwritten when another call may write it, else empty', async () => {
+  expect(unwrittenScripts(await run('bash s.sh; touch s.sh', {}))).toEqual(['/w/s.sh'])
+  const lone = await run('bash s.sh', {})
+  expect([unwrittenScripts(lone), pushes(lone)]).toEqual([[], false])
+})
+
+test('a chain longer than the passes is reported unread', async () => {
+  const files = { '/w/a.sh': 'source /w/b.sh', '/w/b.sh': 'source /w/c.sh', '/w/c.sh': 'git push' }
+  const script = await readWith('bash a.sh', files, { passes: 1 })
+  expect(unreadScripts(script).length).toBeGreaterThan(0)
+})
+
+test('an ELF file over the cap reads as empty', async () => {
+  const elf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3])
+  const script = await readWith('bash tool', { '/w/tool': elf }, { fileCap: 4 })
+  expect([pushes(script), unreadScripts(script)]).toEqual([false, []])
+})

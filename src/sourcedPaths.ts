@@ -1,0 +1,225 @@
+// A `source`/`.` whose path is a variable the script itself sets from its own location: `$(dirname "$0")`,
+// `${BASH_SOURCE%/*}`, `git rev-parse --show-toplevel`, or a literal path. The walk cannot follow a variable,
+// so it reports the source as a program only the run knows; resolving it here lets readFiles read the
+// sourced file as it reads a literal one. A path that stays unknown keeps the refusal.
+
+const dirName = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+const squote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
+
+// What a script knows of its own place: its path, the directory holding it, and the root of the repository it
+// sits in. Each undefined when only the run would know.
+export interface OwnPath {
+  file: string | undefined
+  dir: string | undefined
+  repo: string | undefined
+}
+
+// One variable in a word: `$NAME`, `${NAME}`, or `${BASH_SOURCE%/*}`, which is the script's own directory.
+const VAR = /\$(?:\{(?<braced>[^}]*)\}|(?<bare>[A-Za-z_]\w*))/gu
+const SELF = '(?:\\$0|\\$\\{?BASH_SOURCE(?:\\[0\\])?\\}?|\\$BASH_SOURCE)'
+// The script's own directory: `dirname "$0"`, `dirname "${BASH_SOURCE[0]}"`, `${BASH_SOURCE%/*}`.
+const OWN_DIR = new RegExp(
+  `^(?:dirname\\s+"?${SELF}"?|\\$\\{BASH_SOURCE(?:\\[0\\])?%{1,2}/\\*\\}|\\$BASH_SOURCE%{1,2}/\\*)$`,
+  'u',
+)
+const SPACE = /\s/u
+const OWN_FILE = new RegExp(`^${SELF}$`, 'u')
+const REPO_ROOT = /^git\s+rev-parse\s+--show-toplevel$/u
+// `cd <dir> && pwd`, the dir kept as written since it may hold a substitution of its own.
+const CD = /^cd\s+(?<dir>.+?)\s*&&\s*pwd$/u
+const ASSIGN =
+  /^[ \t]*(?:export[ \t]+|readonly[ \t]+|declare[ \t]+(?:-\w+[ \t]+)*)?(?<name>[A-Za-z_]\w*)=(?<value>.*)$/u
+// A value still inside its quotes.
+const UNQUOTE = /^["']([\s\S]*)["']$/u
+const unquote = (text: string) => UNQUOTE.exec(text.trim())?.[1]?.trim() ?? text.trim()
+
+// A path with `.` and `..` resolved and no trailing slash, as `cd` and `pwd` leave it.
+export const normalise = (path: string) => {
+  const parts: string[] = []
+  for (const p of path.split('/')) {
+    if (p === '' || p === '.') {
+      continue
+    }
+    if (p === '..') {
+      parts.pop()
+      continue
+    }
+    parts.push(p)
+  }
+  return `/${parts.join('/')}`
+}
+// A `$(...)` at the start of `text`, its inner text and what follows it: `$(dirname "$0")/..` is
+// (`dirname "$0"`, `/..`). Undefined when the text does not start with one.
+const leadingSubst = (text: string) => {
+  if (!text.startsWith('$(')) {
+    return
+  }
+  let depth = 0
+  for (let i = 1; i < text.length; i += 1) {
+    if (text[i] === '(') {
+      depth += 1
+    } else if (text[i] === ')') {
+      depth -= 1
+      if (depth === 0) {
+        return { inner: text.slice(2, i), rest: text.slice(i + 1) }
+      }
+    }
+  }
+  return
+}
+// The directory a substitution's command prints, when the script itself can say: its own directory, its
+// repository root, or `cd <somewhere> && pwd` over either.
+const commandDir = (inner: string, own: OwnPath): string | undefined => {
+  if (OWN_DIR.test(inner)) {
+    return own.dir
+  }
+  if (REPO_ROOT.test(inner)) {
+    return own.repo
+  }
+  const cd = CD.exec(inner)?.groups?.dir
+  const parts = cd === undefined ? undefined : leadingSubst(unquote(cd))
+  if (parts === undefined) {
+    return undefined
+  }
+  return substDir(parts, own)
+}
+// A word after the substitution is a path below what it prints (`"$(dirname "$0")/sub"`).
+const substDir = (parts: { inner: string; rest: string }, own: OwnPath) => {
+  const start = commandDir(parts.inner.trim(), own)
+  // A space after the substitution ends this assignment: what follows is the next one on the line.
+  const rest = parts.rest.split(SPACE)[0] ?? ''
+  return start === undefined ? undefined : normalise(start + rest)
+}
+// What an assignment's right-hand side holds: the script's own directory, file or repository root, a path below
+// one of them, or a literal absolute path. Undefined for a command or a name only the run knows.
+const locate = (value: string, own: OwnPath): string | undefined => {
+  const text = unquote(value)
+  if (OWN_DIR.test(text)) {
+    return own.dir
+  }
+  if (OWN_FILE.test(text)) {
+    return own.file
+  }
+  if (text.startsWith('/') && !text.includes('$')) {
+    return normalise(text)
+  }
+  const parts = leadingSubst(text)
+  if (parts === undefined) {
+    return undefined
+  }
+  return substDir(parts, own)
+}
+// The last assignment of `name` that runs before the byte `before` in a script's text.
+const assignedIn = (text: string, name: string, before: number | undefined) => {
+  let found: string | undefined
+  let at = 0
+  for (const line of text.split('\n')) {
+    if (before !== undefined && at > before) {
+      break
+    }
+    at += line.length + 1
+    const m = ASSIGN.exec(line)?.groups
+    if (m?.name === name && m.value !== undefined) {
+      found = m.value
+    }
+  }
+  return found
+}
+// The script's own directory or file, for a variable that is one of them spelled whole; undefined otherwise.
+const ownWord = (whole: string, own: OwnPath) => {
+  if (OWN_DIR.test(whole)) {
+    return own.dir
+  }
+  return OWN_FILE.test(whole) ? own.file : undefined
+}
+// The absolute path a source's word names, when every variable in it was set by the script itself; undefined
+// when the path stays unknown (a command's output, an inherited name, a name set after the source).
+export const sourcedPath = (
+  text: string,
+  word: string,
+  at: { offset: number | undefined; own: OwnPath },
+): string | undefined => {
+  const raw = unquote(word)
+  // A whole-word substitution (`cd "$(git rev-parse --show-toplevel)"`) names the place itself.
+  if (raw.startsWith('$(')) {
+    return locate(raw, at.own)
+  }
+  let unknown = false
+  const path = raw.replace(VAR, (whole, braced: string | undefined, bare: string | undefined) => {
+    const own = ownWord(whole, at.own)
+    if (own !== undefined) {
+      return own
+    }
+    const name = (braced ?? bare ?? '').trim()
+    const value = name === '' ? undefined : assignedIn(text, name, at.offset)
+    const found = value === undefined ? undefined : locate(value, at.own)
+    if (found === undefined) {
+      unknown = true
+      return whole
+    }
+    return found
+  })
+  return unknown || !path.startsWith('/') ? undefined : normalise(path)
+}
+
+// A source line in a script's text: `source WORD` or `. WORD` at a command position. A `cd WORD` (`cd "$ROOT"`)
+// is spelled the same way, so the calls after it run in a known directory, not one only the run knows.
+const SOURCE_LINE =
+  /(?:^|[;&|({])[ \t]*(?:source|\.|cd|pushd)[ \t]+(?<word>"[^"\n]*"|'[^'\n]*'|\S+)/gmu
+// The script text with each source whose path the script itself sets (`"$REPO_ROOT/scripts/x.sh"`) spelling
+// that path out, so the walk reads the file as it reads a literal one. A path that stays unknown is left as it
+// is: it stays unread.
+export const spellSources = (text: string, own: OwnPath) => {
+  const known: { at: number; word: string }[] = []
+  for (const m of text.matchAll(SOURCE_LINE)) {
+    const word = m.groups?.word
+    if (m.index !== undefined && word !== undefined) {
+      known.push({ at: m.index, word })
+    }
+  }
+  let out = text
+  // Back to front, so each replacement leaves the offsets before it untouched.
+  for (const { at, word } of known.reverse()) {
+    const path = word.includes('$') ? sourcedPath(text, word, { offset: at, own }) : undefined
+    if (path === undefined) {
+      continue
+    }
+    const start = at + out.slice(at).indexOf(word)
+    out = `${out.slice(0, start)}${squote(path)}${out.slice(start + word.length)}`
+  }
+  return out
+}
+
+// Each read script file's own place, for the sources that build their path from it: its directory, and the
+// root of the repository it sits in (its nearest parent holding a .git), read from disk.
+async function ownPathOf(exists: (p: string) => Promise<boolean>, file: string): Promise<OwnPath> {
+  const dir = dirName(file)
+  let repo: string | undefined
+  for (let at = dir; ; at = dirName(at)) {
+    if (await exists(`${at}/.git`)) {
+      repo = at
+      break
+    }
+    if (at === '/') {
+      break
+    }
+  }
+  return { file, dir, repo }
+}
+// A script file's own `source "$REPO_ROOT/scripts/x.sh"` spells that path out in the text the walk reads, so
+// the sourced file is read as a literal one is. One still naming an inherited or computed variable is left as
+// written, and it stays unread.
+export async function spellReadSources(
+  exists: (p: string) => Promise<boolean>,
+  files: Map<string, string>,
+) {
+  for (const [path, text] of files) {
+    if (!text.includes('$')) {
+      continue
+    }
+    const spelled = spellSources(text, await ownPathOf(exists, path))
+    if (spelled !== text) {
+      files.set(path, spelled)
+    }
+  }
+}

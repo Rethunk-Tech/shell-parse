@@ -1,0 +1,368 @@
+// Finds the script files, sourced files and make/npm/just recipes a command runs, reads them through an
+// injected FileReader and completes the parse with their text, so `bash x.sh` reads as the calls x.sh makes.
+
+import { buildFiles } from './boundedFiles.ts'
+import { walkCalls as commandsOf } from './envArray.ts'
+import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
+import { launcherScripts } from './launcherScripts.ts'
+import { recipeBody } from './recipeBody.ts'
+import {
+  execFileOf,
+  isShScript,
+  type Recipe,
+  recipesOf,
+  selectsWorkspace,
+  workspacePatterns,
+} from './scriptFile.ts'
+import { type AsyncParse, completeAsync, type Read, scriptOfAsync } from './shell.ts'
+import { scriptFileOf } from './shellCall.ts'
+import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import { joinPath } from './shellWords.ts'
+import { spellReadSources } from './sourcedPaths.ts'
+import { isString, readJson } from './util.ts'
+import { namedWrittenBy, writtenBy } from './writes.ts'
+
+/** The reads the loop makes; a rejected promise means the path is unreadable. */
+export interface FileReader {
+  exists(path: string): Promise<boolean>
+  stat(path: string): Promise<{ kind: 'file' | 'dir' | 'other'; size: number }>
+  read(path: string): Promise<string>
+  /** The first `length` bytes of a file. */
+  readHead(path: string, length: number): Promise<Uint8Array>
+  /** Entry names, not paths. */
+  list(dir: string): Promise<string[]>
+}
+export interface ReadFilesOptions extends WalkOptions {
+  /** Rounds of reading before the files left are reported by `unreadScripts`. Default 5. */
+  passes?: number
+  /** Bytes past which a file is read only to tell a compiled program (read as empty) from a script. Default 1,000,000. */
+  fileCap?: number
+}
+
+const DEFAULT_PASSES = 5
+const DEFAULT_FILE_CAP = 1_000_000
+const ELF = [0x7f, 0x45, 0x4c, 0x46]
+const dirName = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+const DOT_SLASH = /^\.\//u
+const TRAILING_SLASHES = /\/+$/u
+
+async function readCapped(
+  reader: FileReader,
+  path: string,
+  cap: number,
+): Promise<string | undefined> {
+  const stat = await reader.stat(path).catch(() => undefined)
+  // A missing path or a directory holds no script, and a compiled program past the cap no shell, as a small one does not.
+  if (stat === undefined || stat.kind === 'dir') {
+    return ''
+  }
+  try {
+    if (stat.size > cap) {
+      const head = await reader.readHead(path, 4)
+      return ELF.every((b, i) => head[i] === b) ? '' : undefined
+    }
+    return await reader.read(path)
+  } catch {
+    return
+  }
+}
+function* ancestors(dir: string): Generator<string> {
+  for (let at = dir; ; at = dirName(at)) {
+    yield at
+    if (at === '/') {
+      return
+    }
+  }
+}
+async function recipeFile(reader: FileReader, r: Recipe) {
+  for (const dir of ancestors(r.dir)) {
+    for (const name of r.names) {
+      const path = joinPath(dir, name)
+      if (path !== undefined && (await reader.exists(path))) {
+        return path
+      }
+    }
+    if (!r.up || dir === '/') {
+      return r.file
+    }
+  }
+  return r.file
+}
+const packageName = (text: string) => {
+  const name = (readJson(text) as { name?: unknown } | null)?.name
+  return isString(name) ? name : undefined
+}
+async function patternDirs(reader: FileReader, base: string, pattern: string) {
+  const clean = pattern.replace(DOT_SLASH, '').replace(TRAILING_SLASHES, '')
+  if (!clean.endsWith('/*')) {
+    return clean.includes('*') ? [] : [clean]
+  }
+  const parent = clean.slice(0, -2)
+  if (parent.includes('*')) {
+    return []
+  }
+  const names = await reader.list(joinPath(base, parent) ?? base).catch(() => [])
+  return names.map((name) => `${parent}/${name}`)
+}
+async function workspaceFile(reader: FileReader, cap: number, r: Recipe, selector: string) {
+  for (const dir of ancestors(r.dir)) {
+    const patterns = workspacePatterns(
+      (await readCapped(reader, joinPath(dir, 'package.json') ?? '', cap)) ?? '',
+      (await readCapped(reader, joinPath(dir, 'pnpm-workspace.yaml') ?? '', cap)) ?? '',
+    )
+    for (const pattern of patterns) {
+      for (const rel of await patternDirs(reader, dir, pattern)) {
+        const file = joinPath(joinPath(dir, rel) ?? dir, 'package.json')
+        const name =
+          file === undefined ? undefined : packageName((await readCapped(reader, file, cap)) ?? '')
+        if (file !== undefined && selectsWorkspace(selector, name, rel)) {
+          return file
+        }
+      }
+    }
+  }
+  return
+}
+const MAKE_INCLUDE = /^[ \t]*(?:-include|sinclude|include)[ \t]+(?<paths>.+)$/u
+const WORDS = /\s+/u
+const INCLUDE_DEPTH = 4
+const LITERAL_PATH = /^[^$*?[\]%]+$/u
+// A Makefile with each `include` of a literal path replaced by that file's text, as deep as the includes go
+// (to a cap). A path only the run knows (a variable, a wildcard) is left unread.
+async function withIncludes(reader: FileReader, cap: number, text: string, cwd: string) {
+  let current = text
+  for (let depth = 0; depth < INCLUDE_DEPTH; depth++) {
+    const out: string[] = []
+    let changed = false
+    for (const line of current.split('\n')) {
+      const paths = MAKE_INCLUDE.exec(line)?.groups?.paths?.split(WORDS).filter(Boolean)
+      if (paths === undefined) {
+        out.push(line)
+        continue
+      }
+      changed = true
+      for (const p of paths.filter((w) => LITERAL_PATH.test(w))) {
+        const path = joinPath(cwd, p)
+        out.push(path === undefined ? '' : ((await readCapped(reader, path, cap)) ?? ''))
+      }
+    }
+    current = out.join('\n')
+    if (!changed) {
+      break
+    }
+  }
+  return current
+}
+// The recipe text, or undefined when its file is not on disk yet and the command has other calls that could
+// write it (a one-call write-then-run).
+async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
+  const file =
+    r.workspace === undefined
+      ? await recipeFile(reader, r)
+      : await workspaceFile(reader, cap, r, r.workspace)
+  if (!lone && (file === undefined || !(await reader.exists(file)))) {
+    return
+  }
+  const text = file === undefined ? '' : ((await readCapped(reader, file, cap)) ?? '')
+  const source =
+    r.runner === 'make'
+      ? await withIncludes(reader, cap, [...r.evals, text].join('\n'), r.cwd)
+      : text
+  return recipeBody(r.runner, source, r.target, r.vars) ?? ''
+}
+function unreadFiles(script: Script, opts: WalkOptions) {
+  const runs = commandsOf(script, opts)
+  const source = (p: string) => {
+    let at = p
+    for (let hops = 0; hops < 8 && script.copies?.has(at); hops++) {
+      at = script.copies?.get(at) ?? at
+    }
+    return at
+  }
+  const unread = (p: string | undefined): p is string =>
+    p?.startsWith('/') === true && !script.files?.has(source(p))
+  // A call's own cwd is the directory the walk tracked (literal `cd`s followed); after a cd to a computed dir it
+  // is unknown, and its relative paths must not be read against the starting directory.
+  const ran = runs.flatMap((c) => [scriptFileOf(c, undefined), execFileOf(c, undefined)])
+  const wanted = new Set(
+    runs
+      .map((c) => scriptFileOf(c, undefined))
+      .filter(unread)
+      .map(source),
+  )
+  const named = new Set(
+    runs
+      .map((c) => execFileOf(c, undefined))
+      .filter(unread)
+      .map(source),
+  )
+  const interpreted = new Set(
+    runs
+      .flatMap((c) => {
+        const operands = [scriptOperand(c)?.value, ...launcherScripts(c, runs)]
+        return operands.flatMap((p) => (p === undefined ? [] : [joinPath(c.cwd, p) ?? p]))
+      })
+      .filter(unread)
+      .map(source),
+  )
+  const modules = new Set(
+    runs
+      .flatMap((c) => pythonModuleFiles(c).map((p) => joinPath(c.cwd, p) ?? p))
+      .filter(unread)
+      .map(source)
+      .filter((p) => !interpreted.has(p)),
+  )
+  const recipes = new Map(
+    runs
+      .flatMap((c) => recipesOf(c, undefined))
+      .filter((r) => unread(r.key))
+      .map((r) => [r.key, r]),
+  )
+  const hidden = [...new Set(ran)].filter(
+    (p): p is string =>
+      p !== undefined && (script.unknown?.has(p) === true || source(p).startsWith('/dev/')),
+  )
+  return {
+    wanted,
+    named,
+    recipes,
+    interpreted: new Set([...interpreted, ...modules]),
+    modules,
+    hidden,
+  }
+}
+const tooDeep = new WeakMap<Script, string[]>()
+/** The files left unread: cut at the pass limit, or unreadable. */
+export const unreadScripts = (script: Script) => tooDeep.get(script) ?? []
+const unwritten = new WeakMap<Script, string[]>()
+/** The files another call may write that are not there yet. One nothing writes only fails to run. */
+export const unwrittenScripts = (script: Script) => unwritten.get(script) ?? []
+
+async function fillScriptFiles(
+  io: { reader: FileReader; cap: number },
+  files: Map<string, string>,
+  sets: { wanted: Set<string>; named: Set<string>; interpreted: Set<string>; modules: Set<string> },
+  where: { lone: boolean; writes: Set<string> | undefined; named: Set<string>; built: Set<string> },
+) {
+  const unread: string[] = []
+  const missing: string[] = []
+  for (const path of new Set([...sets.wanted, ...sets.named, ...sets.interpreted])) {
+    if (where.built.has(path)) {
+      continue
+    }
+    if (!(where.lone || (await io.reader.exists(path)))) {
+      const moduleOnly = sets.modules.has(path) && !sets.wanted.has(path) && !sets.named.has(path)
+      if (moduleOnly ? where.named.has(path) : (where.writes?.has(path) ?? true)) {
+        missing.push(path)
+      } else {
+        files.set(path, '')
+      }
+      continue
+    }
+    const text = await readCapped(io.reader, path, io.cap)
+    if (text === undefined) {
+      unread.push(path)
+      continue
+    }
+    const read = sets.wanted.has(path) || sets.interpreted.has(path) || isShScript(text)
+    files.set(path, read ? text : '')
+  }
+  return { unread, missing }
+}
+
+/**
+ * Reads every script file and recipe the script runs into `script.files`, a round at a time, and completes
+ * the parse with their text. `opts.cwd` is where the command starts; `passes` and `fileCap` bound the work.
+ */
+export async function readScriptFiles(
+  script: Script,
+  parse: AsyncParse,
+  reader: FileReader,
+  opts: ReadFilesOptions = {},
+) {
+  const { passes = DEFAULT_PASSES, fileCap = DEFAULT_FILE_CAP, ...walk } = opts
+  let completed = 0
+  for (let pass = 0; pass <= passes; pass++) {
+    const { wanted, named, recipes, interpreted, modules, hidden } = unreadFiles(script, walk)
+    const onDisk = async (p: string) =>
+      (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
+    const calls = commandsOf(script, walk)
+    const built = await buildFiles(
+      calls,
+      [...hidden, ...wanted, ...named, ...interpreted],
+      script,
+      onDisk,
+    )
+    const stillHidden = hidden.filter((p) => !built.has(p))
+    if (stillHidden.length > 0) {
+      tooDeep.set(script, stillHidden)
+      return
+    }
+    if (wanted.size === 0 && named.size === 0 && recipes.size === 0 && interpreted.size === 0) {
+      // Files the command wrote itself were recorded during the walk: complete the parse so their bodies are read too.
+      const written = script.files?.size ?? 0
+      if (written === completed) {
+        return
+      }
+      completed = written
+      script.cwd = walk.cwd
+      await completeAsync(script, parse)
+      continue
+    }
+    if (pass === passes) {
+      tooDeep.set(script, [
+        ...wanted,
+        ...named,
+        ...interpreted,
+        ...[...recipes.values()].map((r) => r.file),
+      ])
+      return
+    }
+    const files = script.files ?? new Map<string, string>()
+    script.files = files
+    script.cwd = walk.cwd
+    const lone = calls.length <= 1
+    const { unread, missing } = await fillScriptFiles(
+      { reader, cap: fileCap },
+      files,
+      { wanted, named, interpreted, modules },
+      { lone, writes: writtenBy(calls), named: namedWrittenBy(calls), built },
+    )
+    for (const r of recipes.values()) {
+      const body = await readRecipe(reader, fileCap, r, lone)
+      if (body === undefined) {
+        missing.push(r.key)
+      } else {
+        files.set(r.key, body)
+      }
+    }
+    if (unread.length > 0 || missing.length > 0) {
+      tooDeep.set(script, unread)
+      unwritten.set(script, missing)
+      return
+    }
+    await spellReadSources((p) => reader.exists(p), files)
+    await completeAsync(script, parse)
+    completed = files.size
+  }
+}
+
+/** `scriptOfAsync`, then `readScriptFiles` with `read.walk` (its cwd falling back to `read.cwd`). */
+// biome-ignore lint/complexity/useMaxParams: the argument order is the public contract.
+export async function scriptOfFiles(
+  command: string,
+  parse: AsyncParse,
+  reader: FileReader,
+  env?: ShellEnv,
+  read?: Read,
+) {
+  const script = await scriptOfAsync(command, parse, env, read)
+  if (!script) {
+    return
+  }
+  await readScriptFiles(script, parse, reader, {
+    ...read?.walk,
+    cwd: read?.walk?.cwd ?? read?.cwd,
+  })
+  return script
+}

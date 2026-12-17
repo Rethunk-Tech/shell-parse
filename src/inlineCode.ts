@@ -54,27 +54,55 @@ export const heredocText = (c: Call) => c.redirects.flatMap((r) => r.body?.text 
 
 // Python searches the working directory for modules unless isolated or safe-path mode is enabled.
 const PY_VALUE_FLAG = /^-[WX]/u
-const pythonModule = (c: Call) => {
+export const pythonModuleOf = (c: Call) => {
   if (!PYTHON_NAME.test(c.name)) {
-    return false
+    return
   }
+  let isolated = false
   const args = c.argv.slice(1)
   for (let i = 0; i < args.length; i++) {
     const v = args[i]?.value
     if (v === undefined || !v.startsWith('-') || v === '-' || v === '--') {
-      return false
+      return
     }
-    if (v.startsWith('-m')) {
-      return true
+    if (v === '-m' || v.startsWith('-m')) {
+      const name = v === '-m' ? args[i + 1]?.value : v.slice(2)
+      return { name, isolated }
     }
     if (v.startsWith('--') || PY_VALUE_FLAG.test(v)) {
-      i += v === '-W' || v === '-X' ? 1 : 0
-    } else if (v.includes('c')) {
-      return false
+      if (v === '-W' || v === '-X') {
+        i += 1
+      }
+      continue
     }
+    if (v.includes('c')) {
+      return
+    }
+    isolated ||= v.includes('I') || v.includes('P')
   }
-  return false
+  return
 }
+const PY_MODULE_NAME = /^\w+(?:\.\w+)*$/u
+// The files `python3 -m a.b` may load, unless the call is isolated from the working directory.
+export const pythonModuleFiles = (c: Call) => {
+  const module = pythonModuleOf(c)
+  if (!module || module.isolated || !module.name || !PY_MODULE_NAME.test(module.name)) {
+    return []
+  }
+  const path = module.name.replaceAll('.', '/')
+  return [`${path}.py`, `${path}/__main__.py`]
+}
+// Python's strings and comments, read left to right so an apostrophe in a comment opens nothing; a single-quoted
+// string ends on its own line. An f-string holds code in its braces and stays.
+const PY_LITERAL =
+  /((?:[fF][rR]?|[rR][fF])?)(?:('''|""")[\s\S]*?\2|(["'])(?:\\.|(?!\3)[^\\\n])*\3)|#[^\n]*/gu
+export const pythonCode = (text: string) =>
+  text.replace(PY_LITERAL, (m, fstring?: string) => {
+    if (fstring) {
+      return m
+    }
+    return m.startsWith('#') ? '' : '""'
+  })
 // Bun's options that take the next word (`bun --filter web run ship` runs no file named web).
 const BUN_VALUE_FLAGS = new Set([
   '--cwd',
@@ -103,7 +131,7 @@ const bunRunFile = (c: Call, sub: Word) => {
 // The file an interpreter is told to run (`python3 p.py`, `node x.ts`). Undefined for inline code, a module
 // (`python3 -m m`) or a script from stdin.
 export const scriptOperand = (c: Call) => {
-  if (!isInlineRunner(c.name) || pythonModule(c) || inlineCode(c)) {
+  if (!isInlineRunner(c.name) || pythonModuleOf(c) || inlineCode(c)) {
     return
   }
   const args = c.argv.slice(1)
