@@ -18,6 +18,7 @@
 - `eval -- git push` runs `git push`.
 - `echo -e` and `printf %b` read `\0nnn` octal (`echo -e "\0147it"` is `git`), `$'..\0..'` ends at the NUL, and a shell fed from a redirect only the run knows (`sh < <(echo x)`) is `opaqueStdin`.
 - A script cut at the walk's depth cap (eight chained functions ending in `eval "$1"`) is marked unparsed in `Script.nested`, not read as clean.
+- `scriptOf`, `scriptOfAsync` (a `walk` field of the fourth argument) and `completeAsync` (a third argument) take the `WalkOptions` the consumer reads with, so completion parses the nested texts that walk derives (`eval git -C ~ push` with `home`, `bash -c "$CMD"` with `vars`) instead of leaving them unread.
 - A command with non-ASCII whitespace (a no-break space) no longer shifts the byte offsets, which hid a nested `bash -c "git push"`.
 
 ## [0.4.0] - 2026-12-17

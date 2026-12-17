@@ -604,9 +604,11 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
 // A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
 type Parse = (text: string, dialect?: Dialect) => Node | undefined
 type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
-const missing = (script: Script) => walkScript(script, { cwd: script.cwd }).missing
-const complete = (script: Script, parse: Parse) => {
-  const run = completing(script, missing)
+// The walk that finds the texts left to parse reads with the consumer's own options, so it derives the same texts.
+const missingWith = (opts?: WalkOptions) => (script: Script) =>
+  walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd }).missing
+const complete = (script: Script, parse: Parse, opts?: WalkOptions) => {
+  const run = completing(script, missingWith(opts))
   let step = run.next()
   while (!step.done) {
     const { text, dialect } = fromNestedKey(step.value)
@@ -614,8 +616,8 @@ const complete = (script: Script, parse: Parse) => {
   }
   return step.value
 }
-export const completeAsync = async (script: Script, parse: AsyncParse) => {
-  const run = completing(script, missing)
+export const completeAsync = async (script: Script, parse: AsyncParse, opts?: WalkOptions) => {
+  const run = completing(script, missingWith(opts))
   let step = run.next()
   while (!step.done) {
     const { text, dialect } = fromNestedKey(step.value)
@@ -627,6 +629,9 @@ interface Read {
   files?: Map<string, string>
   cwd?: string
   tools?: readonly ToolRule[]
+  // The options the consumer will walk with (home, vars, known): completion walks with them too, so it parses the
+  // texts that walk derives.
+  walk?: WalkOptions
 }
 const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: Read): Script => ({
   text,
@@ -640,7 +645,7 @@ const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: 
 // Parse a command and every script it runs.
 export const scriptOf = (text: string, parse: Parse, env?: ShellEnv, read?: Read) => {
   const file = parse(text)
-  return file ? complete(scriptWith(text, file, env, read), parse) : undefined
+  return file ? complete(scriptWith(text, file, env, read), parse, read?.walk) : undefined
 }
 export const scriptOfAsync = async (
   text: string,
@@ -649,5 +654,5 @@ export const scriptOfAsync = async (
   read?: Read,
 ): Promise<Script | undefined> => {
   const file = await parse(text)
-  return file ? completeAsync(scriptWith(text, file, env, read), parse) : undefined
+  return file ? completeAsync(scriptWith(text, file, env, read), parse, read?.walk) : undefined
 }

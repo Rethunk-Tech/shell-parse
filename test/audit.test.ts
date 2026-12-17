@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
-import { scriptOf } from '../src/shell.ts'
+import { commandsOf, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { gitVerb } from '../src/shellCall.ts'
-import type { Call } from '../src/shellNodes.ts'
+import type { Call, Script, WalkOptions } from '../src/shellNodes.ts'
 import { calls, parse, sh, TOOLS } from './parse.ts'
 
 const pushes = (c: string) => calls(c).some(isPush)
@@ -75,4 +75,20 @@ test('a script cut at the depth cap is marked unparsed', () => {
   const chain = `${[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `f${i}() { ${i === 8 ? 'eval "$1"' : `f${i + 1} "$1"`}; }`).join('\n')}\nf1 "git push"`
   const script = sh(chain)
   expect([...script.nested.values()].includes(undefined)).toBe(true)
+})
+
+test('completion walks with the options the consumer reads with', async () => {
+  const cases: [string, WalkOptions][] = [
+    ['eval git -C ~ push', { cwd: '/s', home: '/h' }],
+    ['bash -c "$CMD"', { cwd: '/s', vars: { CMD: 'git push' } }],
+  ]
+  for (const [c, opts] of cases) {
+    for (const script of [
+      scriptOf(c, parse, undefined, { tools: TOOLS, walk: opts }),
+      await scriptOfAsync(c, async (t) => parse(t), undefined, { tools: TOOLS, walk: opts }),
+    ]) {
+      expect([c, [...(script?.nested.values() ?? [])].includes(undefined)]).toEqual([c, false])
+      expect([c, commandsOf(script as Script, opts).some(isPush)]).toEqual([c, true])
+    }
+  }
 })
