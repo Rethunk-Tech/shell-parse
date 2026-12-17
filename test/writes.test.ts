@@ -1,6 +1,18 @@
 import { expect, test } from 'bun:test'
-import { namedWrittenBy, opaqueWriter, unknownWrite, writeTexts, writtenBy } from '../src/writes.ts'
+import {
+  argWriteWords,
+  namedWrittenBy,
+  opaqueWriter,
+  unknownWrite,
+  writeTexts,
+  writtenBy,
+} from '../src/writes.ts'
 import { calls } from './parse.ts'
+
+test('argWriteWords lists the argument words a writer names', () => {
+  const words = (cmd: string) => calls(cmd).flatMap((c) => argWriteWords(c).map((w) => w.text))
+  expect([words('tee -a f'), words('cat f')]).toEqual([['-a', 'f'], []])
+})
 
 const texts = (cmd: string) => calls(cmd).flatMap((c) => writeTexts(c))
 

@@ -7,6 +7,8 @@
 - `gitConfigOf(call)` lists the config pairs a git call sets with `-c`, `--config-env` and `GIT_CONFIG_*`, so a guard can refuse `git -c core.pager=CMD log`; alias resolution reads it too.
 - `@rethunk/shell-parse/writes` reads the files a call writes through its arguments (`writeTexts`, `namedWrittenBy`, `writtenBy`, `opaqueWriter`, `unknownWrite`): `dd of=`, `sed -i`, `tee`, `cp`, `mv`, `ln`, `install`, `truncate`, downloaders, inline interpreter code and the like.
 - `@rethunk/shell-parse/readFiles` (`scriptOfFiles`, `readScriptFiles`, `unreadScripts`, `unwrittenScripts`, `FileReader`) finds and reads the script files, sourced files and make, npm and just recipes a command runs through an injected reader, so `bash x.sh` reads as the calls `x.sh` makes.
+- `ReadFilesOptions.inlineRefuses(code)` lets a caller refuse to build a Python file from inline code it does not trust.
+- `argWriteWords(call)` is exported from `@rethunk/shell-parse/writes`: the argument words a call writes, before redirects and resolution.
 
 ## [0.4.0] - 2026-12-17
 

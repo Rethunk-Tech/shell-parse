@@ -288,7 +288,8 @@ const loopCode = (args: Words) => {
   const code = i >= 0 ? args[i + 1] : undefined
   return code === undefined ? args : [code]
 }
-const argWriteWords = (c: Call): Words => {
+/** The words of a call's arguments that name or feed what it writes. */
+export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)
   if (WRITERS.has(c.name)) {
     return args
