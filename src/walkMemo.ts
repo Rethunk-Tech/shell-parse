@@ -2,7 +2,7 @@ import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from '
 import type { Call, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 
-// A walk depends only on its script and options, and a consumer walks one command many times (each guard,
+// A walk depends only on its script and options, and a consumer walks one command many times (each check,
 // each completion pass); a long script costs a tenth of a second a walk, so a repeat is served from here.
 // The key holds every input that changes between walks: the nested and file maps only grow, and the walk
 // itself records the files the command writes, so the key is taken after it. A file edited in place is a
@@ -17,7 +17,7 @@ const walkKey = (script: Script, opts: WalkOptions) =>
   ])
 
 // Walks of other scripts, kept across commands: the same command text over the same script files, alias and
-// function snapshot and options gives the same calls, so a repeat guard of an unchanged script is a lookup. A walk
+// function snapshot and options gives the same calls, so a repeat walk of an unchanged script is a lookup. A walk
 // that recorded files into the script is kept with them, and a hit records them again.
 const KEPT = 48
 const ids = new WeakMap<object, number>()

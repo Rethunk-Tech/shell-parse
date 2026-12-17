@@ -1,5 +1,5 @@
 #!/bin/sh
-# 3.14.1 is the release the Bash guards' syntax tree is read against. --dir prints the directory holding
+# 3.14.1 is the release the syntax tree is read against. --dir prints the directory holding
 # the binary, so CI can put it on PATH.
 set -eu
 VERSION=3.14.1

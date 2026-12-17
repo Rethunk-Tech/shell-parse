@@ -169,7 +169,7 @@ const SSH_VALUE_OPT = /^-[BbcDEeFIiJLlmOopQRSWw]$/u
 // localhost, a loopback address, or this machine's own name by substitution.
 const LOCAL_HOST =
   /^"?(?:[^@]*@)?(?:localhost|127(?:\.\d+){3}|\[?::1\]?|\$\(hostname[^)]*\)|`hostname[^`]*`|\$\{?HOSTNAME\}?)"?$/u
-// ssh to this machine runs its command here, past every guard: the command is read as typed.
+// ssh to this machine runs its command here, past any check of the typed command: the command is read as typed.
 const sshPieces = (args: Word[]): Piece[] => {
   const at = args.findIndex(
     (a, i) => !(a.raw.startsWith('-') || SSH_VALUE_OPT.test(args[i - 1]?.raw ?? '')),

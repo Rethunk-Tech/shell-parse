@@ -17,9 +17,9 @@ gate
 
 ## Exports
 
-nomad-hud vendors this module through its own `vendor-shell-parse` script and bosun links it as a sibling. A new export needs a
-call site in one of them, not a use for it here. Tests sit beside the code and import it by relative path, so they
-are not a reason to export anything.
+The package exports every module under `src/` (as TypeScript by path and as compiled JavaScript by name), and
+nomad-hud and bosun consume it that way. A new export needs a caller outside this repository, not a use for it here.
+Tests sit beside the code and import it by relative path, so they are not a reason to export anything.
 
 ## Dependencies
 

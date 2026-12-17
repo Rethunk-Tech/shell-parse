@@ -19,7 +19,7 @@ export function* completing(
       return script
     }
   }
-  // Past the pass cap the rest is unreadable, which the guards treat as unparsed rather than clean.
+  // Past the pass cap the rest is unreadable, which a consumer should treat as unparsed rather than clean.
   for (const t of missingOf(script)) {
     script.nested.set(t, undefined)
   }
