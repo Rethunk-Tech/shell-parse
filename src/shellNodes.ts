@@ -102,7 +102,7 @@ export const opName = (n: Node) => {
 }
 
 // shfmt counts bytes; JavaScript strings count UTF-16 units.
-const ASCII = /^[\x20-\x7e\s]*$/u
+const ASCII = /^[\t\n\r\x20-\x7e]*$/u
 // The UTF-8 width of each code point below each bound: 1, 2, 3, else 4 bytes.
 const ONE_BYTE = 0x80
 const TWO_BYTES = 0x8_00
