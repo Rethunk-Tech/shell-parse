@@ -57,6 +57,7 @@ import {
   peel,
   range,
   redirect,
+  type Scope,
   srcOf,
   type W,
   word,
@@ -72,27 +73,58 @@ const POSITIONAL_WORD = /^(?:\$[1-9]|\$\{[1-9](?::-)?\}|"\$[1-9]"|"\$\{[1-9](?::
 const POSITIONAL_DIGIT = /[1-9]/u
 const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
-// Walks an && / || list; returns the directory after its first command, which always runs.
-const andOr = (w: W, ctx: Ctx, cmd: Node): string | undefined => {
+// What a body that may have run (or run again) changed is unknown afterwards.
+const forgetChanged = (to: Scope, after: Scope) => {
+  for (const k of new Set([...to.env.keys(), ...after.env.keys()])) {
+    if (to.env.get(k) !== after.env.get(k)) {
+      to.env.set(k, DYN)
+    }
+  }
+  for (const k of new Set([...(to.arrays?.keys() ?? []), ...(after.arrays?.keys() ?? [])])) {
+    if (to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')) {
+      to.arrays?.delete(k)
+      to.env.set(k, DYN)
+    }
+  }
+  if (to.cwd !== after.cwd) {
+    to.cwd = undefined
+  }
+  if (to.positional !== after.positional) {
+    to.positional = undefined
+  }
+}
+// Walks an && / || list; returns the scope after its first command, which always runs.
+const andOr = (w: W, ctx: Ctx, cmd: Node): Scope => {
   const side = (s: Node | undefined) => {
     const inner = s && one(s, 'Cmd')
     if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
       return andOr(w, ctx, inner)
     }
     stmtsIn(w, ctx, s ? [s] : [])
-    return ctx.scope.cwd
+    return cloneScope(ctx.scope)
   }
   const first = side(one(cmd, 'X'))
   side(one(cmd, 'Y'))
   return first
 }
-// A body that may not run: a directory it changed is unknown afterwards.
+// A body that may not run: what it changed (a variable, the directory, the positional parameters) is unknown afterwards.
 const maybe = (ctx: Ctx, run: () => void) => {
-  const before = ctx.scope.cwd
+  const before = cloneScope(ctx.scope)
   run()
-  if (ctx.scope.cwd !== before) {
-    ctx.scope.cwd = undefined
+  forgetChanged(ctx.scope, before)
+}
+// A loop body is walked once for every pass, so a trial walk (its calls dropped) finds what one pass changes
+// (a variable, the directory, the positional parameters) and the walk that counts starts without it. A trial
+// walk runs the loops inside it once, which keeps nested loops from multiplying the work.
+const loopPass = (w: W, ctx: Ctx, run: (c: Ctx) => void) => {
+  if (!ctx.dry) {
+    const trial = { ...ctx, scope: cloneScope(ctx.scope), dry: true }
+    const kept = w.out.calls.length
+    run(trial)
+    w.out.calls.length = kept
+    forgetChanged(ctx.scope, trial.scope)
   }
+  run(ctx)
 }
 function stmtsIn(w: W, ctx: Ctx, stmts: Node[]) {
   for (const s of stmts) {
@@ -238,20 +270,20 @@ const forClause = (w: W, ctx: Ctx, cmd: Node) => {
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
   if (loop?.Type !== 'WordIter' || name === undefined) {
     anyIn(w, ctx, loop)
-    maybe(ctx, () => stmtsIn(w, bodyCtx, body))
+    maybe(ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
     return
   }
-  const unrolled = () => {
+  const unrolled = (c: Ctx) => {
     for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
-      ctx.scope.env.set(name, value)
-      stmtsIn(w, bodyCtx, body)
+      c.scope.env.set(name, value)
+      stmtsIn(w, { ...bodyCtx, scope: c.scope, dry: c.dry }, body)
     }
   }
   // A for over written-out words runs at least once; any other may run no pass.
   if (literal) {
-    unrolled()
+    unrolled(ctx)
   } else {
-    maybe(ctx, unrolled)
+    maybe(ctx, () => loopPass(w, ctx, unrolled))
   }
 }
 const compound = (w: W, ctx: Ctx, cmd: Node) => {
@@ -260,11 +292,8 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       if (opName(cmd) === '|') {
         pipeline(w, ctx, cmd)
       } else {
-        const first = andOr(w, ctx, cmd)
-        // The first command always ran; a later one may not have, so a directory it changed is unknown after the list.
-        if (ctx.scope.cwd !== first) {
-          ctx.scope.cwd = undefined
-        }
+        // The first command always ran; a later one may not have.
+        forgetChanged(ctx.scope, andOr(w, ctx, cmd))
       }
       break
     case 'Subshell':
@@ -278,10 +307,9 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       break
     case 'WhileClause':
       maybe(ctx, () =>
-        stmtsIn(w, { ...ctx, loop: true, bounded: false }, [
-          ...many(cmd, 'Cond'),
-          ...many(cmd, 'Do'),
-        ]),
+        loopPass(w, { ...ctx, loop: true, bounded: false }, (c) =>
+          stmtsIn(w, c, [...many(cmd, 'Cond'), ...many(cmd, 'Do')]),
+        ),
       )
       break
     case 'ForClause':
@@ -458,6 +486,14 @@ const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
     }
   }
 }
+// The positional parameters after `shift [N]`; a shift past the last one fails and drops none.
+const shifted = (positional: string[] | undefined, args: Word[]) => {
+  const n = args.length === 0 ? 1 : Number(args[0]?.value)
+  if (positional === undefined || args.length > 1 || !Number.isInteger(n) || n < 0) {
+    return
+  }
+  return n <= positional.length ? positional.slice(n) : positional
+}
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
@@ -487,9 +523,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     } else if (changesPositionals(args)) {
       ctx.scope.positional = undefined
     }
-  } else if (call.name === 'shift' || call.name === 'shopt') {
-    // The walk cannot tell whether a shift ran (`[[ ... ]] && shift`), so no positional parameter is known after it.
-    ctx.scope.positional = undefined
+  } else if (call.name === 'shift') {
+    ctx.scope.positional = shifted(ctx.scope.positional, args)
   } else if (call.name === 'unset') {
     for (const a of args) {
       ctx.scope.env.delete(a.value ?? '')

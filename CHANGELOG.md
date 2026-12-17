@@ -6,6 +6,8 @@
 
 - `set -- $x` with known words sets the positional parameters (`set --` empties them), and a `for` over a written-out brace list (`d in /t/a{1,2}`) runs its body once per word, so `$2` and `$d` name the paths they hold.
 - `"$@"` as a program word runs the call-site program when a later argument is only known at run (`t git -C $d status`); `parsesOnly(call)` says a shell was told only to parse (`bash -n FILE`), so a consumer need not treat its script as run.
+- `shift [N]` drops the leading positional parameters of a function (`t(){ n=$1; shift; "$@"; }`), so `"$@"` names the call-site program.
+- A `while`, `until` or non-literal `for` body stands for every pass: a variable, directory or positional parameter it changes is unknown when the next pass starts (`x=/t; while ..; do rm "$x"; x=/etc/passwd; done` no longer reads only `/t`). What an `if` branch, `case` item or `&&`/`||` operand that may not have run assigns is unknown afterwards (`y=/etc; [ -n "$q" ] && y=/t; rm "$y"`).
 - A directory changed by a command that may not have run (after `&&` or `||`, in an `if`, `case` or loop body) is unknown afterwards, and `env cd`, `sudo cd` and the like change nothing: `false && cd /tmp; rm x` no longer reads `/tmp`.
 - A walk read with a nested text unparsed is no longer replayed after the text parses; the kept walk now follows which nested texts parsed, and the `tools` array itself (changed in place, reassigned, or a fresh `[rgit, gate]` per read), compared against a snapshot instead of a stringified key, so a repeat walk of a long script file is cheaper.
 - The README parse snippet sets `maxBuffer` (the default 1 MiB failed near 4.5 KB of command) and passes the dialect on to shfmt.

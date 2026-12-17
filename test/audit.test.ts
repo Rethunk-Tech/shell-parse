@@ -217,6 +217,53 @@ test('set -- with known words sets the positional parameters', () => {
   expect(last('set -- *.c; rm /t/$1')).toEqual(['rm', undefined])
 })
 
+const rmArgs = (c: string) =>
+  calls(c)
+    .filter((x) => x.name === 'rm')
+    .map((x) => x.argv.slice(1).map((a) => a.value))
+
+test('shift drops the leading positional parameters of a function', () => {
+  const last = (c: string) =>
+    calls(c)
+      .at(-1)
+      ?.argv.map((a) => a.value)
+  expect(last('t(){ n=$1; shift; echo "$@"; }; t a b c')).toEqual(['echo', 'b', 'c'])
+  expect(last('t(){ shift 2; echo "$@"; }; t a b c d')).toEqual(['echo', 'c', 'd'])
+  expect(last('t(){ shift 9; echo "$@"; }; t a b')).toEqual(['echo', 'a', 'b'])
+  expect(last('t(){ shift $n; echo "$@"; }; t a b')).toEqual(['echo', undefined])
+  expect(last('t(){ [ -n "$1" ] && shift; echo "$@"; }; t a b')).toEqual(['echo', undefined])
+})
+
+test('a loop body stands for every pass: what one pass changes is unknown at the next', () => {
+  // The walk reads the body once; the second pass of each of these deletes /etc/passwd.
+  expect(rmArgs('x=/t/ok; while true; do rm -- "$x"; x=/etc/passwd; done')).toEqual([
+    ['--', undefined],
+  ])
+  expect(rmArgs('x=/t/ok; for i in $(seq 2); do rm -- "$x"; x=/etc/passwd; done')).toEqual([
+    ['--', undefined],
+  ])
+  expect(
+    rmArgs('f(){ while [ $# -gt 0 ]; do rm -- "$1"; shift; done; }; f /t/ok /etc/passwd'),
+  ).toEqual([['--', undefined]])
+  expect(rmArgs('cd /a; while true; do rm rel; cd /etc; done')[0]).toEqual(['rel'])
+  expect(
+    calls('cd /a; while true; do rm rel; cd /etc; done').find((c) => c.name === 'rm')?.cwd,
+  ).toBe(undefined)
+  // A written-out list runs each word in turn, and a pass that changes nothing keeps what it knows.
+  expect(rmArgs('x=/t/ok; for i in 1 2; do rm -- "$x"; x=/etc/passwd; done')).toEqual([
+    ['--', '/t/ok'],
+    ['--', '/etc/passwd'],
+  ])
+  expect(rmArgs('x=/t/ok; while true; do rm -- "$x"; done')).toEqual([['--', '/t/ok']])
+})
+
+test('a branch that may not run leaves what it changed unknown', () => {
+  expect(rmArgs('y=/etc/passwd; [ -n "$q" ] && y=/t/ok; rm "$y"')).toEqual([[undefined]])
+  expect(rmArgs('y=/etc/passwd; if [ -n "$q" ]; then y=/t/ok; fi; rm "$y"')).toEqual([[undefined]])
+  expect(rmArgs('y=/t/ok; [ -n "$q" ] && echo; rm "$y"')).toEqual([['/t/ok']])
+  expect(rmArgs('y=/t/ok && rm "$y"')).toEqual([['/t/ok']])
+})
+
 test('a for over a brace list runs its body once per word', () => {
   const rms = (c: string) =>
     calls(c)
