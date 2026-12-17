@@ -137,3 +137,60 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['faketime', { values: ['-p', '--date-prog'], lead: 1 }],
   ['eatmydata', { values: [] }],
 ]
+
+// Programs that start a command as another user, in another environment or under an agent.
+export const LAUNCHERS: [string, WrapperSpec][] = [
+  [
+    'run0',
+    {
+      values: [
+        ...['-u', '-g', '-D', '--user', '--group', '--chdir', '--machine', '--unit', '--property'],
+        ...['--description', '--slice', '--nice', '--setenv', '--background', '--area'],
+        ...['--shell-prompt-prefix', '--lightweight'],
+      ],
+    },
+  ],
+  [
+    'runuser',
+    {
+      shell: true,
+      values: ['-u', '-g', '-G', '-w', '-s', '-c', '--user', '--group', '--supp-group', '--shell'],
+      longs: ['--whitelist-environment', '--command', '--session-command'],
+    },
+  ],
+  ['ssh-agent', { values: ['-a', '-E', '-O', '-P', '-t'] }],
+  ['sshpass', { values: ['-f', '-d', '-p', '-P'] }],
+  // `nix develop -c CMD` and `nix shell -c CMD` run CMD.
+  ['nix', { values: [], after: ['-c', '--command'] }],
+  ['flatpak-spawn', { values: ['--env', '--unset-env', '--directory', '--forward-fd'] }],
+  [
+    'sudo',
+    {
+      assigns: true,
+      values: [
+        '-R',
+        '--chroot',
+        '-u',
+        '-g',
+        '-h',
+        '-p',
+        '-C',
+        '-D',
+        '-r',
+        '-t',
+        '-U',
+        '-T',
+        '--user',
+        '--group',
+        '--host',
+        '--prompt',
+        '--close-from',
+        '--chdir',
+        '--role',
+        '--type',
+        '--other-user',
+        '--command-timeout',
+      ],
+    },
+  ],
+]

@@ -1,5 +1,5 @@
 // The commands that run another command after their own options (sudo, env, timeout, uv run, ...).
-import { MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
+import { LAUNCHERS, MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
 export const hasShellFlag = (words: { value?: string }[], from: number) => {
@@ -73,6 +73,7 @@ export interface WrapperSpec {
 }
 export const WRAPPERS = new Map<string, WrapperSpec>([
   ...MEASURING,
+  ...LAUNCHERS,
   [
     'uv',
     {
@@ -173,36 +174,6 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   ['dotenv', { values: ['-e', '-v', '-c', '-p'] }],
   ['op', { sub: 'run', values: ['--env-file', '--account', '--session', '--cache'] }],
   ['chronic', { values: [] }],
-  [
-    'sudo',
-    {
-      assigns: true,
-      values: [
-        '-R',
-        '--chroot',
-        '-u',
-        '-g',
-        '-h',
-        '-p',
-        '-C',
-        '-D',
-        '-r',
-        '-t',
-        '-U',
-        '-T',
-        '--user',
-        '--group',
-        '--host',
-        '--prompt',
-        '--close-from',
-        '--chdir',
-        '--role',
-        '--type',
-        '--other-user',
-        '--command-timeout',
-      ],
-    },
-  ],
   ['doas', { values: ['-u', '-C'] }],
   [
     'env',
@@ -459,6 +430,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
 // (bwrap, the Go and Rust CLIs) take no abbreviation.
 const GETOPT_LONG = [
   'sudo',
+  'run0',
   'nice',
   'ionice',
   'stdbuf',

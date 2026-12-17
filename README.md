@@ -30,4 +30,6 @@ import { rgit } from '@rethunk/shell-parse/tools/rgit'
 const script = scriptOf('rgit land', parse, undefined, { tools: [rgit, gate] })
 ```
 
+It reads the command text only. A program a variable or a config file carries is out of scope: `BASH_ENV`, `ENV`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER`, `git -c core.pager=CMD`, `core.sshCommand` and the like run a program the text never names.
+
 Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It reads the trees of shfmt 3.7 and newer; `${VAR:-d}` defaults resolve with 3.13 or newer (`scripts/shfmt` pins the tested release).

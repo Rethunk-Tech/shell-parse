@@ -223,3 +223,26 @@ test('parallel skips its value options, and runners hand a known variable on as 
   }
   expect(pushes('parallel -j 4 ::: git push')).toBe(false)
 })
+
+test('more shell flags and wrappers hand their command on', () => {
+  for (const c of [
+    "fish --command 'git push'",
+    "fish --command='git push'",
+    "fish -C 'git push'",
+    "fish --init-cmd 'git push'",
+    "fish -C x -c 'git push'",
+    "zsh --emulate sh -c 'git push'",
+    "rbash -c 'git push'",
+    "su --session-command 'git push'",
+    'run0 -u bob --setenv=A=1 git push',
+    'runuser -u bob -- git push',
+    'ssh-agent -t 5 git push',
+    'sshpass -p x git push',
+    'nix develop -c git push',
+    'nix shell nixpkgs#git --command git push',
+    'flatpak-spawn --host --env=A=1 git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes('nix build .')).toBe(false)
+})

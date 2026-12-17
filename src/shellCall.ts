@@ -40,7 +40,7 @@ export const gitVerb = (call: Call) => {
 
 const SHELL_FLAG = /^(?:[-+][A-Za-z]+|--.*)$/u
 // Options whose value is the next word: `--rcfile FILE`, and a short cluster ending in o or O (`-o errexit`, `-euo pipefail`).
-const SET_OPTION = /^(?:--rcfile|--init-file|[-+][A-Za-z]*[oO])$/u
+const SET_OPTION = /^(?:--rcfile|--init-file|--emulate|[-+][A-Za-z]*[oO])$/u
 const STDIN_FILES = new Set(['/dev/stdin', '/dev/fd/0', '/proc/self/fd/0'])
 // A shell's leading flags: where its operands start, and whether they said -c or -s.
 export const shellFlags = (args: Word[]) => {
@@ -65,7 +65,7 @@ export const readsStdin = (call: Call, args: Word[]) =>
   call.name === 'at' ||
   call.name === 'batch' ||
   ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))
-export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish'])
+export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'rbash'])
 // Before the script name, -c runs its argument instead and -n (or -o noexec) only parses: no script file runs.
 const NO_FILE = /^-[a-z]*[cn]/u
 const noFile = (a: Word, k: number, pre: Word[]) =>

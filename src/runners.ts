@@ -3,7 +3,7 @@
 
 import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'
-import { gitVerb } from './shellCall.ts'
+import { gitVerb, shellFlags } from './shellCall.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
 import { commandAt, hyperfinePieces } from './wrapperOptions.ts'
@@ -269,6 +269,11 @@ const tmuxPieces = (args: Word[]): Piece[] => {
     : [{ text: words.map((a) => a.value ?? a.raw).join(' '), base: undefined, background: !waits }]
 }
 const toolPieces = (call: Call, args: Word[]): Piece[] => {
+  if (call.name === 'fish') {
+    // fish takes `--command=CMD` and `-C CMD` / `--init-command=CMD`; a `-c` after a `-C` is no leading flag.
+    const names = ['-C', '--init-command', '--init-cmd', '--command']
+    return optionValue(args, new Set(shellFlags(args).dashC ? names : [...names, '-c']))
+  }
   if (call.name === 'tmux') {
     return tmuxPieces(args)
   }
@@ -422,7 +427,7 @@ export const runnerPieces = (call: Call): Piece[] => {
       pieces.push(handler.script)
     }
   } else if (call.name === 'flock' || call.name === 'su' || call.name === 'runuser') {
-    pieces.push(...optionValue(args, new Set(['-c', '--command'])))
+    pieces.push(...optionValue(args, new Set(['-c', '--command', '--session-command'])))
   } else if (call.name === 'script') {
     // util-linux script runs `-c` through a shell, usually grouped as `-qc CMD` for a pty.
     args.forEach((a, i) => {

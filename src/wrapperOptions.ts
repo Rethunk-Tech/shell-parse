@@ -63,6 +63,15 @@ const skipAssigns = (words: Word[], from: number) => {
   }
   return j
 }
+const assignOf = (
+  word: Word | undefined,
+  env: Map<string, string> | undefined,
+  spec: Pick<WrapperSpec, 'assigns'>,
+) => (env || spec.assigns ? ASSIGN_WORD.exec(word?.text ?? '')?.groups : undefined)
+const afterDashes = (words: Word[], from: number, spec: Pick<WrapperSpec, 'assigns'>) =>
+  spec.assigns ? skipAssigns(words, from) : from
+const endsOptions = (v: string | undefined, spec: Pick<WrapperSpec, 'loneDash'>) =>
+  v === undefined || !v.startsWith('-') || (v === '-' && !spec.loneDash)
 const skipOptions = (
   words: Word[],
   from: number,
@@ -86,13 +95,13 @@ const skipOptions = (
   let sessionNamed = false
   while (j < words.length) {
     const word_ = words[j]
-    const assign = (env || spec.assigns) && ASSIGN_WORD.exec(word_?.text ?? '')?.groups
+    const assign = assignOf(word_, env, spec)
     const v = word_?.value
     if (assign) {
       env?.set(assign.name ?? '', assign.value ?? '')
     } else if (v === '--') {
-      return spec.assigns ? skipAssigns(words, j + 1) : j + 1
-    } else if (v === undefined || !v.startsWith('-') || (v === '-' && !spec.loneDash)) {
+      return afterDashes(words, j + 1, spec)
+    } else if (endsOptions(v, spec)) {
       return j
     }
     const named = (!v?.includes('=') && longOptName(v ?? '', spec.longs ?? [])) || (v ?? '')
