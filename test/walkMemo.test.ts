@@ -20,7 +20,7 @@ test('a walk read with a text unparsed is not replayed once the text parses', ()
 })
 
 test('tools changed in place or assigned after a walk are read again', () => {
-  const script = scriptOf('rgit land', parse, undefined, { tools: [] })
+  const script = scriptOf('rgit push', parse, undefined, { tools: [] })
   const s = script as NonNullable<typeof script>
   const tools: (typeof rgit)[] = []
   s.tools = tools

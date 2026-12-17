@@ -11,7 +11,7 @@
 - `parallel` skips its value options, and `find -exec`, `parallel`, `git bisect run` and `npx` hand a known variable to the command as its value.
 - fish `--command=`, `-C` and `--init-command`, zsh `--emulate`, `rbash`, `su --session-command`, and the wrappers `run0`, `runuser -u`, `ssh-agent`, `sshpass`, `nix develop -c` and `flatpak-spawn` are read. The README states that programs carried by environment variables or git config are not.
 - `gate` skips the values of `--skip` and `--result`, so `gate --skip lint git push` reads the push.
-- `ToolRule.gitLike` takes `pushVerbs`: `isPush` reads `rgit land` and `rgit release` as pushes, and `rgit push`, a verb rgit does not have, as none.
+- `ToolRule.gitLike` takes `pushVerbs`, the verbs of a git front end that `isPush` reads as pushes (`rgit` lists `push`; `rgit land` and `rgit release` push only by their flags, so a consumer reads them itself).
 - A naked declaration argument (`export $(git push)`) runs the substitution it holds.
 - A hook function the shell calls itself (`command_not_found_handle`, zsh `precmd`, `TRAPEXIT`) keeps its calls though nothing names it.
 - A known-empty unquoted expansion (`X=; $X git push`) is no word; a brace list spanning quoted parts (`{"git",push}`) and an unquoted glob in a program name or git verb are read as run-only.

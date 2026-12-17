@@ -27,7 +27,7 @@ import { scriptOf } from '@rethunk/shell-parse/shell'
 import { gate } from '@rethunk/shell-parse/tools/gate'
 import { rgit } from '@rethunk/shell-parse/tools/rgit'
 
-const script = scriptOf('rgit land', parse, undefined, { tools: [rgit, gate] })
+const script = scriptOf('rgit push', parse, undefined, { tools: [rgit, gate] })
 ```
 
 It reads the command text only. A program a variable or a config file carries is out of scope: `BASH_ENV`, `ENV`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER`, `git -c core.pager=CMD`, `core.sshCommand` and the like run a program the text never names.
