@@ -282,6 +282,10 @@ const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefin
     callOf(ctx, { argv: [], wrappers: [], tools: w.script.tools }, assigns, range(ctx, n)),
   )
 }
+// A glob in a program name or git verb picks the word at run time.
+const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
+const unquotedGlob = (wd: Word) => UNQUOTED_GLOB.test(wd.raw)
+const runOnly = (wd: Word): Word => ({ ...wd, text: DYN, value: undefined })
 const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
@@ -292,7 +296,16 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   for (const [k, v] of peeled.assigns) {
     assigns.set(k, v)
   }
+  const [head] = peeled.argv
+  if (head && unquotedGlob(head)) {
+    peeled.argv[0] = runOnly(head)
+  }
   const call = callOf(ctx, { ...peeled, tools: w.script.tools }, assigns, range(ctx, cmd))
+  const verb = gitVerb(call)
+  const verbWord = verb && call.argv[verb.at]
+  if (verbWord && unquotedGlob(verbWord)) {
+    call.argv[verb.at] = runOnly(verbWord)
+  }
   w.out.calls.push(call)
   recordFileOps(w, call, own, ctx)
   builtin(w, ctx, call)

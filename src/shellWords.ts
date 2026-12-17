@@ -88,6 +88,8 @@ interface Val {
   splits?: boolean
   // What a variable of known value splits into at the default IFS: a command line the walk can read.
   fields?: string[]
+  // An unquoted expansion of a known empty value: the shell drops the word.
+  empty?: boolean
 }
 
 const LINE_CONT = /\\\n/gu
@@ -144,6 +146,7 @@ const joined = (vals: Val[]): Val => ({
   subst: vals.some((v) => v.subst),
   splits: vals.some((v) => v.splits),
   fields: vals.length === 1 ? vals[0]?.fields : undefined,
+  empty: vals.length > 0 && vals.every((v) => v.empty === true),
 })
 const substCtx = (ctx: Ctx): Ctx => ({
   ...ctx,
@@ -217,7 +220,7 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   if (!quoted && splits(text, ifs)) {
     return { ...dyn(false), splits: true, fields: knownFields(text, ifs) }
   }
-  return { text, expands: true, subst: false }
+  return { text, expands: true, subst: false, empty: !quoted && text === '' }
 }
 // $PWD is the cwd the caller passed, until the command assigns it.
 const pwdOf = (ctx: Ctx, name: string) =>
@@ -380,10 +383,20 @@ const pieceOf = (parts: Node[], v: Val, r: ReturnType<typeof range>): Piece => {
 }
 export const word = (w: W, ctx: Ctx, n: Node): Word => {
   const parts = many(n, 'Parts')
-  const v = joined(parts.map((p, i) => partValue(w, ctx, p, { quoted: false, lead: i === 0 })))
+  const joinedVal = joined(
+    parts.map((p, i) => partValue(w, ctx, p, { quoted: false, lead: i === 0 })),
+  )
+  // A brace list may span quoted parts (`{"git",push}`): only the unquoted text counts, every other part stands in as a letter.
+  const braced = BRACE.test(
+    parts.map((p) => (p.Type === 'Lit' ? (str(p, 'Value') ?? '') : 'x')).join(''),
+  )
+  const v = braced
+    ? { ...joinedVal, text: DYN, expands: true, splits: true, fields: undefined }
+    : joinedVal
   const r = range(ctx, n)
   return {
     ...v,
+    empty: v.empty === true || undefined,
     value: v.text.includes(DYN) ? undefined : v.text,
     start: r.start,
     end: r.end,

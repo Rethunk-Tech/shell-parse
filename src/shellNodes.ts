@@ -184,6 +184,8 @@ export interface Word {
   subst: boolean
   // An unquoted brace list or variable the shell turns into several words.
   splits?: boolean
+  // An unquoted expansion of a known empty value: the shell drops the word.
+  empty?: boolean
   // What a variable of known value splits into at the default IFS.
   fields?: string[]
   start: number | undefined

@@ -23,10 +23,14 @@ export const positionalAll = (given: string[], star: boolean, quoted: boolean) =
 }
 // A variable of known value that splits (`P='git status'; $P`) is the words it holds: the walk reads them as
 // written. A value only the run knows stays one word that splits.
-export const fieldsOf = (wd: Word): Word[] =>
-  wd.fields === undefined
+export const fieldsOf = (wd: Word): Word[] => {
+  const { fields } = wd
+  if (wd.empty === true) {
+    return []
+  }
+  return fields === undefined
     ? [wd]
-    : wd.fields.map((f) => ({
+    : fields.map((f) => ({
         ...wd,
         text: f,
         value: f,
@@ -34,3 +38,4 @@ export const fieldsOf = (wd: Word): Word[] =>
         fields: undefined,
         script: { text: f, base: undefined },
       }))
+}
