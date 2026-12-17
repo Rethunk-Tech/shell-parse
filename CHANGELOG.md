@@ -10,7 +10,7 @@
 - git aliases are read from `git config alias.X VALUE`, `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` and `--config-env`; `--attr-source` and `--shallow-file` take their value.
 - `parallel` skips its value options, and `find -exec`, `parallel`, `git bisect run` and `npx` hand a known variable to the command as its value.
 - fish `--command=`, `-C` and `--init-command`, zsh `--emulate`, `rbash`, `su --session-command`, and the wrappers `run0`, `runuser -u`, `ssh-agent`, `sshpass`, `nix develop -c` and `flatpak-spawn` are read. The README states that programs carried by environment variables or git config are not.
-  & the values of `--skip` and `--result`.
+- `gate` skips the values of `--skip` and `--result`, so `gate --skip lint git push` reads the push.
 - `ToolRule.gitLike` takes `pushVerbs`: `isPush` reads `rgit land` and `rgit release` as pushes, and `rgit push`, a verb rgit does not have, as none.
 
 ## [0.4.0] - 2026-12-17
