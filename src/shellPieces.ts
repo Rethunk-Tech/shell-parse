@@ -30,7 +30,7 @@ const printfText = (format: string, args: string[]) => {
       } else {
         const arg = args[used] ?? ''
         used += 1
-        out += m[0].endsWith('b') ? ansiC(arg) : arg
+        out += m[0].endsWith('b') ? ansiC(arg, 'b') : arg
       }
     }
     return out + ansiC(format.slice(last))
@@ -52,7 +52,7 @@ const literalOutput = (call: Call): Piece | undefined => {
   }
   const joined = values.join(' ')
   const decodes = flags.some((a) => (a.value ?? '').includes('e'))
-  let text = decodes ? ansiC(joined) : joined
+  let text = decodes ? ansiC(joined, 'echo') : joined
   if (call.name === 'printf') {
     text = printfText(values[0] ?? '', values.slice(1))
   }
@@ -87,6 +87,19 @@ export const shellFromPipe = (call: Call, own: Redirect[], ctx: Ctx) => {
     !dashC &&
     (dashS || i >= args.length || args[i]?.value === '-') &&
     !own.some((r) => r.op.startsWith('<') && (r.fd === undefined || r.fd === '0'))
+  )
+}
+// A shell reading its script from a redirect whose source only the run knows (`sh < <(echo x)`, `sh < "$F"`).
+export const shellFromRedirect = (call: Call, own: Redirect[]) => {
+  const args = call.argv.slice(1)
+  const { i, dashC, dashS } = shellFlags(args)
+  return (
+    SHELLS.has(call.name) &&
+    !dashC &&
+    (dashS || i >= args.length || args[i]?.value === '-') &&
+    own.some(
+      (r) => r.op === '<' && (r.fd === undefined || r.fd === '0') && r.target?.value === undefined,
+    )
   )
 }
 export const scriptRuns = (call: Call) => {

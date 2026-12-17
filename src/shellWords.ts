@@ -138,6 +138,8 @@ export const nameOf = (w: Word | undefined) => (w?.value === undefined ? '' : ba
 
 export { joinPath }
 
+// bash ends a $'..' word at its first NUL.
+const cutAtNul = (text: string) => text.split('\0')[0] ?? ''
 const lit = (text: string): Val => ({ text, expands: false, subst: false })
 const dyn = (subst: boolean): Val => ({ text: DYN, expands: true, subst })
 const joined = (vals: Val[]): Val => ({
@@ -340,7 +342,9 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
       return lit(lead && v.startsWith('~') ? tilde(w, bare) : bare)
     }
     case 'SglQuoted':
-      return lit(p.Dollar === true ? ansiC(str(p, 'Value') ?? '') : (str(p, 'Value') ?? ''))
+      return lit(
+        p.Dollar === true ? cutAtNul(ansiC(str(p, 'Value') ?? '')) : (str(p, 'Value') ?? ''),
+      )
     case 'DblQuoted':
       return joined(
         many(p, 'Parts').map((q) => partValue(w, ctx, q, { quoted: true, lead: false })),

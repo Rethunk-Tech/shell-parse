@@ -41,3 +41,16 @@ test('eval skips a leading --', () => {
   expect(pushes('eval -- git push')).toBe(true)
   expect(pushes('eval -- "git push"')).toBe(true)
 })
+
+test("echo -e and printf %b read \\0nnn octal, $'..' stops at a NUL, and a shell fed from a non-literal redirect is opaque", () => {
+  const text = (c: string) => calls(c)[0]?.argv[1]?.value
+  expect(pushes('echo -e "\\0147it push" | sh')).toBe(true)
+  expect(pushes('printf %b "\\0147it push" | sh')).toBe(true)
+  expect(pushes('printf %b "\\147it push" | sh')).toBe(true)
+  expect(pushes('echo -e "\\147it push" | sh')).toBe(false)
+  expect(text("echo $'ab\\0cd'")).toBe('ab')
+  for (const c of ['sh < <(echo hi)', 'sh < "$F"', 'bash -s < $(echo f)']) {
+    expect([c, calls(c).at(-1)?.opaqueStdin]).toEqual([c, true])
+  }
+  expect(calls('sh < ./x.sh').at(-1)?.opaqueStdin).toBe(false)
+})

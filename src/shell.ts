@@ -38,7 +38,15 @@ import {
   type Word,
 } from './shellNodes.ts'
 import { cdTo, isCdFlag } from './shellPath.ts'
-import { bindScope, callOf, feedOf, scriptArgs, scriptRuns, shellFromPipe } from './shellPieces.ts'
+import {
+  bindScope,
+  callOf,
+  feedOf,
+  scriptArgs,
+  scriptRuns,
+  shellFromPipe,
+  shellFromRedirect,
+} from './shellPieces.ts'
 import {
   anyIn,
   assignsOf,
@@ -312,7 +320,8 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   defineAliases(ctx.scope, call)
   const run = scriptRun(w, call, own, ctx)
   const script = run && call.name === 'zsh' ? { ...run, dialect: 'zsh' as const } : run
-  call.opaqueStdin = script === undefined && shellFromPipe(call, own, ctx)
+  call.opaqueStdin =
+    script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, own))
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
     nest(w, ctx, script, {
