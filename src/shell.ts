@@ -33,6 +33,7 @@ import {
   type Script,
   type ShellEnv,
   str,
+  type ToolRule,
   type WalkOptions,
   type Word,
 } from './shellNodes.ts'
@@ -77,7 +78,12 @@ function stmt(w: W, ctx: Ctx, s: Node): Call | undefined {
   if (cmd) {
     compound(w, inner, cmd)
   } else if (own.length > 0) {
-    const call = callOf(inner, { argv: [], wrappers: [] }, new Map(), range(c, s))
+    const call = callOf(
+      inner,
+      { argv: [], wrappers: [], tools: w.script.tools },
+      new Map(),
+      range(c, s),
+    )
     w.out.calls.push(call)
     // `> file` alone still truncates file; an append leaves what is there for the file ops to add to.
     if (own.some((r) => r.op === '>' || r.op === '>|' || r.op === '&>')) {
@@ -272,7 +278,9 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
 
 const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
   bindNames(w, ctx, n, assigns)
-  w.out.calls.push(callOf(ctx, { argv: [], wrappers: [] }, assigns, range(ctx, n)))
+  w.out.calls.push(
+    callOf(ctx, { argv: [], wrappers: [], tools: w.script.tools }, assigns, range(ctx, n)),
+  )
 }
 const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
@@ -284,7 +292,7 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   for (const [k, v] of peeled.assigns) {
     assigns.set(k, v)
   }
-  const call = callOf(ctx, peeled, assigns, range(ctx, cmd))
+  const call = callOf(ctx, { ...peeled, tools: w.script.tools }, assigns, range(ctx, cmd))
   w.out.calls.push(call)
   recordFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
@@ -574,8 +582,9 @@ export const completeAsync = async (script: Script, parse: AsyncParse) => {
   return step.value
 }
 interface Read {
-  files: Map<string, string>
+  files?: Map<string, string>
   cwd?: string
+  tools?: readonly ToolRule[]
 }
 const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: Read): Script => ({
   text,
@@ -584,6 +593,7 @@ const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: 
   env,
   files: read?.files,
   cwd: read?.cwd,
+  tools: read?.tools,
 })
 // Parse a command and every script it runs.
 export const scriptOf = (text: string, parse: Parse, env?: ShellEnv, read?: Read) => {

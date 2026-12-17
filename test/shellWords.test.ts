@@ -20,7 +20,7 @@ import {
   type W,
   word,
 } from '../src/shellWords.ts'
-import { parse } from './parse.ts'
+import { parse, TOOLS } from './parse.ts'
 
 const wd = (text: string, value = text): Word => ({
   text,
@@ -34,6 +34,7 @@ const wd = (text: string, value = text): Word => ({
 })
 
 const asCall = (argv: Word[], over: Partial<Call> = {}): Call => ({
+  tool: TOOLS.find((t) => t.name === nameOf(argv[0])),
   argv,
   name: nameOf(argv[0]),
   wrappers: [],

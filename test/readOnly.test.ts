@@ -1,11 +1,6 @@
 import { expect, test } from 'bun:test'
-import {
-  LIST_PROGRAMS,
-  READ_ONLY_GIT,
-  READ_ONLY_RGIT,
-  READ_PROGRAMS,
-  SEARCH_PROGRAMS,
-} from '../src/readOnly.ts'
+import { LIST_PROGRAMS, READ_ONLY_GIT, READ_PROGRAMS, SEARCH_PROGRAMS } from '../src/readOnly.ts'
+import { READ_ONLY_RGIT } from '../src/tools/rgit.ts'
 
 // The read set, pinned: any verb added to or removed from it fails here, and none of them writes. rgit is
 // not on the gate's PATH, so this list is kept by hand rather than asked of `rgit --help`.

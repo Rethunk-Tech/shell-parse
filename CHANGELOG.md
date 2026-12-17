@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **Breaking:** `rgit` and `gate` are no longer built in. Read the script with `scriptOf(text, parse, env, { tools: [rgit, gate] })` (`tools/rgit`, `tools/gate`) to read `rgit` as git and the command `gate` runs; `READ_ONLY_RGIT` moved to `tools/rgit`. A script read without them sees `rgit push` and `gate git push` as plain programs, not pushes. `Script.tools` and `Call.tool` carry the rules, and `ToolRule` lets a consumer add its own.
 - The package ships compiled JavaScript and declarations (`dist`, imported as `@rethunk/shell-parse/shell`) beside the TypeScript sources, so a Node consumer installed with pnpm or npm can import it; `@rethunk/shell-parse/src/*.ts` is unchanged.
 
 ### Fixed

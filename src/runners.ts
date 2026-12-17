@@ -12,7 +12,7 @@ import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
 // The words as the outer shell hands them to a wrapped program: a word it expands to a known value is that value,
 // quoted, since the program's own shell no longer has the variable; any other word stays as written.
-const handedRaw = (words: Word[]) => ({
+export const handedRaw = (words: Word[]) => ({
   text: words
     .map((a) =>
       a.expands && a.value !== undefined ? `'${a.value.replaceAll("'", "'\\''")}'` : a.raw,
@@ -183,33 +183,6 @@ const sshPieces = (args: Word[]): Piece[] => {
   // ssh hands the remote shell its arguments joined by spaces, so a quoted argument is the text it holds.
   return [{ text: command.map((w) => w.value ?? w.raw).join(' '), base: undefined }]
 }
-// gate's flags that take the next word, and the words it claims as its own rather than a command.
-const GATE_VALUE_FLAG = /^--?(?:log|tail|timeout|budget|mem|jobs|j)$/u
-const GATE_VERBS = new Set([
-  'actions-allowed',
-  'completion',
-  'man',
-  'doctor',
-  'fix',
-  'record',
-  'run',
-  'quick',
-])
-// `gate [-C dir] [flags] CMD...` runs CMD; a verb of gate's own, or no command, runs nothing.
-const gatePieces = (args: Word[]): Piece[] => {
-  let i = 0
-  while (i < args.length) {
-    const v = args[i]?.value ?? ''
-    if (v === '--') {
-      return [handedRaw(args.slice(i + 1))]
-    }
-    if (!v.startsWith('-')) {
-      return GATE_VERBS.has(v) ? [] : [handedRaw(args.slice(i))]
-    }
-    i += v === '-C' || GATE_VALUE_FLAG.test(v) ? 2 : 1
-  }
-  return []
-}
 // fd's command takes every word after the flag, up to a `;`. `at` indexes the flag in args; `first` is the command's
 // first word.
 export const fdExec = (args: Word[]): { at: number; first: string | undefined } | undefined => {
@@ -299,7 +272,7 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'hyperfine') {
     return hyperfinePieces(args)
   }
-  return call.name === 'gate' ? gatePieces(args) : []
+  return call.tool?.pieces?.(args) ?? []
 }
 // `mise exec|x [TOOL@VER]... -c CMD` runs CMD through a shell (a `--` ends mise's own words).
 const miseExecPieces = (args: Word[]): Piece[] => {

@@ -49,7 +49,7 @@ export const subtreeAt = (args: Word[]): number => {
 
 export type PushForm = 'push' | 'send' | 'subtree'
 
-/** Which push verb a call runs: `git push`, `rgit push`, `git send-pack` or `git subtree push`. */
+/** Which push verb a call runs: `git push`, a git front end's push (`rgit push`), `git send-pack` or `git subtree push`. */
 export const pushForm = (call: Call): PushForm | undefined => {
   const g = gitVerb(call)
   if (g?.verb === 'push') {

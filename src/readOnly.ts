@@ -1,4 +1,4 @@
-// The programs and subcommands that only read, shared by every consumer of the call reader.
+// The programs and subcommands that only read, shared by every consumer of the call reader (`tools/rgit.ts` holds rgit's).
 
 export const READ_ONLY_GIT = new Set([
   'status',
@@ -8,15 +8,6 @@ export const READ_ONLY_GIT = new Set([
   'blame',
   'rev-parse',
   'ls-files',
-])
-export const READ_ONLY_RGIT = new Set([
-  'diff',
-  'show',
-  'blame',
-  'log',
-  'context',
-  'symbols',
-  'find',
 ])
 export const SEARCH_PROGRAMS = new Set([
   'rg',

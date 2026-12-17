@@ -19,13 +19,12 @@ const GIT_VALUE_OPTS = new Set([
   '--namespace',
   '--config-env',
 ])
-const RGIT_VALUE_OPTS = new Set(['-C'])
+// The verb of a git call, or of a program the walk's tools name as a git front end.
 export const gitVerb = (call: Call) => {
-  if (call.name !== 'git' && call.name !== 'rgit') {
+  const valueOpts = call.name === 'git' ? GIT_VALUE_OPTS : call.tool?.gitLike?.valueOpts
+  if (valueOpts === undefined) {
     return
   }
-  // rgit's globals are `--json` and `-C DIR`; git's are GIT_VALUE_OPTS.
-  const valueOpts = call.name === 'git' ? GIT_VALUE_OPTS : RGIT_VALUE_OPTS
   let at = 1
   while (at < call.argv.length) {
     const v = call.argv[at]?.value

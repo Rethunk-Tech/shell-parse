@@ -2,7 +2,15 @@
 import { ansiC } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
 import { SHELLS, shellFlags } from './shellCall.ts'
-import { type Call, DYN, type Piece, type Redirect, type Word, type Wrapper } from './shellNodes.ts'
+import {
+  type Call,
+  DYN,
+  type Piece,
+  type Redirect,
+  type ToolRule,
+  type Word,
+  type Wrapper,
+} from './shellNodes.ts'
 import { type Ctx, nameOf } from './shellWords.ts'
 
 const ECHO_FLAG = /^-[neE]+$/u
@@ -168,29 +176,38 @@ const envOf = (scope: Ctx['scope'], assigns: Map<string, string>) => {
 }
 export const callOf = (
   ctx: Ctx,
-  { argv, wrappers }: { argv: Word[]; wrappers: Wrapper[] },
+  {
+    argv,
+    wrappers,
+    tools,
+  }: { argv: Word[]; wrappers: Wrapper[]; tools?: readonly ToolRule[] | undefined },
   assigns: Map<string, string>,
   r: { start: number | undefined; end: number | undefined },
-): Call => ({
-  argv: gitProgramSpelled(argv),
-  name: nameOf(gitProgramSpelled(argv)[0]),
-  wrappers,
-  assigns,
-  env: envOf(ctx.scope, assigns),
-  redirects: ctx.redirects,
-  cwd: wrapperCwd(wrappers, ctx.scope.cwd),
-  start: r.start,
-  end: r.end,
-  subst: ctx.subst,
-  loop: ctx.loop,
-  bounded: ctx.loop && ctx.bounded === true,
-  background: ctx.background,
-  nested: ctx.nested,
-  opaqueStdin: false,
-  fed: ctx.stdin,
-  stdinArgs: wrappers.some((x) => x.name === 'xargs') || ctx.outer.includes('xargs'),
-  pipes: ctx.pipes,
-  via: ctx.via,
-  file: ctx.file,
-  outer: ctx.outer,
-})
+): Call => {
+  const spelled = gitProgramSpelled(argv)
+  const name = nameOf(spelled[0])
+  return {
+    argv: spelled,
+    name,
+    tool: tools?.find((t) => t.name === name),
+    wrappers,
+    assigns,
+    env: envOf(ctx.scope, assigns),
+    redirects: ctx.redirects,
+    cwd: wrapperCwd(wrappers, ctx.scope.cwd),
+    start: r.start,
+    end: r.end,
+    subst: ctx.subst,
+    loop: ctx.loop,
+    bounded: ctx.loop && ctx.bounded === true,
+    background: ctx.background,
+    nested: ctx.nested,
+    opaqueStdin: false,
+    fed: ctx.stdin,
+    stdinArgs: wrappers.some((x) => x.name === 'xargs') || ctx.outer.includes('xargs'),
+    pipes: ctx.pipes,
+    via: ctx.via,
+    file: ctx.file,
+    outer: ctx.outer,
+  }
+}

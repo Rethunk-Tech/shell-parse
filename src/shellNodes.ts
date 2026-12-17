@@ -169,6 +169,8 @@ export interface Script {
   files?: Map<string, string>
   // Where relative script paths resolve when the parse is completed.
   cwd?: string | undefined
+  // Programs read beyond the built-in ones, such as `rgit` and `gate` (see `src/tools`), set when the script is read.
+  tools?: readonly ToolRule[] | undefined
   // Files this command writes whose content only the run knows: a script run from one is unread.
   unknown?: Set<string>
   // cp, mv and ln destinations whose source is a file on disk, not yet read: destination -> source.
@@ -230,6 +232,16 @@ export interface Call {
   file: string | undefined
   // The wrappers of the calls whose scripts hold this one: a shell run under systemd-run passes it on.
   outer: readonly string[]
+  // The rule of the script's tools that names this program.
+  tool?: ToolRule | undefined
+}
+// A program the walk reads beyond the built-in ones, supplied by the consumer when it reads the script.
+export interface ToolRule {
+  name: string
+  // A git front end: its words are git's, and these global options take the next word as their value.
+  gitLike?: { valueOpts: ReadonlySet<string> }
+  // The command texts the program runs from its own arguments (those after its name).
+  pieces?: (args: Word[]) => Piece[]
 }
 export interface WalkOptions {
   cwd?: string | undefined
