@@ -200,7 +200,17 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
   const { scope } = ctx
   return JSON.stringify([
     texts.get(text),
-    [ctx.file, ctx.dialect, ctx.depth, ctx.subst, ctx.loop, ctx.bounded, ctx.background, ctx.via],
+    [
+      ctx.file,
+      ctx.dialect,
+      ctx.depth,
+      ctx.fdepth,
+      ctx.subst,
+      ctx.loop,
+      ctx.bounded,
+      ctx.background,
+      ctx.via,
+    ],
     [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
     [
       [...scope.env],

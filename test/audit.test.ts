@@ -73,9 +73,20 @@ test('completion asks for a nested text once, even when it does not parse', () =
 })
 
 test('a script cut at the depth cap is marked unparsed', () => {
-  const chain = `${[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `f${i}() { ${i === 8 ? 'eval "$1"' : `f${i + 1} "$1"`}; }`).join('\n')}\nf1 "git push"`
+  const last = 70
+  const chain = `${Array.from({ length: last }, (_, i) => i + 1)
+    .map((i) => `f${i}() { ${i === last ? 'eval "$1"' : `f${i + 1} "$1"`}; }`)
+    .join('\n')}\nf1 "git push"`
   const script = sh(chain)
   expect([...script.nested.values()].includes(undefined)).toBe(true)
+})
+
+test('a dozen chained functions are read, and a message handed to the last is no code', () => {
+  const chain = `${Array.from({ length: 12 }, (_, i) => i + 1)
+    .map((i) => `f${i}() { ${i === 12 ? 'die "no $X left"' : `f${i + 1}`}; }`)
+    .join('\n')}\ndie() { echo "$*"; exit 1; }\nf1`
+  const script = sh(chain)
+  expect(script.nested.size).toBe(0)
 })
 
 test('completion walks with the options the consumer reads with', async () => {

@@ -65,6 +65,8 @@ export interface Ctx {
   redirects: Redirect[]
   stdin: Piece | undefined
   depth: number
+  // How many function bodies the walk is inside.
+  fdepth: number
   expanding: ReadonlySet<string>
   via: string | undefined
   file: string | undefined

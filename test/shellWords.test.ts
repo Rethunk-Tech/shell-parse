@@ -79,6 +79,7 @@ const walk = (text: string, env?: Map<string, string>) => {
     redirects: [],
     stdin: undefined,
     depth: 0,
+    fdepth: 0,
     expanding: new Set(),
     via: undefined,
     file: undefined,

@@ -66,6 +66,8 @@ import { MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
 import { known } from './zshTypes.ts'
 
 const MAX_DEPTH = 8
+// A function never runs inside itself, so its depth is the number of distinct functions chained: a harness script has dozens.
+const MAX_FUNCTION_DEPTH = 64
 const MAX_UNROLL = 16
 const NAME = /^[A-Za-z_]\w*$/u
 const GLOB = /[*?[{]/u
@@ -673,7 +675,7 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
       { sameShell: true, via: name },
     )
   } else if (fn || shared) {
-    if (ctx.depth >= MAX_DEPTH) {
+    if (ctx.fdepth >= MAX_FUNCTION_DEPTH) {
       // The body is not walked, and it may run any word it was given.
       for (const a of call.argv.slice(1)) {
         w.out.missing.add(nestedKey(a.script.text))
@@ -753,6 +755,7 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
       redirects: [],
       stdin: undefined,
       depth: 0,
+      fdepth: 0,
       expanding: new Set(),
       outer: [],
       via: undefined,

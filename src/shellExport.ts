@@ -203,7 +203,7 @@ export const callFunction = (w: W, ctx: Ctx, body: Node, argv: Word[]) => {
   frames.set(scope, saved)
   const callerArgs = scope.positional
   scope.positional = argv.slice(1).map((a) => a.value ?? DYN)
-  w.stmt({ ...ctx, depth: ctx.depth + 1 }, body)
+  w.stmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
   scope.positional = callerArgs
   retireDefinition(w, body)
   for (const [name, { value, exported }] of saved) {
