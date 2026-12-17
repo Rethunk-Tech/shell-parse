@@ -3,7 +3,7 @@ import { isPush } from '../src/push.ts'
 import { commandsOf, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { gitVerb, parsesOnly } from '../src/shellCall.ts'
 import { plainTree } from '../src/shellComplete.ts'
-import type { Call, Script, WalkOptions } from '../src/shellNodes.ts'
+import { type Call, MAX_CALLS, type Script, type WalkOptions } from '../src/shellNodes.ts'
 import { calls, parse, sh, TOOLS } from './parse.ts'
 
 const pushes = (c: string) => calls(c).some(isPush)
@@ -136,10 +136,10 @@ test('a sourced file runs in the caller scope, and printf -v, x:=, declare -n an
 
 test('a walk is capped in calls and marks the script unread past it; substitutions are walked once', () => {
   const items = Array.from({ length: 16 }, (_, i) => i).join(' ')
-  const loops = `for a in ${items}; do for b in ${items}; do for c in ${items}; do for d in ${items}; do git status; done; done; done; done`
+  const loops = `for a in ${items}; do for b in ${items}; do for c in ${items}; do for d in ${items}; do for e in ${items}; do git status; done; done; done; done; done`
   const script = sh(loops)
   const cs = commandsOf(script, { cwd: '/s' })
-  expect(cs.length).toBeLessThanOrEqual(30_001)
+  expect(cs.length).toBeLessThanOrEqual(MAX_CALLS + 1)
   expect([...script.nested.values()].includes(undefined)).toBe(true)
   expect(calls('a=($(git push) $x)').filter(isPush).length).toBe(1)
   let cd = '"$X"'
