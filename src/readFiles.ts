@@ -20,7 +20,7 @@ import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
 import { isString, readJson } from './util.ts'
-import { namedWrittenBy, writtenBy } from './writes.ts'
+import { namedWrittenBy, type WriteOptions, writtenBy } from './writes.ts'
 
 /** The reads the loop makes; a rejected promise means the path is unreadable. */
 export interface FileReader {
@@ -39,6 +39,8 @@ export interface ReadFilesOptions extends WalkOptions {
   fileCap?: number
   /** True for inline interpreter code that must not count as building a file (a caller's own spawn/delete check). */
   inlineRefuses?: (code: string) => boolean
+  /** Passed to the write reader the loop uses to tell which files a command writes before it runs them. */
+  writes?: WriteOptions
 }
 
 const DEFAULT_PASSES = 5
@@ -282,7 +284,13 @@ export async function readScriptFiles(
   reader: FileReader,
   opts: ReadFilesOptions = {},
 ) {
-  const { passes = DEFAULT_PASSES, fileCap = DEFAULT_FILE_CAP, inlineRefuses, ...walk } = opts
+  const {
+    passes = DEFAULT_PASSES,
+    fileCap = DEFAULT_FILE_CAP,
+    inlineRefuses,
+    writes,
+    ...walk
+  } = opts
   let completed = 0
   for (let pass = 0; pass <= passes; pass++) {
     const { wanted, named, recipes, interpreted, modules, hidden } = unreadFiles(script, walk)
@@ -293,7 +301,7 @@ export async function readScriptFiles(
       calls,
       [...hidden, ...wanted, ...named, ...interpreted],
       script,
-      { read: onDisk, inlineRefuses },
+      { read: onDisk, inlineRefuses, writes },
     )
     const stillHidden = hidden.filter((p) => !built.has(p))
     if (stillHidden.length > 0) {
@@ -328,7 +336,7 @@ export async function readScriptFiles(
       { reader, cap: fileCap },
       files,
       { wanted, named, interpreted, modules },
-      { lone, writes: writtenBy(calls), named: namedWrittenBy(calls), built },
+      { lone, writes: writtenBy(calls, writes), named: namedWrittenBy(calls, writes), built },
     )
     for (const r of recipes.values()) {
       const body = await readRecipe(reader, fileCap, r, lone)

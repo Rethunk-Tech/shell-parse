@@ -7,13 +7,14 @@ import { execFileOf } from './scriptFile.ts'
 import { type Call, DYN, type Script } from './shellNodes.ts'
 import { output } from './shellPieces.ts'
 import { joinPath } from './shellWords.ts'
-import { opaqueWriter, unknownWrite, writeTexts } from './writes.ts'
+import { opaqueWriter, unknownWrite, type WriteOptions, writeTexts } from './writes.ts'
 
 export type Reader = (path: string) => Promise<string | undefined>
 interface Ctx {
   calls: Call[]
   read: Reader
   inlineRefuses?: ((code: string) => boolean) | undefined
+  writes?: WriteOptions | undefined
 }
 
 // Python that runs nothing: no import, dynamic lookup, interpreter hook or os/sys/subprocess/pathlib name.
@@ -151,14 +152,14 @@ interface Index {
   venvs: number[]
 }
 const indexes = new WeakMap<Call[], Index>()
-const indexOf = (calls: Call[]) => {
+const indexOf = (calls: Call[], writes?: WriteOptions) => {
   const kept = indexes.get(calls)
   if (kept) {
     return kept
   }
   const index: Index = { writers: new Map(), opaque: [], ran: new Map(), venvs: [] }
   calls.forEach((c, i) => {
-    for (const path of new Set(writeTexts(c).map((t) => absOf(c, t)))) {
+    for (const path of new Set(writeTexts(c, writes).map((t) => absOf(c, t)))) {
       if (path !== undefined) {
         index.writers.set(path, [...(index.writers.get(path) ?? []), c])
       }
@@ -179,7 +180,7 @@ const indexOf = (calls: Call[]) => {
 }
 
 async function boundedText(ctx: Ctx, path: string) {
-  const index = indexOf(ctx.calls)
+  const index = indexOf(ctx.calls, ctx.writes)
   const writers = index.writers.get(path) ?? []
   const other = index.opaque.some((c) => !writers.includes(c))
   if (writers.length === 0 || other) {
@@ -248,8 +249,8 @@ const venvCreates = (c: Call, path: string) => {
     )
   })
 }
-const venvLink = async (calls: Call[], path: string, read: Reader) => {
-  const index = indexOf(calls)
+const venvLink = async (calls: Call[], path: string, read: Reader, writes?: WriteOptions) => {
+  const index = indexOf(calls, writes)
   const run = index.ran.get(path) ?? -1
   const creator = index.venvs.find((i) => venvCreates(calls[i] as Call, path)) ?? -1
   const call = calls[creator]
@@ -266,7 +267,7 @@ const venvLink = async (calls: Call[], path: string, read: Reader) => {
           (c) =>
             opaqueWriter(c) ||
             unknownWrite(c) ||
-            writeTexts(c).some((t) => candidates.includes(absOf(c, t))),
+            writeTexts(c, writes).some((t) => candidates.includes(absOf(c, t))),
         )
     ) {
       return false
@@ -286,7 +287,11 @@ export async function buildFiles(
   calls: Call[],
   paths: Iterable<string>,
   script: Script,
-  io: { read: Reader; inlineRefuses?: ((code: string) => boolean) | undefined },
+  io: {
+    read: Reader
+    inlineRefuses?: ((code: string) => boolean) | undefined
+    writes?: WriteOptions | undefined
+  },
 ) {
   const { read } = io
   if (!(script.files instanceof PinnedFiles)) {
@@ -307,11 +312,14 @@ export async function buildFiles(
     calls,
     read: async (p: string) => files.get(p) ?? read(p),
     inlineRefuses: io.inlineRefuses,
+    writes: io.writes,
   }
   for (const path of new Set(paths)) {
     const text =
       (await boundedText(ctx, path)) ??
-      ((await venvLink(calls, path, read)) && (await read(path)) === undefined ? '' : undefined)
+      ((await venvLink(calls, path, read, io.writes)) && (await read(path)) === undefined
+        ? ''
+        : undefined)
     if (text !== undefined) {
       files.pin(path, text)
       script.unknown?.delete(path)
