@@ -387,6 +387,21 @@ const changesPositionals = (args: Word[]) => {
   }
   return false
 }
+// The names read, mapfile and printf -v assign are no longer known.
+const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
+  if (call.name === 'printf') {
+    if (args[0]?.value === '-v') {
+      forget(ctx, (args[1]?.value ?? '').replace(SUBSCRIPT, ''))
+    }
+    return
+  }
+  for (const [i, a] of args.entries()) {
+    const before = args[i - 1]?.value ?? ''
+    if (a.value !== undefined && NAME.test(a.value) && !READ_VALUES.has(before)) {
+      forget(ctx, a.value)
+    }
+  }
+}
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
@@ -396,15 +411,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     ctx.scope.cwd = cdTo(ctx.scope, call.assigns, target ? target.value : w.opts.home)
   } else if (call.name === 'popd') {
     ctx.scope.cwd = undefined
-  } else if (READS.has(call.name)) {
-    for (const [i, a] of args.entries()) {
-      const before = args[i - 1]?.value ?? ''
-      if (a.value !== undefined && NAME.test(a.value) && !READ_VALUES.has(before)) {
-        forget(ctx, a.value)
-      }
-    }
-  } else if (call.name === 'printf' && args[0]?.value === '-v') {
-    forget(ctx, (args[1]?.value ?? '').replace(SUBSCRIPT, ''))
+  } else if (READS.has(call.name) || call.name === 'printf') {
+    forgetAssigned(ctx, call, args)
   } else if (call.name === 'set') {
     const allexport = setsAllexport(args.map((a) => a.value))
     if (allexport !== undefined) {
