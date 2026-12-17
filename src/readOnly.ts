@@ -1,4 +1,4 @@
-// The programs and subcommands that only read, shared by every consumer of the call reader. No engine imports.
+// The programs and subcommands that only read, shared by every consumer of the call reader.
 
 export const READ_ONLY_GIT = new Set([
   'status',

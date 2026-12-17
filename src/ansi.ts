@@ -1,4 +1,4 @@
-// Decoding of $'...' and printf %b escapes. No engine imports.
+// Decoding of $'...' and printf %b escapes.
 // $'...' words carry C escapes bash decodes before the call runs: `git $'\x70ush'` is a push.
 const ANSI_C =
   /\\(?:x(?<hex>[0-9a-fA-F]{1,2})|[uU](?<uni>[0-9a-fA-F]{1,8})|(?<oct>[0-7]{1,3})|c(?<ctl>.)|(?<one>.))/gsu

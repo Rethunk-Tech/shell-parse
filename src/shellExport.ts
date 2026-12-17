@@ -1,5 +1,5 @@
 // Which shell variables reach a child's environment: export, an -x flag on declare, typeset or
-// local, and set -a mark them; and which names a function's local keeps to its call. No engine imports.
+// local, and set -a mark them; and which names a function's local keeps to its call.
 import { type Call, DYN, many, type Node, one, str, type Word } from './shellNodes.ts'
 import { type Ctx, cloneScope, type Scope, type W, word } from './shellWords.ts'
 

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "./tsconfig.json",
-  // Type-checks the tests and scripts the emitting program leaves out; canon governs tsconfig.json alone.
+  // Type-checks the tests the emitting program leaves out; canon governs tsconfig.json alone.
   "compilerOptions": {
     "rootDir": ".",
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "scripts"],
+  "include": ["src", "test"],
   "exclude": []
 }

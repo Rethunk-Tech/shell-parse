@@ -1,5 +1,5 @@
 // Commands that run another command or script from their own arguments (find -exec, env -S, trap,
-// flock, su -c, script -c, parallel, git submodule foreach, git rebase -x). No engine imports.
+// flock, su -c, script -c, parallel, git submodule foreach, git rebase -x).
 
 import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { longOptName } from './longOpt.ts'

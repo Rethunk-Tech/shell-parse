@@ -1,4 +1,4 @@
-// What an unquoted variable becomes at the shell's word splitting. No engine imports.
+// What an unquoted variable becomes at the shell's word splitting.
 
 import type { Word } from './shellNodes.ts'
 import { DYN } from './shellNodes.ts'

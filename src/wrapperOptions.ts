@@ -1,5 +1,5 @@
 // Where a wrapper's own words end and its command starts: its options, the values they take, and any leading
-// words (timeout's duration). No engine imports.
+// words (timeout's duration).
 import { longOptName } from './longOpt.ts'
 import type { Word } from './shellNodes.ts'
 import { ENV_LONGS, hasShellFlag, type WrapperSpec } from './wrappers.ts'

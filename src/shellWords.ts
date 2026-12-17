@@ -1,5 +1,5 @@
 // What a shell makes of the words of a command: quotes, escapes, variables, substitutions, redirects
-// and the wrappers that run another command. No engine imports.
+// and the wrappers that run another command.
 
 import { ansiC } from './ansi.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'

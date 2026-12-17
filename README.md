@@ -4,13 +4,14 @@ Reads a Bash command as the calls a shell would run: each call's program, argume
 seen through `sudo`, `env`, `bash -c`, substitutions, functions and git aliases.
 
 ```ts
-import { commandsOf, scriptOf } from './shell'
-import { parseJson } from './shellNodes'
+import { spawnSync } from 'node:child_process'
+import { commandsOf, scriptOf } from '@rethunk/shell-parse/shell'
+import { parseJson } from '@rethunk/shell-parse/shellNodes'
 
 const parse = (text: string) =>
-  parseJson(Bun.spawnSync(['shfmt', '--to-json'], { stdin: Buffer.from(text) }).stdout.toString())
+  parseJson(spawnSync('shfmt', ['--to-json'], { input: text, encoding: 'utf8' }).stdout)
 const script = scriptOf('cd /a && git -C b log | head', parse)
 const calls = script ? commandsOf(script) : []
 ```
 
-Install `@rethunk/shell-parse` from npm (`pnpm add @rethunk/shell-parse`). Under Node, import the compiled modules by name, as `@rethunk/shell-parse/shell`; under Bun, or to vendor the sources, import the TypeScript by path, as `@rethunk/shell-parse/src/shell.ts`. It needs shfmt 3.13 or newer at run time (3.14.1 pinned in `scripts/shfmt`).
+Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It reads the trees of shfmt 3.7 and newer; `${VAR:-d}` defaults resolve with 3.13 or newer (`scripts/shfmt` pins the tested release).

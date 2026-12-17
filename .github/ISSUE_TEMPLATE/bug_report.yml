@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Package version, the runtime and its version (browser or Node), and the OS.
+      description: Package version, the runtime and its version (Node or Bun), and the OS.
     validations:
       required: true
   - type: textarea

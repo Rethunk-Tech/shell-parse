@@ -1,4 +1,4 @@
-// The commands that run another command after their own options (sudo, env, timeout, uv run, ...). No engine imports.
+// The commands that run another command after their own options (sudo, env, timeout, uv run, ...).
 import { MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.

@@ -61,6 +61,5 @@
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+  "include": ["src"]
 }

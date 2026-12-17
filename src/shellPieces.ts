@@ -1,4 +1,4 @@
-// What a call feeds the next stage of a pipeline, and how a shell call reads its script. No engine imports.
+// What a call feeds the next stage of a pipeline, and how a shell call reads its script.
 import { ansiC } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
 import { SHELLS, shellFlags } from './shellCall.ts'

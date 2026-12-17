@@ -1,5 +1,5 @@
-// A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run. No engine imports
-// and no spawning: the caller runs `shfmt --to-json` and passes each parse in.
+// A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run.
+// It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'

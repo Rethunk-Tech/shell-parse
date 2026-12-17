@@ -1,4 +1,4 @@
-// The shape of shfmt's (mvdan/sh) JSON syntax tree, and what a walk over it hands back. No engine imports.
+// The shape of shfmt's (mvdan/sh) JSON syntax tree, and what a walk over it hands back.
 
 import { isNumber, isString, readJson } from './util.ts'
 

@@ -13,18 +13,16 @@ trailers.
 gate
 ```
 
-`gate` is what the CI gate job runs.
+`gate` is what the CI gate job runs; `gate --list` shows its steps, and the tests need `shfmt` on PATH.
 
 ## Exports
 
-The package exports every module under `src/` (as TypeScript by path and as compiled JavaScript by name), and
-nomad-hud and bosun consume it that way. A new export needs a caller outside this repository, not a use for it here.
-Tests sit beside the code and import it by relative path, so they are not a reason to export anything.
+Every module under `src/` is a public export, as TypeScript by path and as compiled JavaScript by name, so a new
+module is new public API. Tests live in `test/` and import by relative path.
 
 ## Dependencies
 
-A new dependency needs a reason the platform cannot meet. Anything the consumer must share one copy
-of is a peer dependency, never a dependency.
+The package has no runtime dependencies; a new one needs a reason the platform cannot meet.
 
 ## Changelog
 

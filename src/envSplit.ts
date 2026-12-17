@@ -1,4 +1,4 @@
-// env -S: the split string env reads as its own argument list. No engine imports.
+// env -S: the split string env reads as its own argument list.
 import { type Call, DYN, type Piece, type Word } from './shellNodes.ts'
 import { envSplitAt } from './wrapperOptions.ts'
 
