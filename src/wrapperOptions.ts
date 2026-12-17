@@ -55,12 +55,29 @@ const clusterExtra = (
   }
   return { words, named: session }
 }
+// sudo reads its `NAME=value` words after the options, and after a `--` too.
+const skipAssigns = (words: Word[], from: number) => {
+  let j = from
+  while (ASSIGN_WORD.test(words[j]?.text ?? '')) {
+    j += 1
+  }
+  return j
+}
 const skipOptions = (
   words: Word[],
   from: number,
   spec: Pick<
     WrapperSpec,
-    'values' | 'pairs' | 'triples' | 'longs' | 'bundles' | 'each' | 'session' | 'optional'
+    | 'values'
+    | 'pairs'
+    | 'triples'
+    | 'longs'
+    | 'bundles'
+    | 'each'
+    | 'session'
+    | 'optional'
+    | 'assigns'
+    | 'loneDash'
   >,
   env?: Map<string, string>,
 ) => {
@@ -69,13 +86,13 @@ const skipOptions = (
   let sessionNamed = false
   while (j < words.length) {
     const word_ = words[j]
-    const assign = env && ASSIGN_WORD.exec(word_?.text ?? '')?.groups
+    const assign = (env || spec.assigns) && ASSIGN_WORD.exec(word_?.text ?? '')?.groups
     const v = word_?.value
     if (assign) {
-      env.set(assign.name ?? '', assign.value ?? '')
+      env?.set(assign.name ?? '', assign.value ?? '')
     } else if (v === '--') {
-      return j + 1
-    } else if (v === undefined || !v.startsWith('-') || v === '-') {
+      return spec.assigns ? skipAssigns(words, j + 1) : j + 1
+    } else if (v === undefined || !v.startsWith('-') || (v === '-' && !spec.loneDash)) {
       return j
     }
     const named = (!v?.includes('=') && longOptName(v ?? '', spec.longs ?? [])) || (v ?? '')

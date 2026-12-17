@@ -31,6 +31,10 @@ export const ENV_LONGS = [
 // node@20 -- cmd`), the words before it being options and tool names.
 export interface WrapperSpec {
   values: string[]
+  // `NAME=value` words sit among the options (and after `--`) and set the command's environment (`sudo FOO=1 cmd`).
+  assigns?: boolean
+  // A lone `-` is an option (`env - cmd` is `env -i cmd`).
+  loneDash?: boolean
   // Every long option of the command, when it takes abbreviations (`env --chd`).
   longs?: string[]
   lead?: number
@@ -172,6 +176,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'sudo',
     {
+      assigns: true,
       values: [
         '-R',
         '--chroot',
@@ -202,6 +207,7 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
   [
     'env',
     {
+      loneDash: true,
       values: ['-u', '-C', '-S', '-a', '--unset', '--chdir', '--split-string', '--argv0'],
       longs: ENV_LONGS,
     },

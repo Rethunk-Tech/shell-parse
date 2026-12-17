@@ -179,3 +179,14 @@ test('screen takes a session name once, and R takes its operand as soon as it is
     expect([c, pushes(c)]).toEqual([c, true])
   }
 })
+
+test('sudo skips NAME=value words and env reads a lone - as -i', () => {
+  for (const c of [
+    'sudo FOO=1 git push',
+    'sudo -u root -- FOO=1 git push',
+    'env - git push',
+    'env - A=1 git push',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+})
