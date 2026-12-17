@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { commandsOf, scriptOf } from '../src/shell.ts'
-import { gitVerb } from '../src/shellCall.ts'
+import { gitConfigOf, gitVerb } from '../src/shellCall.ts'
 import type { ToolRule } from '../src/shellNodes.ts'
 import { parse, TOOLS } from './parse.ts'
 
@@ -38,5 +38,32 @@ test('one command text read with different tools keeps each reading', () => {
   const text = 'gate git push'
   for (const tools of [undefined, TOOLS, [], undefined, TOOLS]) {
     expect(calls(text, tools).some(isPush)).toBe(tools === TOOLS)
+  }
+})
+
+test('gitConfigOf lists the pairs a git call sets, the command line over the environment', () => {
+  const env = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0'
+  const rows: [string, [string, string | undefined][]][] = [
+    ["git -c core.pager='git push' log", [['core.pager', 'git push']]],
+    [
+      'git -c Core.FSMonitor=x -c Remote.Ori.Url=u status',
+      [
+        ['core.fsmonitor', 'x'],
+        ['remote.Ori.url', 'u'],
+      ],
+    ],
+    ['git -c core.bare log', [['core.bare', 'true']]],
+    ['A=v git --config-env=core.pager=A log', [['core.pager', 'v']]],
+    ['A=v git --config-env core.pager=A log', [['core.pager', 'v']]],
+    ['git --config-env=core.pager=NOPE log', [['core.pager', undefined]]],
+    [`${env}=p git log`, [['core.pager', 'p']]],
+    [`${env}=p git -c core.pager=q log`, [['core.pager', 'q']]],
+    ['git -c "$K=1" log', [['', undefined]]],
+    ['git -c core.pager="$P" log', [['', undefined]]],
+    [`${env}=x rgit -C /r log`, [['core.pager', 'x']]],
+  ]
+  for (const [cmd, want] of rows) {
+    const call = calls(cmd, TOOLS).at(-1)
+    expect([...(call ? gitConfigOf(call) : [])]).toEqual(want)
   }
 })

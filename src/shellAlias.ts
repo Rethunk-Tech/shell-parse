@@ -68,28 +68,3 @@ const defineGitAlias = (scope: Scope, call: Call) => {
     scope.aliases.set(`git alias.${name.toLowerCase()}`, value)
   }
 }
-const CONFIG_ENV = /^--config-env=(?<spec>.*)$/su
-const KEYED_ALIAS = /^alias\.(?<name>[^=]+)=(?<rest>.*)$/isu
-// The value a call's own configuration gives git alias `name`: `--config-env=alias.NAME=VAR` and the
-// `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` variables; the last one set wins, as in git.
-export const gitConfigAlias = (call: Call, globals: Word[], name: string) => {
-  let found: string | undefined
-  for (const [i, g] of globals.entries()) {
-    const spec =
-      g.value === '--config-env'
-        ? globals[i + 1]?.value
-        : CONFIG_ENV.exec(g.value ?? '')?.groups?.spec
-    const m = KEYED_ALIAS.exec(spec ?? '')?.groups
-    if (m?.name?.toLowerCase() === name) {
-      found = call.env.get(m.rest ?? '') ?? found
-    }
-  }
-  const count = Number(call.env.get('GIT_CONFIG_COUNT'))
-  for (let n = 0; n < count && n < 1000; n++) {
-    const key = call.env.get(`GIT_CONFIG_KEY_${n}`)
-    if (key?.toLowerCase() === `alias.${name}`) {
-      found = call.env.get(`GIT_CONFIG_VALUE_${n}`) ?? found
-    }
-  }
-  return found
-}

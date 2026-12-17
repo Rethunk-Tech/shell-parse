@@ -4,8 +4,8 @@
 import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import { fileScriptOf } from './scriptFile.ts'
-import { aliasText, defineAliases, gitConfigAlias } from './shellAlias.ts'
-import { gitCommand, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
+import { aliasText, defineAliases } from './shellAlias.ts'
+import { gitCommand, gitConfigOf, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
 import {
@@ -695,8 +695,6 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
 
 // A git alias runs its expansion: git with the alias's words, or a shell (`!`) with its script.
 export const SHELL_ALIAS = 'git !'
-// git folds an alias name and its `alias.` key to lower case.
-const INLINE_ALIAS = /^alias\.(?<name>[^=]+)=(?<value>.*)$/isu
 const gitAlias = (w: W, ctx: Ctx, call: Call) => {
   const verb = gitVerb(call)
   const name = verb?.verb?.toLowerCase()
@@ -704,16 +702,8 @@ const gitAlias = (w: W, ctx: Ctx, call: Call) => {
     return
   }
   const globals = call.argv.slice(0, verb.at)
-  const inline = globals
-    .map((g, i) =>
-      globals[i - 1]?.value === '--config-env'
-        ? undefined
-        : INLINE_ALIAS.exec(g.value ?? '')?.groups,
-    )
-    .findLast((g) => g?.name?.toLowerCase() === name)?.value
   const value =
-    inline ??
-    gitConfigAlias(call, globals, name) ??
+    gitConfigOf(call).get(`alias.${name}`) ??
     ctx.scope.aliases.get(`git alias.${name}`) ??
     w.script.env?.gitAliases?.get(name)
   if (value === undefined) {

@@ -103,3 +103,46 @@ export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   }
   return joinPath(call.cwd ?? cwd, name.value)
 }
+
+// git folds a config key's section and variable name to lower case and keeps its subsection.
+const configKey = (key: string) => {
+  const first = key.indexOf('.')
+  if (first < 0) {
+    return key.toLowerCase()
+  }
+  const last = key.lastIndexOf('.')
+  return key.slice(0, first).toLowerCase() + key.slice(first, last) + key.slice(last).toLowerCase()
+}
+const CONFIG_ENV = '--config-env='
+// The `-c` and `--config-env` settings among a git call's global words, as [flag, text] pairs in order.
+const globalSettings = (globals: Word[]) =>
+  globals.flatMap((g, i): [string, string | undefined][] => {
+    const prev = globals[i - 1]?.value
+    if (prev === '-c' || prev === '--config-env') {
+      return [[prev, g.value]]
+    }
+    return g.value?.startsWith(CONFIG_ENV)
+      ? [['--config-env', g.value.slice(CONFIG_ENV.length)]]
+      : []
+  })
+// Every config pair a git call sets, the command line over the environment: `GIT_CONFIG_COUNT` with its
+// `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n`, then `-c key=value`, `-c key` (true) and `--config-env=key=VAR`.
+// A value only the run knows maps to undefined; a key only the run knows is recorded under '' with undefined.
+export const gitConfigOf = (call: Call) => {
+  const out = new Map<string, string | undefined>()
+  const set = (key: string | undefined, value: string | undefined) =>
+    key === undefined ? out.set('', undefined) : out.set(configKey(key), value)
+  const count = Number(call.env.get('GIT_CONFIG_COUNT'))
+  for (let n = 0; n < count && n < 1000; n++) {
+    set(call.env.get(`GIT_CONFIG_KEY_${n}`), call.env.get(`GIT_CONFIG_VALUE_${n}`))
+  }
+  const at = gitVerb(call)?.at ?? 1
+  for (const [flag, text] of globalSettings(call.argv.slice(1, at))) {
+    const eq = text?.indexOf('=') ?? -1
+    const key = eq < 0 ? text : text?.slice(0, eq)
+    const rest = eq < 0 ? undefined : text?.slice(eq + 1)
+    const fromEnv = rest === undefined ? undefined : call.env.get(rest)
+    set(key, flag === '-c' ? (rest ?? 'true') : fromEnv)
+  }
+  return out
+}
