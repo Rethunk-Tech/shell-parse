@@ -430,6 +430,10 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
     const name = str(one(a, 'Name'), 'Value')
     const value = one(a, 'Value')
     if (name === undefined || a.Naked === true) {
+      // `export $(git push)`: a naked argument is a word the shell expands, so its substitutions run.
+      if (name === undefined && value) {
+        word(w, ctx, value)
+      }
       continue
     }
     ctx.scope.arrays?.delete(name)
