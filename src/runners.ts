@@ -9,7 +9,6 @@ import { joinPath } from './shellWords.ts'
 import { commandAt, hyperfinePieces } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
-const joinedRaw = (words: Word[]) => ({ text: words.map((a) => a.raw).join(' '), base: undefined })
 // The words as the outer shell hands them to a wrapped program: a word it expands to a known value is that value,
 // quoted, since the program's own shell no longer has the variable; any other word stays as written.
 export const handedRaw = (words: Word[]) => ({
@@ -20,6 +19,19 @@ export const handedRaw = (words: Word[]) => ({
     .join(' '),
   base: undefined,
 })
+// GNU parallel's options that take the next word (`--jobs 4`).
+const PARALLEL_VALUES = new Set(
+  '-j --jobs -P -n --max-args -N -L --max-lines -l -a --arg-file -S --sshlogin -C --colsep -d --delimiter --results --res --joblog --timeout --delay --retries --load --memfree --tmpdir -I -E --header --trim --tagstring --workdir --wd --block --recstart --recend --shard --sshdelay --halt'.split(
+    ' ',
+  ),
+)
+const parallelCommandAt = (values: (string | undefined)[]) => {
+  let i = 0
+  while (i < values.length && values[i]?.startsWith('-') === true) {
+    i += 1 + Number(PARALLEL_VALUES.has(values[i] ?? ''))
+  }
+  return i < values.length && values[i] !== ':::' && values[i] !== '::::' ? i : -1
+}
 const NPM_EXEC = new Set(['exec', 'x'])
 // A package runner's options that take the next word (`-p NAME`, `--cache DIR`).
 const RUNNER_VALUE_FLAGS = new Set([
@@ -146,7 +158,7 @@ const gitPieces = (call: Call): Piece[] => {
     return [...optionValue(rest, SCRIPT_FLAG), ...attachedExec(rest)]
   }
   if (verb?.verb === 'bisect' && rest[0]?.value === 'run') {
-    return [joinedRaw(rest.slice(1))]
+    return [handedRaw(rest.slice(1))]
   }
   if (verb?.verb === 'filter-branch') {
     return optionValue(rest, FILTERS)
@@ -311,7 +323,7 @@ const packageRunnerPieces = (call: Call, args: Word[]): Piece[] => {
     return pieces
   }
   const verb = call.name === 'npm' ? args.findIndex((a) => NPM_EXEC.has(a.value ?? '')) : -1
-  return [...pieces, joinedRaw(runnerWords(args, verb + 1))]
+  return [...pieces, handedRaw(runnerWords(args, verb + 1))]
 }
 const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
   if (w.name === 'watch' && !w.words.some((a) => a.value === '-x' || a.value === '--exec')) {
@@ -401,7 +413,7 @@ export const runnerPieces = (call: Call): Piece[] => {
     args.forEach((a, i) => {
       if (RUN_FLAG.has(a.value ?? '')) {
         const end = args.findIndex((b, j) => j > i && (b.value === ';' || b.value === '+'))
-        pieces.push(joinedRaw(args.slice(i + 1, end < 0 ? undefined : end)))
+        pieces.push(handedRaw(args.slice(i + 1, end < 0 ? undefined : end)))
       }
     })
   } else if (call.name === 'trap') {
@@ -425,10 +437,10 @@ export const runnerPieces = (call: Call): Piece[] => {
     })
   } else if (call.name === 'parallel') {
     const end = values.findIndex((v) => v === ':::' || v === '::::')
-    const at = values.findIndex((v) => !v?.startsWith('-'))
+    const at = parallelCommandAt(values)
     // `parallel -j4` names no command: its flags alone run nothing.
     if (at >= 0) {
-      pieces.push(joinedRaw(args.slice(at, end < 0 ? undefined : end)))
+      pieces.push(handedRaw(args.slice(at, end < 0 ? undefined : end)))
     }
   } else if (
     call.name === 'npx' ||

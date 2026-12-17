@@ -209,3 +209,17 @@ test('git value options, and aliases from git config, GIT_CONFIG_* and --config-
   }
   expect(pushes('git config alias.p log; git p')).toBe(false)
 })
+
+test('parallel skips its value options, and runners hand a known variable on as its value', () => {
+  for (const c of [
+    'parallel --jobs 4 git push ::: x',
+    'parallel -j 4 -a f git push',
+    'v=push; find . -maxdepth 0 -exec git $v \\;',
+    'v=push; git bisect run git $v',
+    'v=push; npx git $v',
+    'v=push; parallel git $v ::: x',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes('parallel -j 4 ::: git push')).toBe(false)
+})
