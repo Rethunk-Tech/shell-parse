@@ -1,0 +1,65 @@
+import { expect, test } from 'bun:test'
+import { namedWrittenBy, opaqueWriter, unknownWrite, writeTexts, writtenBy } from '../src/writes.ts'
+import { calls } from './parse.ts'
+
+const texts = (cmd: string) => calls(cmd).flatMap((c) => writeTexts(c))
+
+test('writeTexts names the files a call writes through its words', () => {
+  const rows: [string, string[]][] = [
+    ['echo hi > f', ['f']],
+    ['echo hi 2>&1', []],
+    ['cat f', []],
+    ['dd if=x of=.git/HEAD', ['.git/HEAD']],
+    ['sed -i s/a/b/ .git/HEAD', ['.git/HEAD']],
+    ['sed -n -e p f', []],
+    ["sed -n 'w out' f", ['out']],
+    ['tee -a f', ['-a', 'f']],
+    ['cp -t dir a b', ['dir']],
+    ['cp a b d', ['d']],
+    ['mv a b', ['a', 'b']],
+    ['ln -s a b', ['a', 'b']],
+    ['install -m 644 a /etc/x', ['/etc/x']],
+    ['truncate -s 0 f', ['-s', '0', 'f']],
+    ['sort -o out in', ['out']],
+    ['git format-patch -o d', ['d/x']],
+    ['curl -o out http://h/x', ['-o', 'out', 'http://h/x', 'out']],
+    ['git apply --directory=r p', ['r/x']],
+    ['python3 - <<EOF\nopen("/h/f", "w")\nEOF', ['open("/h/f""w")', '/h/f']],
+    ['python3 - <<EOF\nprint(open("/h/f"))\nEOF', []],
+  ]
+  for (const [cmd, want] of rows) {
+    expect(texts(cmd)).toEqual(want)
+  }
+})
+
+test('bareDirs lets a caller name more directories whose bare mention writes nothing', () => {
+  const [c] = calls("python3 - <<EOF\nos.makedirs('/h/.claude/sessions/')\nEOF")
+  const has = (t: string[]) => t.some((x) => x.includes('sessions'))
+  expect(c && has(writeTexts(c))).toBe(true)
+  expect(c && has(writeTexts(c, { bareDirs: ['.claude/sessions'] }))).toBe(false)
+})
+
+test('opaqueWriter and unknownWrite flag the calls whose writes no one can name; writtenBy gives up on them', () => {
+  const rows: [string, boolean, boolean][] = [
+    ["python3 -c \"open('f','w')\"", true, false],
+    ['python3 p.py f', false, false],
+    ['echo a | xargs -I{} tee {}', false, true],
+    ['echo a | xargs -I% cp x %', false, true],
+    ['echo a | xargs tee out', false, false],
+  ]
+  for (const [cmd, opaque, unknown] of rows) {
+    const found = calls(cmd).at(-1)
+    expect([found && opaqueWriter(found), found && unknownWrite(found)]).toEqual([opaque, unknown])
+  }
+  expect(writtenBy(calls("python3 -c \"open('f','w')\""))).toBeUndefined()
+  expect(writtenBy(calls('echo | xargs -I{} tee {}'))).toBeUndefined()
+})
+
+test('namedWrittenBy resolves each path against its call directory', () => {
+  const found = calls('cd /w && tee a && cp x /abs/y')
+  expect([...namedWrittenBy(found)].sort((a, b) => a.localeCompare(b))).toEqual(['/abs/y', '/w/a'])
+  expect([...(writtenBy(found) ?? [])].sort((a, b) => a.localeCompare(b))).toEqual([
+    '/abs/y',
+    '/w/a',
+  ])
+})

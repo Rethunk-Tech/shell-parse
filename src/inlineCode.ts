@@ -1,0 +1,120 @@
+// Whether a call is an interpreter running code it was handed inline (python -c, node -e, an awk program, a
+// heredoc fed to it), and the script file it runs otherwise.
+
+import type { Call, Word } from './shellNodes.ts'
+
+export const PYTHON_NAME = /^python[\d.]*$/u
+export const INTERPRETER = /^(?:python[\d.]*|node|bun|deno|perl|ruby|php)$/u
+export const AWK = /^[gm]?awk$/u
+export const isInlineRunner = (name: string) => INTERPRETER.test(name) || AWK.test(name)
+// The flags that make an interpreter's next words its code: python -c, node/bun -e/-p/--eval/--print,
+// perl/ruby -e (also bundled, -ne), php -r, `deno eval`; awk's program is always inline.
+const INLINE_FLAG = /^(?:--eval|--print|-[a-zA-Z]*[ceEpr])$/u
+// A short-flag cluster read left to right: a code letter makes what follows (attached or the next word) code,
+// a letter that takes a value (`-Mstrict`, `-I dir`) ends the cluster as no code. `p` loops in perl and `r`
+// requires a library outside php, so they count only as the cluster's last letter.
+const LETTER = /[a-zA-Z]/u
+const VALUE_LETTERS = new Set('MmIdDCVFWXQx')
+// Where in a word the code letter sits, or -1.
+const codeLetterAt = (v: string, name: string) => {
+  for (const [i, ch] of [...v].entries()) {
+    if (i === 0) {
+      continue
+    }
+    if (VALUE_LETTERS.has(ch)) {
+      return -1
+    }
+    if (
+      'ceE'.includes(ch) ||
+      (ch === 'r' && name === 'php') ||
+      (ch === 'p' && !LETTER.test(v[i + 1] ?? ''))
+    ) {
+      return i
+    }
+  }
+  return -1
+}
+// Flags after the script path are the script's own (`bun probe.ts --eval X`), not the interpreter's.
+const inlineBeforeScript = (args: Call['argv'], name: string) => {
+  for (const a of args) {
+    const v = a.value ?? ''
+    if (!v.startsWith('-')) {
+      return false
+    }
+    if (INLINE_FLAG.test(v) || (!v.startsWith('--') && codeLetterAt(v, name) >= 0)) {
+      return true
+    }
+  }
+  return false
+}
+export const inlineCode = (c: Call) =>
+  AWK.test(c.name) ||
+  (c.name === 'deno' ? c.argv[1]?.value === 'eval' : inlineBeforeScript(c.argv.slice(1), c.name))
+export const heredocText = (c: Call) => c.redirects.flatMap((r) => r.body?.text ?? [])
+
+// Python searches the working directory for modules unless isolated or safe-path mode is enabled.
+const PY_VALUE_FLAG = /^-[WX]/u
+const pythonModule = (c: Call) => {
+  if (!PYTHON_NAME.test(c.name)) {
+    return false
+  }
+  const args = c.argv.slice(1)
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i]?.value
+    if (v === undefined || !v.startsWith('-') || v === '-' || v === '--') {
+      return false
+    }
+    if (v.startsWith('-m')) {
+      return true
+    }
+    if (v.startsWith('--') || PY_VALUE_FLAG.test(v)) {
+      i += v === '-W' || v === '-X' ? 1 : 0
+    } else if (v.includes('c')) {
+      return false
+    }
+  }
+  return false
+}
+// Bun's options that take the next word (`bun --filter web run ship` runs no file named web).
+const BUN_VALUE_FLAGS = new Set([
+  '--cwd',
+  '--filter',
+  '-F',
+  '--config',
+  '-c',
+  '--env-file',
+  '--preload',
+  '-r',
+])
+// Bun's own subcommands: the word after `bun` names one of these, never a script file.
+const BUN_BUILTINS = new Set(
+  'run x install i add a remove rm update upgrade test build init create c link unlink pm repl publish outdated why audit info patch exec completions help feedback'.split(
+    ' ',
+  ),
+)
+// `bun run ./x.ts` runs a file; `bun run test` runs a package.json script, which no file read reaches.
+const bunRunFile = (c: Call, sub: Word) => {
+  if (sub.value !== 'run') {
+    return
+  }
+  const file = c.argv.slice(c.argv.indexOf(sub) + 1).find((a) => !(a.value ?? '-').startsWith('-'))
+  return file?.value?.includes('/') || file?.value?.includes('.') ? file : undefined
+}
+// The file an interpreter is told to run (`python3 p.py`, `node x.ts`). Undefined for inline code, a module
+// (`python3 -m m`) or a script from stdin.
+export const scriptOperand = (c: Call) => {
+  if (!isInlineRunner(c.name) || pythonModule(c) || inlineCode(c)) {
+    return
+  }
+  const args = c.argv.slice(1)
+  const name = args.find((a, i) => {
+    const v = a.value ?? ''
+    const taken = c.name === 'bun' && BUN_VALUE_FLAGS.has(args[i - 1]?.value ?? '')
+    return !taken && (v === '-' || !v.startsWith('-'))
+  })
+  // `python3 -` reads the script from stdin; a word after it is the script's own argument.
+  if (name?.value === undefined || name.value === '-') {
+    return
+  }
+  return c.name === 'bun' && BUN_BUILTINS.has(name.value) ? bunRunFile(c, name) : name
+}

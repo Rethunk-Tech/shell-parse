@@ -5,6 +5,7 @@
 ### Added
 
 - `gitConfigOf(call)` lists the config pairs a git call sets with `-c`, `--config-env` and `GIT_CONFIG_*`, so a guard can refuse `git -c core.pager=CMD log`; alias resolution reads it too.
+- `@rethunk/shell-parse/writes` reads the files a call writes through its arguments (`writeTexts`, `namedWrittenBy`, `writtenBy`, `opaqueWriter`, `unknownWrite`): `dd of=`, `sed -i`, `tee`, `cp`, `mv`, `ln`, `install`, `truncate`, downloaders, inline interpreter code and the like.
 
 ## [0.4.0] - 2026-12-17
 

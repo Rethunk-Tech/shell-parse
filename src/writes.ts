@@ -1,0 +1,450 @@
+// Which words of a call it writes to: redirect targets, a writer's paths, a copier's destination, an
+// in-place editor's files, an interpreter's inline script, an output flag's value.
+
+import { writesRedirect } from './fileOps.ts'
+import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
+import { AWK, heredocText, INTERPRETER, inlineCode, scriptOperand } from './inlineCode.ts'
+import {
+  downloaded,
+  flagValues,
+  GH_DIR,
+  ghDefaultDir,
+  gitOutputs,
+  inside,
+  operandWords,
+  type Words,
+  withText,
+} from './outputWords.ts'
+import { gitVerb } from './shellCall.ts'
+import type { Call, Word } from './shellNodes.ts'
+import { joinPath } from './shellPath.ts'
+
+// Commands that write every path they name.
+const WRITERS = new Set([
+  'chmod',
+  'chown',
+  'ed',
+  'emacs',
+  'ex',
+  'mkdir',
+  'mv',
+  'nano',
+  'nvim',
+  'patch',
+  'rm',
+  'shred',
+  'sponge',
+  'tee',
+  'touch',
+  'truncate',
+  'unlink',
+  'vi',
+  'vim',
+])
+// Commands that write the destination their last operand, or `-t DIR`, names.
+const DEST_COPIERS = new Set(['cp', 'install', 'rsync', 'scp'])
+const IN_PLACE_EDITORS = new Set(['sed', 'perl', 'ruby', 'awk', 'gawk', 'mawk', 'yq'])
+const IN_PLACE = /^(?:-[a-zA-Z]*i|--in-place)/u
+const INPLACE_AWK = /^inplace$/u
+const DOWNLOADERS = new Set(['aria2c', 'curl', 'wget'])
+const FIND_WRITE = /^-(?:fprint0?|fprintf|fls)$/u
+const withoutReadOnlyOpens = (a: Word) => {
+  const text = a.text.replace(READ_ONLY_OPEN, 'open()')
+  return text === a.text ? a : withText(a, text)
+}
+/** An interpreter running inline code: it can write any file, so no write list is complete. */
+export const opaqueWriter = (c: Call) => INTERPRETER.test(c.name) && inlineCode(c)
+
+// The flags whose next word is a value, not a file, for each in-place editor: a script (-e, -f), an awk
+// variable (-v x=1) or separator (-F), gawk's -i extension.
+const AWK_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '-f',
+  '--file',
+  '-v',
+  '--assign',
+  '-F',
+  '--field-separator',
+  '-i',
+  '--include',
+])
+const SED_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '-e',
+  '--expression',
+  '-f',
+  '--file',
+  '-l',
+  '--line-length',
+])
+const EDITOR_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  sed: SED_VALUE_FLAGS,
+  awk: AWK_VALUE_FLAGS,
+  gawk: AWK_VALUE_FLAGS,
+  mawk: AWK_VALUE_FLAGS,
+  perl: new Set(['-e', '-E', '-I', '-M', '-m']),
+  ruby: new Set(['-e', '-I', '-r']),
+  yq: new Set(['--expression', '--from-file', '-I', '--indent', '-o', '--output-format']),
+}
+const SCRIPT_FLAGS = /^(?:-e|-E|-f|--expression|--file|--from-file)$/u
+// The flags whose next word is a count or a separator, not a file, for the commands read by their operands.
+const OPERAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  split: new Set(['-a', '-b', '-C', '-l', '-n', '-t', '--suffix-length', '--line-bytes']),
+  uniq: new Set(['-f', '--skip-fields', '-s', '--skip-chars', '-w', '--check-chars']),
+  xxd: new Set(['-c', '-g', '-l', '-s', '-o']),
+  zip: new Set(['-n', '-t', '-P', '-b', '-s']),
+}
+// The files an in-place editor rewrites: its operands, never its script, so a script that merely names a
+// path writes nothing there. With no -e/-f the first operand is the script.
+const editedFiles = (args: Words) => {
+  const valueFlags = EDITOR_VALUE_FLAGS[args[0]?.value ?? ''] ?? new Set<string>()
+  const files: Words = []
+  let scripted = false
+  let skipValue = false
+  for (const a of args.slice(1)) {
+    const v = a.value ?? ''
+    if (skipValue) {
+      skipValue = false
+    } else if (valueFlags.has(v)) {
+      scripted ||= SCRIPT_FLAGS.test(v)
+      skipValue = true
+    } else if (!v.startsWith('-') || v === '-') {
+      files.push(a)
+    }
+  }
+  return scripted ? files : files.slice(1)
+}
+// The programs an in-place editor is given: sed's -e scripts and awk's program, the text that can name a
+// file to write (`w out`, `print > "out"`).
+const editorScripts = (c: Call) => {
+  const valueFlags = EDITOR_VALUE_FLAGS[c.name] ?? new Set<string>()
+  const rest = c.argv.slice(1)
+  const scripts: string[] = []
+  for (const [i, a] of rest.entries()) {
+    const v = a.value ?? ''
+    const next = rest[i + 1]
+    if ((v === '-e' || v === '--expression') && next !== undefined) {
+      scripts.push(next.text)
+    } else if (v.startsWith('--expression=')) {
+      scripts.push(v.slice('--expression='.length))
+    }
+  }
+  if (scripts.length === 0 && (c.name === 'sed' || AWK.test(c.name))) {
+    const program = rest.find(
+      (a, i) => !(valueFlags.has(rest[i - 1]?.value ?? '') || (a.value ?? '').startsWith('-')),
+    )
+    if (program !== undefined) {
+      scripts.push(program.text)
+    }
+  }
+  return scripts
+}
+// sed's `w file`, `s///w file` and `1,5w file` write the named file; awk's `print > "file"` writes it.
+// A file after whitespace, a path-like file touching the command (`/x/ w/p`, `1W/p`), or any name after the
+// flags of an `s` command (`s/x/y/wout`).
+const SED_WRITE =
+  /(?<![A-Za-z_\\$])[wW][ \t]+(?<file>[^\s;|&]+)|(?<=^|[\s;{}\d$])[wW](?<file2>[/~.][^\s;|&]*)|\bs(?<d>.)(?:(?!\k<d>).)*\k<d>(?:(?!\k<d>).)*\k<d>[a-zA-Z0-9]*?[wW][ \t]*(?<file3>[^\s;|&]+)/gu
+const AWK_WRITE = />>?[ \t]*(?:"(?<double>[^"]+)"|'(?<single>[^']+)')/gu
+const programWrites = (program: string, awk: boolean) => [
+  ...[...program.matchAll(SED_WRITE)].map(
+    (m) => m.groups?.file ?? m.groups?.file2 ?? m.groups?.file3 ?? '',
+  ),
+  ...(awk
+    ? [...program.matchAll(AWK_WRITE)].map((m) => m.groups?.double ?? m.groups?.single ?? '')
+    : []),
+]
+
+// ed's `w FILE`, `W FILE` and `wq FILE`; sqlite3's writefile('FILE', ...), `.once FILE` and `.output FILE`.
+const ED_WRITE = /(?<![A-Za-z_\\])[wW]q?[ \t]+(?<file>[^\s!][^\n]*)/gu
+const SQL_WRITE =
+  /\bwritefile\s*\(\s*(?<q>['"])(?<file>(?:(?!\k<q>).)+)\k<q>|(?<![\w.])\.(?:once|output)[ \t]+(?:-\w+[ \t]+)*(?<dot>"[^"]+"|'[^']+'|[^\s;]+)/gu
+const QUOTED = /^(["'])(.*)\1$/u
+const onStdin = (r: Call['redirects'][number]) => r.fd === undefined || r.fd === '0'
+// The text a heredoc, here-string or written-out pipe feeds a call's stdin.
+const stdinTexts = (c: Call) => [
+  ...c.redirects.filter((r) => r.body && onStdin(r)).map((r) => r.body?.text ?? ''),
+  ...(c.fed === undefined ? [] : [c.fed.text]),
+]
+// The files an ed or sqlite3 call writes by the script on its stdin (and sqlite3's SQL words).
+const stdinWrites = (c: Call) => {
+  if (c.name === 'ed') {
+    return stdinTexts(c).flatMap((t) =>
+      [...t.matchAll(ED_WRITE)].map((m) => (m.groups?.file ?? '').trim()),
+    )
+  }
+  if (c.name !== 'sqlite3') {
+    return []
+  }
+  const sql = [...stdinTexts(c), ...c.argv.slice(1).map((a) => a.value ?? a.text)]
+  return sql.flatMap((t) =>
+    [...t.matchAll(SQL_WRITE)].map((m) =>
+      (m.groups?.file ?? m.groups?.dot ?? '').replace(QUOTED, '$2'),
+    ),
+  )
+}
+const scriptWritten = (c: Call) =>
+  editorScripts(c)
+    .flatMap((s) => programWrites(s, AWK.test(c.name)))
+    .concat(stdinWrites(c))
+
+// The words a command writes its output to by flag: sort -o, shuf -o, openssl -out, gpg -o, git's --output.
+const OUTPUT_FLAGS: Record<string, ReadonlySet<string>> = {
+  gpg: new Set(['-o', '--output']),
+  openssl: new Set(['-out']),
+  shuf: new Set(['-o', '--output']),
+  sort: new Set(['-o', '--output']),
+}
+const GIT_OUTPUT = new Set(['--output'])
+const CONFIG_FILE_FLAGS = new Set(['--file', '-f'])
+const CONFIG_READS = new Set(['--get', '--get-all', '--get-regexp', '--list', '-l'])
+const CONFIG_VALUE_FLAGS = new Set(['--file', '-f', '--type', '--default', '--comment'])
+// The words of a git config call that are keys and values: a flag's value is neither.
+const configWords = (args: Words) => {
+  const words: string[] = []
+  let skip = false
+  for (const a of args.slice(1)) {
+    const v = a.value ?? ''
+    if (skip) {
+      skip = false
+    } else if (CONFIG_VALUE_FLAGS.has(v)) {
+      skip = true
+    } else if (!v.startsWith('-')) {
+      words.push(v)
+    }
+  }
+  return words
+}
+// git writes a file the flag names: --output on any read, and config --file when it sets a key.
+const gitWrites = (c: Call, args: Words) => {
+  if (c.name !== 'git') {
+    return []
+  }
+  const output = [...flagValues(args, GIT_OUTPUT), ...gitOutputs(c, args)]
+  if (
+    gitVerb(c)?.verb !== 'config' ||
+    args.some((a) => CONFIG_READS.has(a.value ?? '')) ||
+    configWords(args).length < 2
+  ) {
+    return output
+  }
+  return [...output, ...flagValues(args, CONFIG_FILE_FLAGS)]
+}
+
+// `-t dir`, `-tdir`, a `t` inside a cluster (`-rft dir`), and `--target-directory[=]dir`: the destination
+// directory a copier, mover or installer writes into. rsync's -t is --times, so only its long form counts.
+const TARGET_DIR = /^(?:-[A-Za-z]*t|--target-directory=?)(?<dir>.*)$/u
+const TARGET_LONG = /^--target-directory=?(?<dir>.*)$/u
+const targetOf = (args: readonly string[], longOnly: boolean) => {
+  const flag = longOnly ? TARGET_LONG : TARGET_DIR
+  for (const [i, a] of args.entries()) {
+    const dir = flag.exec(a)?.groups?.dir
+    if (dir !== undefined) {
+      return dir === ''
+        ? { index: i + 1, value: args[i + 1], attached: false }
+        : { index: i, value: dir, attached: true }
+    }
+  }
+  return
+}
+// The word a copier's destination lives in, its text read as the directory when the value is attached to the flag.
+const targetWord = (c: Call) => {
+  const args = c.argv.slice(1)
+  const found = targetOf(
+    args.map((a) => a.value ?? ''),
+    c.name === 'rsync',
+  )
+  const word = found === undefined ? undefined : args[found.index]
+  if (found === undefined || word === undefined || found.value === undefined) {
+    return
+  }
+  return found.attached ? withText(word, found.value) : word
+}
+
+// The word a command writes as an operand: split's PREFIX (its last), zip's archive (its first), uniq's
+// second (its output), and the file xxd -r decodes into.
+const operandWrite = (c: Call, args: Words) => {
+  const words = operandWords(args, OPERAND_VALUE_FLAGS[c.name])
+  const last = words.at(-1)
+  switch (c.name) {
+    case 'magick':
+    case 'convert':
+    case 'split':
+      return words.length < 2 || last === undefined ? [] : [last]
+    case 'uniq':
+      return words.slice(1, 2)
+    case 'xxd':
+      return args.some((a) => (a.value ?? '').startsWith('-r')) ? words.slice(1, 2) : []
+    case 'zip':
+      return words.slice(0, 1)
+    default:
+      return []
+  }
+}
+// perl/ruby -n and -p run their code over each operand file, reading it: only the code can name a write.
+const LOOPS_OVER_FILES = /^(?:perl|ruby)/u
+const LOOP_FLAG = /^-[a-zA-Z]*[np][a-zA-Z]*$/u
+const CODE_FLAG = /^-[a-zA-Z]*[eE]$/u
+const loopCode = (args: Words) => {
+  const i = args.findIndex((a) => CODE_FLAG.test(a.value ?? ''))
+  const code = i >= 0 ? args[i + 1] : undefined
+  return code === undefined ? args : [code]
+}
+const argWriteWords = (c: Call): Words => {
+  const args = c.argv.slice(1)
+  if (WRITERS.has(c.name)) {
+    return args
+  }
+  if (
+    IN_PLACE_EDITORS.has(c.name) &&
+    args.some((a) => IN_PLACE.test(a.value ?? '') || INPLACE_AWK.test(a.value ?? ''))
+  ) {
+    return editedFiles(c.argv)
+  }
+  if (DEST_COPIERS.has(c.name)) {
+    const word = targetWord(c)
+    return word === undefined ? args.slice(-1) : [word]
+  }
+  if (c.name === 'dd') {
+    return args.filter((a) => a.text.startsWith('of='))
+  }
+  if (DOWNLOADERS.has(c.name)) {
+    return [...args, ...downloaded(c, args)]
+  }
+  if (c.name === 'ln') {
+    return args.filter((a) => !a.text.startsWith('-'))
+  }
+  if (c.name === 'gh' && args.some((a) => a.value === 'download')) {
+    return flagValues(args, GH_DIR).map(inside).concat(ghDefaultDir(c, args))
+  }
+  if (c.name === 'find') {
+    return args.flatMap((a, i) =>
+      FIND_WRITE.test(a.value ?? '') && args[i + 1] ? [args[i + 1] as Word] : [],
+    )
+  }
+  // An interpreter's inline code can write any file it names, so its own words count. A script file's
+  // arguments (`bun probe.ts --eval X /s/:sid`) are the script's, not write targets.
+  if (INTERPRETER.test(c.name) && inlineCode(c) && scriptOperand(c) === undefined) {
+    return (
+      LOOPS_OVER_FILES.test(c.name) && args.some((a) => LOOP_FLAG.test(a.value ?? ''))
+        ? loopCode(args)
+        : args
+    ).map(withoutReadOnlyOpens)
+  }
+  const flags = OUTPUT_FLAGS[c.name]
+  return [
+    ...(flags === undefined ? [] : flagValues(args, flags)),
+    ...gitWrites(c, args),
+    ...operandWrite(c, args),
+  ]
+}
+
+// The directory a patch or a tree-writing git verb writes into: the root `git apply --directory=ROOT` or
+// `patch -d ROOT` prepends to every path in the patch (the call's own directory when none is named), the
+// `--prefix` of checkout-index, and the `--work-tree` a restore or checkout-index writes its files under.
+const WORK_TREE_VERBS = new Set(['checkout', 'restore', 'reset', 'switch'])
+const treeFlags = (c: Call) => {
+  const verb = gitVerb(c)?.verb
+  if (c.name === 'patch') {
+    return { flags: ['--directory', '-d'], inCwd: true }
+  }
+  if (verb === 'apply') {
+    return { flags: ['--directory'], inCwd: true }
+  }
+  if (verb === 'checkout-index') {
+    return { flags: ['--prefix', '--work-tree'], inCwd: false }
+  }
+  return {
+    flags: verb !== undefined && WORK_TREE_VERBS.has(verb) ? ['--work-tree'] : [],
+    inCwd: false,
+  }
+}
+const applyRoot = (c: Call) => {
+  const { flags, inCwd } = treeFlags(c)
+  const found = flagValues(c.argv.slice(1), new Set(flags))[0]
+  const dir = found?.value ?? (inCwd ? c.cwd : undefined)
+  if (dir === undefined || dir === '') {
+    return []
+  }
+  return [dir]
+}
+
+export interface WriteOptions {
+  // Directories whose bare quoted mention in interpreter code names no file written: `'~/.ssh/'` alone is
+  // a directory, `'~/.ssh/' + n` or `'~/.ssh/id'` a file under it. Default `.ssh` and `.gnupg`.
+  bareDirs?: readonly string[]
+}
+const DEFAULT_BARE_DIRS = ['.ssh', '.gnupg']
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')
+const dirOnlyMention = (t: string, dirs: readonly string[]) =>
+  t.replace(
+    new RegExp(`((?:${dirs.map(escapeRe).join('|')})\\/)(?![\\w.*{$%-]|['"\`]?\\s*[+.%,])`, 'gu'),
+    '',
+  )
+/** The text of every path a call writes: redirect targets, argument words, script and heredoc writes. */
+export const writeTexts = (c: Call, opts: WriteOptions = {}) => {
+  const texts: string[] = []
+  for (const r of c.redirects) {
+    if (writesRedirect(r)) {
+      texts.push(r.target?.text ?? '')
+    }
+  }
+  for (const a of argWriteWords(c)) {
+    texts.push(c.name === 'dd' ? a.text.slice('of='.length) : a.text)
+    // Inline code that builds a path from string literals (`'/h/.config/'+'x'`) names the joined path.
+    const joined = a.text.replace(ADJOINING_LITERALS, '')
+    if (INTERPRETER.test(c.name) && joined !== a.text) {
+      texts.push(joined)
+    }
+  }
+  // `git apply --directory=DIR` writes every path of the patch under DIR.
+  for (const dir of applyRoot(c)) {
+    texts.push(`${dir}/x`)
+  }
+  texts.push(...scriptWritten(c))
+  if (INTERPRETER.test(c.name)) {
+    const dirs = opts.bareDirs ?? DEFAULT_BARE_DIRS
+    texts.push(
+      ...heredocText(c)
+        .flatMap((t) => heredocWrites(t, c.name))
+        .map((t) => dirOnlyMention(t, dirs)),
+    )
+  }
+  return texts
+}
+
+// xargs' placeholder (`-I{}`, `-I %`, `-J %`), `{}` when it names none: the words a command writes through it
+// are the run's, so no guard can say which file they name. The flags sit on the xargs wrapper, not the call.
+const PLACEHOLDER_FLAGS = new Set(['-I', '-J', '--replace', '--max-lines'])
+const PLACEHOLDER_ATTACHED = /^-(?:I|J)(?<value>.+)$/u
+const placeholderOf = (c: Call) => {
+  const words = c.wrappers.flatMap((w) => (w.name === 'xargs' ? w.words : []))
+  for (const [i, a] of words.entries()) {
+    const v = a.value ?? ''
+    if (PLACEHOLDER_FLAGS.has(v)) {
+      return words[i + 1]?.text ?? '{}'
+    }
+    const attached = PLACEHOLDER_ATTACHED.exec(v)?.groups?.value
+    if (attached !== undefined) {
+      return attached
+    }
+  }
+  return '{}'
+}
+/** A call xargs feeds arguments writes a file only the run names: the placeholder in a write word, or a
+ * redirect into the placeholder. False for a call whose writes are all spelled out, or that xargs does not
+ * feed. A target built from another variable (`>/var/tmp/x-$shard/x`) is not xargs' to fill, so it passes. */
+export const unknownWrite = (c: Call) => {
+  if (!c.stdinArgs) {
+    return false
+  }
+  const placeholder = placeholderOf(c)
+  const unnamed = (text: string) => text.includes(placeholder)
+  const redirect = c.redirects.some((r) => writesRedirect(r) && unnamed(r.target?.text ?? ''))
+  return redirect || argWriteWords(c).some((a) => unnamed(a.text))
+}
+
+/** The paths the calls write, each joined to its call's directory. */
+export const namedWrittenBy = (calls: Call[], opts?: WriteOptions) =>
+  new Set(calls.flatMap((c) => writeTexts(c, opts).map((t) => joinPath(c.cwd, t) ?? t)))
+/** The paths the calls write, or undefined when a call writes somewhere no one can place (inline
+ * interpreter code, an xargs placeholder) and so may write any path. */
+export const writtenBy = (calls: Call[], opts?: WriteOptions) =>
+  calls.some((c) => opaqueWriter(c) || unknownWrite(c)) ? undefined : namedWrittenBy(calls, opts)
