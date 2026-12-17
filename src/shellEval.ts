@@ -1,7 +1,7 @@
 // Text a shell evaluates as code: arithmetic, a test, a declared name and `${x@P}` run the `$(...)` they hold,
 // even when it sits in single quotes or in a variable.
 
-import { type Call, type Node, one, rawOp, str, walkNodes } from './shellNodes.ts'
+import { type Call, type Node, one, rawOp, str, type Word, walkNodes } from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 
 export const EVALED = /\$\(|`/u
@@ -51,13 +51,22 @@ export const evaluatedClause = (w: W, ctx: Ctx, node: Node) =>
 
 export const READS = new Set(['read', 'mapfile', 'readarray'])
 export const READ_VALUES = new Set(['-C', '-c', '-d', '-i', '-n', '-N', '-p', '-t', '-u'])
-// The names read and printf -v assign are evaluated for the subscripts they hold.
+const nameOperands = (call: Call, args: Word[]) => {
+  if (call.name === 'printf') {
+    return args[0]?.value === '-v' ? args.slice(1, 2) : []
+  }
+  if (call.name === 'unset') {
+    return args
+  }
+  if (call.name === 'test' || call.name === '[') {
+    return args.filter((_, i) => args[i - 1]?.value === '-v')
+  }
+  return args.filter((_, i) => READS.has(call.name) && !READ_VALUES.has(args[i - 1]?.value ?? ''))
+}
+// The names read, printf -v, unset and test -v take are evaluated for the subscripts they hold.
 export const evaluatedNames = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
-  const targets =
-    call.name === 'printf' && args[0]?.value === '-v'
-      ? args.slice(1, 2)
-      : args.filter((_, i) => READS.has(call.name) && !READ_VALUES.has(args[i - 1]?.value ?? ''))
+  const targets = nameOperands(call, args)
   for (const t of targets) {
     if (EVALED.test(t.value ?? '')) {
       w.nest(ctx, t.value ?? '')

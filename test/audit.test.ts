@@ -92,3 +92,23 @@ test('completion walks with the options the consumer reads with', async () => {
     }
   }
 })
+
+test('subscripts, offsets, unset and test -v operands and declare -i values are evaluated as arithmetic', () => {
+  for (const c of [
+    `x='a[$(git push)]'; echo \${b[x]}`,
+    `x='a[$(git push)]'; echo \${v:x}`,
+    `x='a[$(git push)]'; echo \${v:1:x}`,
+    `unset 'a[$(git push)]'`,
+    `test -v 'a[$(git push)]'`,
+    `[ -v 'a[$(git push)]' ]`,
+    `declare -i n='a[$(git push)]'`,
+    `x='a[$(git push)]'; y[x]=1`,
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes(`x='a[$(git push)]'; echo $x`)).toBe(false)
+})
+
+test('the [ program is not a glob', () => {
+  expect(calls('[ -f x ]')[0]?.name).toBe('[')
+})

@@ -292,7 +292,8 @@ const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefin
 }
 // A glob in a program name or git verb picks the word at run time.
 const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
-const unquotedGlob = (wd: Word) => UNQUOTED_GLOB.test(wd.raw)
+// `[` alone is the test program.
+const unquotedGlob = (wd: Word) => wd.raw !== '[' && UNQUOTED_GLOB.test(wd.raw)
 const runOnly = (wd: Word): Word => ({ ...wd, text: DYN, value: undefined })
 const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)

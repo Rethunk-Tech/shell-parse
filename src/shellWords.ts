@@ -204,6 +204,8 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   // A default withDefault could not settle still runs any command it holds, so walk it.
   if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
+    // A subscript and a slice's offset and length are arithmetic.
+    evaluated(w, ctx, [p.Index, p.Slice])
     anyIn(w, ctx, p)
     return dyn(false)
   }
@@ -460,6 +462,7 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
       ctx.scope.arrays.set(name, items)
       bound.set(name, DYN)
     } else if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
+      evaluated(w, ctx, one(a, 'Index'))
       anyIn(w, ctx, a)
       bound.set(name, DYN)
     } else {
