@@ -36,3 +36,8 @@ test('a known-empty expansion is no word, and braces or globs in the program or 
   }
   expect(gitVerb(calls('git status *.ts')[0] as Call)?.verb).toBe('status')
 })
+
+test('eval skips a leading --', () => {
+  expect(pushes('eval -- git push')).toBe(true)
+  expect(pushes('eval -- "git push"')).toBe(true)
+})

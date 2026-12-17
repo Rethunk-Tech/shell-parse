@@ -15,6 +15,7 @@
 - A naked declaration argument (`export $(git push)`) runs the substitution it holds.
 - A hook function the shell calls itself (`command_not_found_handle`, zsh `precmd`, `TRAPEXIT`) keeps its calls though nothing names it.
 - A known-empty unquoted expansion (`X=; $X git push`) is no word; a brace list spanning quoted parts (`{"git",push}`) and an unquoted glob in a program name or git verb are read as run-only.
+- `eval -- git push` runs `git push`.
 - A command with non-ASCII whitespace (a no-break space) no longer shifts the byte offsets, which hid a nested `bash -c "git push"`.
 
 ## [0.4.0] - 2026-12-17
