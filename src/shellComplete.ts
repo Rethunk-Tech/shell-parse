@@ -27,3 +27,32 @@ export function* completing(
   }
   return script
 }
+
+// shfmt's tree for a text of plain words (`bun run test`), built without running it. A reserved word first
+// (`if`, `time`) or any other syntax is left to the parser.
+const PLAIN = /^[\w./-]+(?: [\w./-]+)*$/u
+const RESERVED_FIRST = new Set(
+  'if then else elif fi case esac for select while until do done function time coproc'.split(' '),
+)
+const at = (Offset: number) => ({ Offset })
+export const plainTree = (text: string): Node | undefined => {
+  if (!PLAIN.test(text) || RESERVED_FIRST.has(text.split(' ')[0] ?? '')) {
+    return
+  }
+  let from = 0
+  const Args = text.split(' ').map((word) => {
+    const start = from
+    from += word.length + 1
+    const span = { Pos: at(start), End: at(start + word.length) }
+    return {
+      ...span,
+      Parts: [{ Type: 'Lit', ...span, ValuePos: span.Pos, ValueEnd: span.End, Value: word }],
+    }
+  })
+  const span = { Pos: at(0), End: at(text.length) }
+  return {
+    Type: 'File',
+    ...span,
+    Stmts: [{ ...span, Cmd: { Type: 'CallExpr', ...span, Args }, Position: at(0) }],
+  }
+}

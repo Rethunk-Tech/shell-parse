@@ -6,7 +6,7 @@ import { runnerPieces } from './runners.ts'
 import { fileScriptOf } from './scriptFile.ts'
 import { aliasText, defineAliases, gitConfigAlias } from './shellAlias.ts'
 import { gitCommand, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
-import { completing } from './shellComplete.ts'
+import { completing, plainTree } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
 import {
   bindNames,
@@ -672,12 +672,14 @@ type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
 // The walk that finds the texts left to parse reads with the consumer's own options, so it derives the same texts.
 const missingWith = (opts?: WalkOptions) => (script: Script) =>
   walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd }).missing
+// A bash text of plain words needs no parser.
+const parsed = (text: string, dialect: Dialect) => (dialect === 'zsh' ? undefined : plainTree(text))
 const complete = (script: Script, parse: Parse, opts?: WalkOptions) => {
   const run = completing(script, missingWith(opts))
   let step = run.next()
   while (!step.done) {
     const { text, dialect } = fromNestedKey(step.value)
-    step = run.next(known(parse(text, dialect), dialect))
+    step = run.next(known(parsed(text, dialect) ?? parse(text, dialect), dialect))
   }
   return step.value
 }
@@ -686,7 +688,7 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
   let step = run.next()
   while (!step.done) {
     const { text, dialect } = fromNestedKey(step.value)
-    step = run.next(known(await parse(text, dialect), dialect))
+    step = run.next(known(parsed(text, dialect) ?? (await parse(text, dialect)), dialect))
   }
   return step.value
 }

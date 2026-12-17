@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { commandsOf, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { gitVerb } from '../src/shellCall.ts'
+import { plainTree } from '../src/shellComplete.ts'
 import type { Call, Script, WalkOptions } from '../src/shellNodes.ts'
 import { calls, parse, sh, TOOLS } from './parse.ts'
 
@@ -146,4 +147,15 @@ test('a walk is capped in calls and marks the script unread past it; substitutio
     cd = `"$(cd ${cd} && pwd)"`
   }
   expect(calls(`echo ${cd}`).length).toBeLessThan(100)
+})
+
+test('a plain-word text builds the tree shfmt gives, without a parser', () => {
+  const strip = (o: unknown): unknown =>
+    JSON.parse(JSON.stringify(o), (k, v) => (k === 'Line' || k === 'Col' ? undefined : v))
+  for (const t of ['bun run test', 'pnpm lint', 'find . -exec rm', 'git', 'a/b-c.d_e 1 2']) {
+    expect([t, strip(plainTree(t))]).toEqual([t, strip(parse(t))])
+  }
+  for (const t of ['if x', 'time ls', 'a=b c', 'a  b', ' a', 'a\n', 'é', 'a;b', '']) {
+    expect([t, plainTree(t)]).toEqual([t, undefined])
+  }
 })
