@@ -495,8 +495,11 @@ const nest = (
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const key = nestedKey(piece.text, dialect)
   if (ctx.depth >= MAX_DEPTH) {
-    // Cut here, so completion marks the text unparsed instead of reading it as clean.
-    w.out.missing.add(key)
+    // Cut here, so completion marks the text unparsed instead of reading it as clean. A text that holds itself
+    // adds nothing the walk has not read.
+    if (!w.chain.includes(key)) {
+      w.out.missing.add(key)
+    }
     return
   }
   const file = w.script.nested.get(key)
@@ -531,7 +534,14 @@ const nest = (
     background: ctx.background || piece.background === true,
   }
   const run = { ...inner, nested: true, stdin: undefined, redirects: [] }
-  const walk = () => stmtsIn(w, run, many(file, 'Stmts'))
+  const walk = () => {
+    w.chain.push(key)
+    try {
+      stmtsIn(w, run, many(file, 'Stmts'))
+    } finally {
+      w.chain.pop()
+    }
+  }
   if (sourced) {
     walk()
     ctx.scope.cwd = scope.cwd
@@ -624,6 +634,7 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
     script,
     opts,
     out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
+    chain: [],
     stmts: (ctx, stmts) => stmtsIn(w, ctx, stmts),
     stmt: (ctx, s) => stmt(w, ctx, s),
     nest: (ctx, text) =>

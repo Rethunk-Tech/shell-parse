@@ -75,6 +75,8 @@ export interface W {
   script: Script
   opts: WalkOptions
   out: { calls: Call[]; missing: Set<string>; pipes: number; expanded: number }
+  // The nested texts being walked, outermost first.
+  chain: string[]
   stmts: (ctx: Ctx, stmts: Node[]) => void
   stmt: (ctx: Ctx, s: Node) => Call | undefined
   // Walks text a shell would evaluate as code.

@@ -88,6 +88,7 @@ const walk = (text: string, env?: Map<string, string>) => {
     script: { text, file, nested: new Map(), env: undefined },
     opts: { cwd: '/s', home: '/h', known: (c) => (c.name === 'printf' ? 'out' : undefined) },
     out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
+    chain: [],
     stmts: () => undefined,
     nest: () => undefined,
     stmt: (c, s) => {

@@ -159,3 +159,11 @@ test('a plain-word text builds the tree shfmt gives, without a parser', () => {
     expect([t, plainTree(t)]).toEqual([t, undefined])
   }
 })
+
+test('a script file that runs itself is read, not marked cut at the depth cap', () => {
+  const files = new Map([['/s/self.sh', 'echo hi\nbash /s/self.sh']])
+  const script = scriptOf('bash /s/self.sh', parse, undefined, { files, cwd: '/s' })
+  const s = script as NonNullable<typeof script>
+  expect(commandsOf(s, { cwd: '/s', home: '/h' }).length).toBeGreaterThan(2)
+  expect([...s.nested.values()].includes(undefined)).toBe(false)
+})
