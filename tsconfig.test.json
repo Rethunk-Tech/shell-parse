@@ -3,7 +3,9 @@
   "extends": "./tsconfig.json",
   // Type-checks the tests and scripts the emitting program leaves out; canon governs tsconfig.json alone.
   "compilerOptions": {
-    "rootDir": "."
+    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "test", "scripts"],
   "exclude": []

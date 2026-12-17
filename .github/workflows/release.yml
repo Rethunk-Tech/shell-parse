@@ -80,6 +80,9 @@ jobs:
             exit 1
           fi
 
+      - name: Build
+        run: bun run build
+
       # A version already on npm (published by hand, or a re-run of this tag) is not an error.
       - name: Publish
         run: |

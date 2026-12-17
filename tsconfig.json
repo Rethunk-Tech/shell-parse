@@ -45,10 +45,15 @@
     // canon ts-typescript-00013
     "allowJs": false,
 
-    // Consumers vendor the sources, so nothing is emitted.
-    "noEmit": true,
-    "incremental": true,
-    "allowImportingTsExtensions": true,
+    // Emits the JavaScript and declarations of `dist`; the sources are exported as well, for Bun and vendoring.
+    "declaration": true,
+    "declarationMap": true,
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "incremental": false,
+    "outDir": "dist",
+    "rootDir": "src",
 
     // The package's own: canon leaves the target and the library set to the package.
     "target": "ES2023",

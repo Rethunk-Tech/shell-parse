@@ -3,9 +3,14 @@
   "version": "0.3.0",
   "description": "Reads a Bash command as the calls a shell would run, from shfmt's JSON syntax tree.",
   "exports": {
-    "./src/*": "./src/*"
+    "./src/*": "./src/*",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
   },
   "files": [
+    "dist",
     "src"
   ],
   "publishConfig": {
@@ -22,7 +27,8 @@
   "scripts": {
     "lint": "biome check --error-on-warnings .",
     "typecheck": "tsc -p tsconfig.test.json",
-    "test": "bun test"
+    "test": "bun test",
+    "build": "rm -rf dist && tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

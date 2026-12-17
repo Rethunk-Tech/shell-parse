@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The package ships compiled JavaScript and declarations (`dist`, imported as `@rethunk/shell-parse/shell`) beside the TypeScript sources, so a Node consumer installed with pnpm or npm can import it; `@rethunk/shell-parse/src/*.ts` is unchanged.
+
 ### Fixed
 
 - Option-only `set` preserves known positional parameters for assignments and branch pruning.
@@ -77,4 +81,4 @@
 - A script read by path binds `$0` and `BASH_SOURCE` (also `${BASH_SOURCE[0]}`) to its own path, so `$(dirname "$0")` resolves. A sourced file binds only `BASH_SOURCE`.
 - `printf` and `echo -e` output is decoded (escapes, `%s` and `%b`) before a shell that reads it from a pipe is parsed, and `Call.opaqueStdin` marks a shell fed by any other pipe producer.
 
-- The Bash command reader, extracted from nomad-hud's guards: `commandsOf`, `scriptOf`, `gitVerb` and the word readers.
+- The Bash command reader, extracted from nomad-hud: `commandsOf`, `scriptOf`, `gitVerb` and the word readers.
