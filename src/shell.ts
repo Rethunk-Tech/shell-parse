@@ -76,14 +76,17 @@ const POSITIONAL_DIGIT = /[1-9]/u
 const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
 // What a body that may have run (or run again) changed is unknown afterwards.
-const forgetChanged = (to: Scope, after: Scope) => {
+// A name the body set that nothing held before (`cd d && S=/t; rm $S`) keeps its value for a body that may not
+// have run, read as its author wrote it; in a loop it is what the next pass starts with, so it is unknown.
+const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
   for (const k of new Set([...to.env.keys(), ...after.env.keys()])) {
-    if (to.env.get(k) !== after.env.get(k)) {
+    if (to.env.get(k) !== after.env.get(k) && !(keepFresh && !after.env.has(k))) {
       to.env.set(k, DYN)
     }
   }
   for (const k of new Set([...(to.arrays?.keys() ?? []), ...(after.arrays?.keys() ?? [])])) {
-    if (to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')) {
+    const changed = to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
+    if (changed && !(keepFresh && !after.arrays?.has(k))) {
       to.arrays?.delete(k)
       to.env.set(k, DYN)
     }
@@ -113,7 +116,7 @@ const andOr = (w: W, ctx: Ctx, cmd: Node): Scope => {
 const maybe = (ctx: Ctx, run: () => void) => {
   const before = cloneScope(ctx.scope)
   run()
-  forgetChanged(ctx.scope, before)
+  forgetChanged(ctx.scope, before, true)
 }
 // A loop body is walked once for every pass, so a trial walk (its calls dropped) finds what one pass changes
 // (a variable, the directory, the positional parameters) and the walk that counts starts without it. A trial
@@ -124,7 +127,7 @@ const loopPass = (w: W, ctx: Ctx, run: (c: Ctx) => void) => {
     const kept = w.out.calls.length
     run(trial)
     w.out.calls.length = kept
-    forgetChanged(ctx.scope, trial.scope)
+    forgetChanged(ctx.scope, trial.scope, false)
   }
   run(ctx)
 }
@@ -295,7 +298,7 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
         pipeline(w, ctx, cmd)
       } else {
         // The first command always ran; a later one may not have.
-        forgetChanged(ctx.scope, andOr(w, ctx, cmd))
+        forgetChanged(ctx.scope, andOr(w, ctx, cmd), true)
       }
       break
     case 'Subshell':

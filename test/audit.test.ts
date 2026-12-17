@@ -273,6 +273,10 @@ test('a branch that may not run leaves what it changed unknown', () => {
   expect(rmArgs('y=/etc/passwd; if [ -n "$q" ]; then y=/t/ok; fi; rm "$y"')).toEqual([[undefined]])
   expect(rmArgs('y=/t/ok; [ -n "$q" ] && echo; rm "$y"')).toEqual([['/t/ok']])
   expect(rmArgs('y=/t/ok && rm "$y"')).toEqual([['/t/ok']])
+  // A name nothing held before keeps the value the list gave it: `cd d && S=/t/x; rm $S`.
+  expect(rmArgs('cd /t && S=/t/x; rm "$S"')).toEqual([['/t/x']])
+  expect(rmArgs('if [ -n "$q" ]; then S=/t/x; fi; rm "$S"')).toEqual([['/t/x']])
+  expect(rmArgs('while true; do rm -- "$x"; x=/etc/passwd; done')).toEqual([['--', undefined]])
 })
 
 test('a for over a brace list runs its body once per word', () => {
