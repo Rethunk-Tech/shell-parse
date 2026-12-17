@@ -27,6 +27,12 @@ test('gate hands its command on only when the script is read with its rule', () 
   expect(names(TOOLS)).toEqual(['gate', 'git'])
 })
 
+test('gate skips the value of --skip and --result', () => {
+  for (const c of ['gate --skip lint git push', 'gate --result /tmp/r.json git push']) {
+    expect(calls(c, TOOLS).some(isPush)).toBe(true)
+  }
+})
+
 test('one command text read with different tools keeps each reading', () => {
   const text = 'gate git push'
   for (const tools of [undefined, TOOLS, [], undefined, TOOLS]) {

@@ -3,7 +3,7 @@ import { handedRaw } from '../runners.ts'
 import type { Piece, ToolRule, Word } from '../shellNodes.ts'
 
 // gate's flags that take the next word, and the words it claims as its own rather than a command.
-const GATE_VALUE_FLAG = /^--?(?:log|tail|timeout|budget|mem|jobs|j)$/u
+const GATE_VALUE_FLAG = /^--?(?:log|tail|timeout|budget|mem|jobs|j|skip|result)$/u
 const GATE_VERBS = new Set([
   'actions-allowed',
   'completion',
