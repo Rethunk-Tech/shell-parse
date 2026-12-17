@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
+import { scriptOf } from '../src/shell.ts'
 import { gitVerb } from '../src/shellCall.ts'
 import type { Call } from '../src/shellNodes.ts'
-import { scriptOf } from '../src/shell.ts'
-import { calls, parse, TOOLS } from './parse.ts'
+import { calls, parse, sh, TOOLS } from './parse.ts'
 
 const pushes = (c: string) => calls(c).some(isPush)
 
@@ -69,4 +69,10 @@ test('completion asks for a nested text once, even when it does not parse', () =
   )
   expect(script).toBeDefined()
   expect(new Set(asked).size).toBe(asked.length)
+})
+
+test('a script cut at the depth cap is marked unparsed', () => {
+  const chain = `${[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `f${i}() { ${i === 8 ? 'eval "$1"' : `f${i + 1} "$1"`}; }`).join('\n')}\nf1 "git push"`
+  const script = sh(chain)
+  expect([...script.nested.values()].includes(undefined)).toBe(true)
 })

@@ -17,6 +17,7 @@
 - A known-empty unquoted expansion (`X=; $X git push`) is no word; a brace list spanning quoted parts (`{"git",push}`) and an unquoted glob in a program name or git verb are read as run-only.
 - `eval -- git push` runs `git push`.
 - `echo -e` and `printf %b` read `\0nnn` octal (`echo -e "\0147it"` is `git`), `$'..\0..'` ends at the NUL, and a shell fed from a redirect only the run knows (`sh < <(echo x)`) is `opaqueStdin`.
+- A script cut at the walk's depth cap (eight chained functions ending in `eval "$1"`) is marked unparsed in `Script.nested`, not read as clean.
 - A command with non-ASCII whitespace (a no-break space) no longer shifts the byte offsets, which hid a nested `bash -c "git push"`.
 
 ## [0.4.0] - 2026-12-17

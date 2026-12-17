@@ -451,12 +451,14 @@ const nest = (
     cwd?: string | undefined
   },
 ) => {
-  if (ctx.depth >= MAX_DEPTH) {
-    return
-  }
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const key = nestedKey(piece.text, dialect)
+  if (ctx.depth >= MAX_DEPTH) {
+    // Cut here, so completion marks the text unparsed instead of reading it as clean.
+    w.out.missing.add(key)
+    return
+  }
   const file = w.script.nested.get(key)
   if (!file) {
     w.out.missing.add(key)
@@ -500,10 +502,19 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
       { text: aliasText(w, ctx, alias, call.argv.slice(1)), base: undefined },
       { sameShell: true, via: name },
     )
-  } else if (fn && ctx.depth < MAX_DEPTH && w.out.expanded <= MAX_EXPANSIONS) {
-    callFunction(w, { ...deeper, src: { ...fn.src, base: undefined } }, fn.body, call.argv)
-  } else if (shared && ctx.depth < MAX_DEPTH && w.out.expanded <= MAX_EXPANSIONS) {
-    callFunction(w, { ...deeper, src: srcOf(shared.text, undefined) }, shared.body, call.argv)
+  } else if (fn || shared) {
+    if (ctx.depth >= MAX_DEPTH) {
+      // The body is not walked, and it may run any word it was given.
+      for (const a of call.argv.slice(1)) {
+        w.out.missing.add(nestedKey(a.script.text))
+      }
+    } else if (w.out.expanded > MAX_EXPANSIONS) {
+      return
+    } else if (fn) {
+      callFunction(w, { ...deeper, src: { ...fn.src, base: undefined } }, fn.body, call.argv)
+    } else if (shared) {
+      callFunction(w, { ...deeper, src: srcOf(shared.text, undefined) }, shared.body, call.argv)
+    }
   }
 }
 
