@@ -6,10 +6,16 @@ seen through `sudo`, `env`, `bash -c`, substitutions, functions and git aliases.
 ```ts
 import { spawnSync } from 'node:child_process'
 import { commandsOf, scriptOf } from '@rethunk/shell-parse/shell'
-import { parseJson } from '@rethunk/shell-parse/shellNodes'
+import { type Dialect, parseJson } from '@rethunk/shell-parse/shellNodes'
 
-const parse = (text: string) =>
-  parseJson(spawnSync('shfmt', ['--to-json'], { input: text, encoding: 'utf8' }).stdout)
+const parse = (text: string, dialect?: Dialect) =>
+  parseJson(
+    spawnSync('shfmt', ['--to-json', ...(dialect === 'zsh' ? ['-ln', 'zsh'] : [])], {
+      input: text,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024, // the tree is about 200 times the text; the 1 MiB default fails near 4.5 KB
+    }).stdout,
+  )
 const script = scriptOf('cd /a && git -C b log | head', parse)
 const calls = script ? commandsOf(script) : []
 ```
@@ -17,6 +23,7 @@ const calls = script ? commandsOf(script) : []
 Programs the parser does not know by default are rules you opt into when you read the script: `rgit` (`@rethunk/shell-parse/tools/rgit`) reads as a git front end, and `gate` (`@rethunk/shell-parse/tools/gate`) runs the command after its own words.
 
 ```ts
+import { scriptOf } from '@rethunk/shell-parse/shell'
 import { gate } from '@rethunk/shell-parse/tools/gate'
 import { rgit } from '@rethunk/shell-parse/tools/rgit'
 
