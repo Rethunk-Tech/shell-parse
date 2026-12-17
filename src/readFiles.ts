@@ -37,6 +37,8 @@ export interface ReadFilesOptions extends WalkOptions {
   passes?: number
   /** Bytes past which a file is read only to tell a compiled program (read as empty) from a script. Default 1,000,000. */
   fileCap?: number
+  /** True for inline interpreter code that must not count as building a file (a caller's own spawn/delete check). */
+  inlineRefuses?: (code: string) => boolean
 }
 
 const DEFAULT_PASSES = 5
@@ -280,7 +282,7 @@ export async function readScriptFiles(
   reader: FileReader,
   opts: ReadFilesOptions = {},
 ) {
-  const { passes = DEFAULT_PASSES, fileCap = DEFAULT_FILE_CAP, ...walk } = opts
+  const { passes = DEFAULT_PASSES, fileCap = DEFAULT_FILE_CAP, inlineRefuses, ...walk } = opts
   let completed = 0
   for (let pass = 0; pass <= passes; pass++) {
     const { wanted, named, recipes, interpreted, modules, hidden } = unreadFiles(script, walk)
@@ -291,7 +293,7 @@ export async function readScriptFiles(
       calls,
       [...hidden, ...wanted, ...named, ...interpreted],
       script,
-      onDisk,
+      { read: onDisk, inlineRefuses },
     )
     const stillHidden = hidden.filter((p) => !built.has(p))
     if (stillHidden.length > 0) {

@@ -13,6 +13,7 @@ export type Reader = (path: string) => Promise<string | undefined>
 interface Ctx {
   calls: Call[]
   read: Reader
+  inlineRefuses?: ((code: string) => boolean) | undefined
 }
 
 // Python that runs nothing: no import, dynamic lookup, interpreter hook or os/sys/subprocess/pathlib name.
@@ -122,7 +123,11 @@ const pythonText = async (ctx: Ctx, c: Call, path: string) => {
       .map((a) => a.text),
     ...c.redirects.flatMap((r) => r.body?.text ?? []),
   ].join('\n')
-  if (c.argv.some((a) => a.value === undefined) || PY_RUNS.test(pythonCode(code))) {
+  if (
+    c.argv.some((a) => a.value === undefined) ||
+    PY_RUNS.test(pythonCode(code)) ||
+    ctx.inlineRefuses?.(code) === true
+  ) {
     return
   }
   const literals = [...code.matchAll(PY_LITERAL_TEXT)].map((m) => m[1] ?? m[2] ?? m[4] ?? '')
@@ -281,8 +286,9 @@ export async function buildFiles(
   calls: Call[],
   paths: Iterable<string>,
   script: Script,
-  read: Reader,
+  io: { read: Reader; inlineRefuses?: ((code: string) => boolean) | undefined },
 ) {
+  const { read } = io
   if (!(script.files instanceof PinnedFiles)) {
     const files = new PinnedFiles()
     for (const [k, v] of script.files ?? []) {
@@ -297,7 +303,11 @@ export async function buildFiles(
   }
   const files = script.files as PinnedFiles
   const built = new Set<string>()
-  const ctx = { calls, read: async (p: string) => files.get(p) ?? read(p) }
+  const ctx = {
+    calls,
+    read: async (p: string) => files.get(p) ?? read(p),
+    inlineRefuses: io.inlineRefuses,
+  }
   for (const path of new Set(paths)) {
     const text =
       (await boundedText(ctx, path)) ??

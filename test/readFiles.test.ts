@@ -91,6 +91,19 @@ test('a chain longer than the passes is reported unread', async () => {
   expect(unreadScripts(script).length).toBeGreaterThan(0)
 })
 
+test('a caller inline-code check rejects a built Python file', async () => {
+  const command = "python3 - <<'EOF'\nopen('/w/s.sh', 'w').write('git push')\nEOF\nbash /w/s.sh"
+  const build = async (inlineRefuses?: (code: string) => boolean) => {
+    const script = await scriptOfAsync(command, asyncParse)
+    if (!script) {
+      throw new Error('refused')
+    }
+    await readScriptFiles(script, asyncParse, memory({}), { ...WALK, inlineRefuses })
+    return pushes(script)
+  }
+  expect([await build(), await build((code) => code.includes('git push'))]).toEqual([true, false])
+})
+
 test('an ELF file over the cap reads as empty', async () => {
   const elf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3])
   const script = await readWith('bash tool', { '/w/tool': elf }, { fileCap: 4 })
