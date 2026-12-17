@@ -1,5 +1,6 @@
 // Which words of a call it writes to: redirect targets, a writer's paths, a copier's destination, an
-// in-place editor's files, an interpreter's inline script, an output flag's value.
+// in-place editor's files, an interpreter's inline script, an output flag's value. It over-reports rather than
+// misses: a writer's option words (`tee -a`) are listed with its paths, so match the result against guarded paths.
 
 import { writesRedirect } from './fileOps.ts'
 import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
