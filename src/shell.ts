@@ -4,7 +4,7 @@
 import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import { fileScriptOf } from './scriptFile.ts'
-import { aliasText, defineAliases } from './shellAlias.ts'
+import { aliasText, defineAliases, gitConfigAlias } from './shellAlias.ts'
 import { gitCommand, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
 import { completing } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
@@ -496,9 +496,17 @@ const gitAlias = (w: W, ctx: Ctx, call: Call) => {
   }
   const globals = call.argv.slice(0, verb.at)
   const inline = globals
-    .map((g) => INLINE_ALIAS.exec(g.value ?? '')?.groups)
+    .map((g, i) =>
+      globals[i - 1]?.value === '--config-env'
+        ? undefined
+        : INLINE_ALIAS.exec(g.value ?? '')?.groups,
+    )
     .findLast((g) => g?.name?.toLowerCase() === name)?.value
-  const value = inline ?? w.script.env?.gitAliases?.get(name)
+  const value =
+    inline ??
+    gitConfigAlias(call, globals, name) ??
+    ctx.scope.aliases.get(`git alias.${name}`) ??
+    w.script.env?.gitAliases?.get(name)
   if (value === undefined) {
     return
   }

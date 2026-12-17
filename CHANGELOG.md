@@ -7,6 +7,7 @@
 - A walk read with a nested text unparsed is no longer replayed after the text parses; the kept walk now follows which nested texts parsed, and the `tools` array itself (changed in place, reassigned, or a fresh `[rgit, gate]` per read), compared against a snapshot instead of a stringified key, so a repeat walk of a long script file is cheaper.
 - The README parse snippet sets `maxBuffer` (the default 1 MiB failed near 4.5 KB of command) and passes the dialect on to shfmt.
 - `sudo NAME=value cmd` and `env - cmd` read `cmd` as the command, not `NAME=value` or `-`.
+- git aliases are read from `git config alias.X VALUE`, `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` and `--config-env`; `--attr-source` and `--shallow-file` take their value.
 - The `gate` rule skips the values of `--skip` and `--result`.
 - `ToolRule.gitLike` takes `pushVerbs`: `isPush` reads `rgit land` and `rgit release` as pushes, and `rgit push`, a verb rgit does not have, as none.
 

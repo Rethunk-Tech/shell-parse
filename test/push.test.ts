@@ -194,3 +194,18 @@ test('sudo skips NAME=value words and env reads a lone - as -i', () => {
     expect([c, pushes(c)]).toEqual([c, true])
   }
 })
+
+test('git value options, and aliases from git config, GIT_CONFIG_* and --config-env', () => {
+  for (const c of [
+    'git --attr-source HEAD push',
+    'git --shallow-file f push',
+    'git config alias.p push; git p',
+    'git config --global alias.P push && git p',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p',
+    'P=push git --config-env=alias.p=P p',
+    'P=push git --config-env alias.p=P p',
+  ]) {
+    expect([c, pushes(c)]).toEqual([c, true])
+  }
+  expect(pushes('git config alias.p log; git p')).toBe(false)
+})

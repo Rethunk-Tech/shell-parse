@@ -18,6 +18,8 @@ const GIT_VALUE_OPTS = new Set([
   '--work-tree',
   '--namespace',
   '--config-env',
+  '--attr-source',
+  '--shallow-file',
 ])
 // The verb of a git call, or of a program the walk's tools name as a git front end.
 export const gitVerb = (call: Call) => {
