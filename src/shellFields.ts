@@ -12,10 +12,11 @@ export const splits = (text: string, ifs: string | undefined) =>
 // The words a variable of known value splits into at the default IFS; none are known for any other IFS.
 export const knownFields = (text: string, ifs: string | undefined) =>
   ifs === undefined && !text.includes(DYN) ? text.split(WHITESPACE).filter(Boolean) : undefined
-// `$@` and `$*` in a function: the call site's words, one field each (`"$*"` joins them into one); a word only the
-// run knows, or an unquoted one that would split again, leaves the value to the run.
+// `$@` and `$*` in a function: the call site's words, one field each (`"$*"` joins them into one). Quoted, a word
+// only the run knows stays one field of unknown value; unquoted, it or a word that would split again leaves the
+// value to the run.
 export const positionalAll = (given: string[], star: boolean, quoted: boolean) => {
-  if (given.some((g) => g.includes(DYN) || (!quoted && splits(g, undefined)))) {
+  if (!quoted && given.some((g) => g.includes(DYN) || splits(g, undefined))) {
     return
   }
   const fields = star && quoted ? [given.join(' ')] : given
@@ -33,9 +34,9 @@ export const fieldsOf = (wd: Word): Word[] => {
     : fields.map((f) => ({
         ...wd,
         text: f,
-        value: f,
+        value: f.includes(DYN) ? undefined : f,
         splits: false,
         fields: undefined,
-        script: { text: f, base: undefined },
+        script: { text: f.includes(DYN) ? wd.raw : f, base: undefined },
       }))
 }

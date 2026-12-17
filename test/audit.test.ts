@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { commandsOf, scriptOf, scriptOfAsync } from '../src/shell.ts'
-import { gitVerb } from '../src/shellCall.ts'
+import { gitVerb, parsesOnly } from '../src/shellCall.ts'
 import { plainTree } from '../src/shellComplete.ts'
 import type { Call, Script, WalkOptions } from '../src/shellNodes.ts'
 import { calls, parse, sh, TOOLS } from './parse.ts'
@@ -185,4 +185,23 @@ test('the directory after a cd that may not have run is unknown', () => {
   expect(cwdOfLast('for d in a b; do cd /$d; done; rm y')).toBe('/b')
   expect(cwdOfLast('env cd /tmp; rm x')).toBe('/s')
   expect(cwdOfLast('command cd /tmp; rm x')).toBe('/tmp')
+})
+
+test('"$@" runs the call-site program even when a later argument is only known at run', () => {
+  const names = (c: string) => calls(c).map((x) => x.name)
+  expect(names('t(){ "$@" >/dev/null; }; for d in /a $big; do t git -C $d status; done')).toContain(
+    'git',
+  )
+  expect(pushes('t(){ "$@"; }; t git -C $d push')).toBe(true)
+  expect(names('t(){ "$@"; }; t $x push')).not.toContain('git')
+})
+
+test('a shell told only to parse is parsesOnly', () => {
+  const only = (c: string) =>
+    parsesOnly(calls(c).find((x) => x.name === 'bash' || x.name === 'sh') as Call)
+  expect(only('bash -n $f')).toBe(true)
+  expect(only('bash -en x.sh')).toBe(true)
+  expect(only('sh -o noexec x.sh')).toBe(true)
+  expect(only('bash x.sh')).toBe(false)
+  expect(only('bash -c "echo n"')).toBe(false)
 })

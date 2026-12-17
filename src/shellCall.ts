@@ -65,6 +65,21 @@ export const readsStdin = (call: Call, args: Word[]) =>
   call.name === 'at' ||
   call.name === 'batch' ||
   ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))
+const NOEXEC_CLUSTER = /^-[a-z]*n/u
+// A shell told only to parse (`bash -n FILE`, `sh -o noexec -c TEXT`): nothing it reads runs.
+export const parsesOnly = (call: Call) => {
+  if (!SHELLS.has(call.name)) {
+    return false
+  }
+  const args = call.argv.slice(1)
+  return args
+    .slice(0, shellFlags(args).i)
+    .some(
+      (a, k, flags) =>
+        NOEXEC_CLUSTER.test(a.value ?? '') ||
+        (a.value === 'noexec' && flags[k - 1]?.value === '-o'),
+    )
+}
 export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'rbash'])
 // Before the script name, -c runs its argument instead and -n (or -o noexec) only parses: no script file runs.
 const NO_FILE = /^-[a-z]*[cn]/u
