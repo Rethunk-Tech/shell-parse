@@ -11,15 +11,17 @@ export function* completing(
   missingOf: (script: Script) => Set<string>,
 ): Generator<string, Script, Node | undefined> {
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const missing = missingOf(script)
-    for (const t of missing) {
+    // A text already asked for stays as its parse left it (undefined when it did not parse).
+    const fresh = [...missingOf(script)].filter((t) => !script.nested.has(t))
+    for (const t of fresh) {
       script.nested.set(t, yield t)
     }
-    if (missing.size === 0) {
-      return script
+    if (fresh.length === 0) {
+      break
     }
   }
-  // Past the pass cap the rest is unreadable, which a consumer should treat as unparsed rather than clean.
+  // What the walk still wants is unreadable (it did not parse, or the walk cut it at its depth cap), which a
+  // consumer should treat as unparsed rather than clean.
   for (const t of missingOf(script)) {
     script.nested.set(t, undefined)
   }

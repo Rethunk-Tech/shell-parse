@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { gitVerb } from '../src/shellCall.ts'
 import type { Call } from '../src/shellNodes.ts'
-import { calls } from './parse.ts'
+import { scriptOf } from '../src/shell.ts'
+import { calls, parse, TOOLS } from './parse.ts'
 
 const pushes = (c: string) => calls(c).some(isPush)
 
@@ -53,4 +54,19 @@ test("echo -e and printf %b read \\0nnn octal, $'..' stops at a NUL, and a shell
     expect([c, calls(c).at(-1)?.opaqueStdin]).toEqual([c, true])
   }
   expect(calls('sh < ./x.sh').at(-1)?.opaqueStdin).toBe(false)
+})
+
+test('completion asks for a nested text once, even when it does not parse', () => {
+  const asked: string[] = []
+  const script = scriptOf(
+    `tmux send-keys "it's" Enter`,
+    (t) => {
+      asked.push(t)
+      return parse(t)
+    },
+    undefined,
+    { tools: TOOLS },
+  )
+  expect(script).toBeDefined()
+  expect(new Set(asked).size).toBe(asked.length)
 })
