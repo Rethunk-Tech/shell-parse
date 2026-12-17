@@ -15,7 +15,7 @@ import {
   dropUncalled,
   setsAllexport,
 } from './shellExport.ts'
-import { fieldsOf } from './shellFields.ts'
+import { braceExpand, fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
   CALLS_CUT,
@@ -216,11 +216,19 @@ const ifClause = (w: W, ctx: Ctx, n: Node | undefined) => {
     }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
+// A written-out brace list in a for item (`d{1,2}`, never a quoted one) is the words it stands for.
+const QUOTED_OR_EXPANDING = /['"\\$`]/u
+const braced = (item: Word): Word[] => {
+  const out = QUOTED_OR_EXPANDING.test(item.raw) ? undefined : braceExpand(item.raw)
+  return out
+    ? out.map((v) => ({ ...item, raw: v, text: v, value: v, script: { text: v, base: undefined } }))
+    : [item]
+}
 const forClause = (w: W, ctx: Ctx, cmd: Node) => {
   const loop = one(cmd, 'Loop')
   const body = many(cmd, 'Do')
   const name = str(one(loop, 'Name'), 'Value')
-  const items = many(loop, 'Items').flatMap((i) => fieldsOf(word(w, ctx, i)))
+  const items = many(loop, 'Items').flatMap((i) => fieldsOf(word(w, ctx, i)).flatMap(braced))
   const literal =
     one(loop, 'InPos') !== undefined &&
     items.length > 0 &&
@@ -470,7 +478,13 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     if (allexport !== undefined) {
       ctx.scope.allexport = allexport
     }
-    if (changesPositionals(args)) {
+    if (args[0]?.value === '--') {
+      // `set -- $x` with a known x sets the positional parameters to its words.
+      const rest = args.slice(1)
+      ctx.scope.positional = rest.every((a) => a.value !== undefined && !unquotedGlob(a))
+        ? rest.map((a) => a.value as string)
+        : undefined
+    } else if (changesPositionals(args)) {
       ctx.scope.positional = undefined
     }
   } else if (call.name === 'shift' || call.name === 'shopt') {

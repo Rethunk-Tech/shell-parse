@@ -205,3 +205,25 @@ test('a shell told only to parse is parsesOnly', () => {
   expect(only('bash x.sh')).toBe(false)
   expect(only('bash -c "echo n"')).toBe(false)
 })
+
+test('set -- with known words sets the positional parameters', () => {
+  const last = (c: string) =>
+    calls(c)
+      .at(-1)
+      ?.argv.map((a) => a.value)
+  expect(last('x="a b"; set -- $x; rm /t/$2')).toEqual(['rm', '/t/b'])
+  expect(last('for x in "p q"; do set -- $x; rm /t/$1; done')).toEqual(['rm', '/t/p'])
+  expect(last('set -- $UNKNOWN; rm /t/$1')).toEqual(['rm', undefined])
+  expect(last('set -- *.c; rm /t/$1')).toEqual(['rm', undefined])
+})
+
+test('a for over a brace list runs its body once per word', () => {
+  const rms = (c: string) =>
+    calls(c)
+      .filter((x) => x.name === 'rm')
+      .map((x) => x.argv[1]?.value)
+  expect(rms('for d in /t/a{1,2}b /t/c; do rm $d; done')).toEqual(['/t/a1b', '/t/a2b', '/t/c'])
+  expect(rms('for d in /t/{1..3}; do rm $d; done')).toEqual(['/t/1', '/t/2', '/t/3'])
+  expect(rms('for d in "/t/{x,y}"; do rm $d; done')).toEqual([undefined])
+  expect(rms('for d in /t/{a,{b,c}}; do rm $d; done')).toEqual(['/t/a', '/t/b', '/t/c'])
+})

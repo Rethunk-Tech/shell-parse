@@ -359,11 +359,13 @@ test('option-only set preserves positional assignments and branch pruning', () =
   expect(withFiles('bash s/k.sh /var/tmp/src /var/tmp/out', { '/s/s/k.sh': body })).not.toContain(
     'touch /wrong',
   )
-  for (const set of ['set --', 'set -e -- new', 'set -o pipefail new', 'set "$X"']) {
+  for (const set of ['set -e -- new', 'set -o pipefail new', 'set "$X"']) {
     expect(withFiles('bash s/k.sh old', { '/s/s/k.sh': `${set}; echo "$1"` })).toContain(
       `echo ${DYN}`,
     )
   }
+  // `set --` with no words empties them.
+  expect(withFiles('bash s/k.sh old', { '/s/s/k.sh': 'set --; echo "$1"' })).toContain('echo ')
 })
 
 test('a command substitution of cds then pwd is the directory reached; anything else stays computed', () => {

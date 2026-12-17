@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `set -- $x` with known words sets the positional parameters (`set --` empties them), and a `for` over a written-out brace list (`d in /t/a{1,2}`) runs its body once per word, so `$2` and `$d` name the paths they hold.
 - `"$@"` as a program word runs the call-site program when a later argument is only known at run (`t git -C $d status`); `parsesOnly(call)` says a shell was told only to parse (`bash -n FILE`), so a consumer need not treat its script as run.
 - A directory changed by a command that may not have run (after `&&` or `||`, in an `if`, `case` or loop body) is unknown afterwards, and `env cd`, `sudo cd` and the like change nothing: `false && cd /tmp; rm x` no longer reads `/tmp`.
 - A walk read with a nested text unparsed is no longer replayed after the text parses; the kept walk now follows which nested texts parsed, and the `tools` array itself (changed in place, reassigned, or a fresh `[rgit, gate]` per read), compared against a snapshot instead of a stringified key, so a repeat walk of a long script file is cheaper.
