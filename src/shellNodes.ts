@@ -239,7 +239,8 @@ export interface Call {
 export interface ToolRule {
   name: string
   // A git front end: its words are git's, and these global options take the next word as their value.
-  gitLike?: { valueOpts: ReadonlySet<string> }
+  // `pushVerbs` are the verbs that send commits; the front end's own `push` is a push only when listed.
+  gitLike?: { valueOpts: ReadonlySet<string>; pushVerbs?: ReadonlySet<string> }
   // The command texts the program runs from its own arguments (those after its name).
   pieces?: (args: Word[]) => Piece[]
 }

@@ -17,7 +17,8 @@ test('rgit reads as git only when the script is read with its rule', () => {
   expect(calls('rgit push').some(isPush)).toBe(false)
   expect(calls('rgit -C /r push').map((c) => gitVerb(c))).toEqual([undefined])
   expect(calls('rgit -C /r push', TOOLS).map((c) => gitVerb(c)?.verb)).toEqual(['push'])
-  expect(calls('rgit push', TOOLS).some(isPush)).toBe(true)
+  expect(calls('rgit land', TOOLS).some(isPush)).toBe(true)
+  expect(calls('rgit push', TOOLS).some(isPush)).toBe(false)
 })
 
 test('gate hands its command on only when the script is read with its rule', () => {

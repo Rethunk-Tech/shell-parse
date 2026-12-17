@@ -27,7 +27,7 @@ import { scriptOf } from '@rethunk/shell-parse/shell'
 import { gate } from '@rethunk/shell-parse/tools/gate'
 import { rgit } from '@rethunk/shell-parse/tools/rgit'
 
-const script = scriptOf('rgit push', parse, undefined, { tools: [rgit, gate] })
+const script = scriptOf('rgit land', parse, undefined, { tools: [rgit, gate] })
 ```
 
 Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It reads the trees of shfmt 3.7 and newer; `${VAR:-d}` defaults resolve with 3.13 or newer (`scripts/shfmt` pins the tested release).

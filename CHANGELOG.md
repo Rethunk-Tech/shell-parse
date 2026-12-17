@@ -8,6 +8,7 @@
 - The README parse snippet sets `maxBuffer` (the default 1 MiB failed near 4.5 KB of command) and passes the dialect on to shfmt.
 - `sudo NAME=value cmd` and `env - cmd` read `cmd` as the command, not `NAME=value` or `-`.
 - The `gate` rule skips the values of `--skip` and `--result`.
+- `ToolRule.gitLike` takes `pushVerbs`: `isPush` reads `rgit land` and `rgit release` as pushes, and `rgit push`, a verb rgit does not have, as none.
 
 ## [0.4.0] - 2026-12-17
 

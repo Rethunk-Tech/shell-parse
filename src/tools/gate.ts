@@ -1,4 +1,4 @@
-// The `gate` command runner as a tool rule: pass it in `WalkOptions.tools` to read the command gate runs.
+// The `gate` command runner as a tool rule: pass it as `scriptOf`'s fourth argument, `{ tools: [gate] }`, to read the command gate runs.
 import { handedRaw } from '../runners.ts'
 import type { Piece, ToolRule, Word } from '../shellNodes.ts'
 
