@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Changed
 
 - **Breaking:** `rgit` and `gate` are no longer built in. Read the script with `scriptOf(text, parse, env, { tools: [rgit, gate] })` (`tools/rgit`, `tools/gate`) to read `rgit` as git and the command `gate` runs; `READ_ONLY_RGIT` moved to `tools/rgit`. A script read without them sees `rgit push` and `gate git push` as plain programs, not pushes. `Script.tools` and `Call.tool` carry the rules, and `ToolRule` lets a consumer add its own.
