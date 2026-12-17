@@ -290,11 +290,11 @@ const chainCalls = (stmts: Node[]): Node[] | undefined => {
   return out
 }
 // `cd PATH && pwd`: the directory a chain of one-operand cds then a plain pwd reaches.
-const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): string | undefined => {
+const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: boolean } => {
   const calls = chainCalls(stmts)
   const last = calls?.pop()
   if (!(calls?.length && last)) {
-    return undefined
+    return { walked: false }
   }
   const [pwd, ...flags] = many(last, 'Args').map(literalOf)
   const plainCd = (c: Node) => {
@@ -307,18 +307,19 @@ const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): string | undefined => {
     )
   }
   if (pwd !== 'pwd' || !flags.every((f) => f === '-P' || f === '-L') || !calls.every(plainCd)) {
-    return undefined
+    return { walked: false }
   }
   const inner = substCtx(ctx)
   w.stmts(inner, stmts)
   const cwd = inner.scope.cwd
-  return cwd?.includes(DYN) === false ? cwd : undefined
+  return { value: cwd?.includes(DYN) === false ? cwd : undefined, walked: true }
 }
 const cmdSubst = (w: W, ctx: Ctx, p: Node): Val => {
   const stmts = many(p, 'Stmts')
   const pwd = cdPwdValue(w, ctx, stmts)
-  if (pwd !== undefined) {
-    return { text: pwd, expands: true, subst: true }
+  if (pwd.walked) {
+    // The chain was walked to find its directory: walking it again would run its substitutions twice.
+    return { text: pwd.value ?? DYN, expands: true, subst: true }
   }
   const inner = substCtx(ctx)
   const [only] = stmts
@@ -442,7 +443,11 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
 const literalItems = (w: W, ctx: Ctx, a: Node) => {
   const words = many(one(a, 'Array'), 'Elems').map((e) => {
     const v = one(e, 'Value')
-    return v && !one(e, 'Index') ? word(w, ctx, v) : undefined
+    const indexed = one(e, 'Index') !== undefined
+    if (indexed) {
+      anyIn(w, ctx, e)
+    }
+    return v && !indexed ? word(w, ctx, v) : undefined
   })
   return words.every((x) => x?.value !== undefined && !x.splits && !GLOB.test(x.raw))
     ? words.map((x) => x?.value ?? '')
@@ -461,14 +466,16 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
       continue
     }
     ctx.scope.arrays?.delete(name)
-    const items = one(a, 'Array') && a.Append !== true ? literalItems(w, ctx, a) : undefined
+    const arrayWalked = one(a, 'Array') !== undefined && a.Append !== true
+    const items = arrayWalked ? literalItems(w, ctx, a) : undefined
     if (items) {
       ctx.scope.arrays ??= new Map()
       ctx.scope.arrays.set(name, items)
       bound.set(name, DYN)
     } else if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
       evaluated(w, ctx, one(a, 'Index'))
-      anyIn(w, ctx, a)
+      // A literal-array attempt walked the elements already.
+      anyIn(w, ctx, arrayWalked ? one(a, 'Index') : a)
       bound.set(name, DYN)
     } else {
       bound.set(name, value ? word(w, ctx, value).text : '')

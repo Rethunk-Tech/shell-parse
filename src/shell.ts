@@ -18,10 +18,12 @@ import {
 import { fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
+  CALLS_CUT,
   type Call,
   type Dialect,
   DYN,
   fromNestedKey,
+  MAX_CALLS,
   many,
   type Node,
   nestedKey,
@@ -76,6 +78,11 @@ function stmtsIn(w: W, ctx: Ctx, stmts: Node[]) {
   }
 }
 function stmt(w: W, ctx: Ctx, s: Node): Call | undefined {
+  if (w.out.calls.length >= MAX_CALLS) {
+    // Past the cap the rest of the script is unread, like a text that did not parse.
+    w.script.nested.set(CALLS_CUT, undefined)
+    return
+  }
   const c = s.Background === true ? { ...ctx, background: true, scope: cloneScope(ctx.scope) } : ctx
   const own = many(s, 'Redirs').map((r) => redirect(w, c, r))
   const cmd = one(s, 'Cmd')

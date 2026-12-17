@@ -58,6 +58,10 @@ export const parseJson = (json: string) => {
   return isNode(v) && v.Type === 'File' ? v : undefined
 }
 
+// The calls a walk records before it stops, and the Script.nested entry (always undefined) that says it stopped.
+export const MAX_CALLS = 30_000
+export const CALLS_CUT = '\u0000calls'
+
 // A value only the run knows: a variable never bound in the command, a substitution's output.
 export const DYN = '\u0000'
 // $!, the PID of a job this command started.

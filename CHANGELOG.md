@@ -21,6 +21,7 @@
 - `scriptOf`, `scriptOfAsync` (a `walk` field of the fourth argument) and `completeAsync` (a third argument) take the `WalkOptions` the consumer reads with, so completion parses the nested texts that walk derives (`eval git -C ~ push` with `home`, `bash -c "$CMD"` with `vars`) instead of leaving them unread.
 - Array subscripts, `${v:x}` offsets, `unset` and `test -v` operands are evaluated as arithmetic, so a `$(...)` they hold runs.
 - A sourced file runs with the caller's names and directory (its assignments and `cd` carry on), and `printf -v`, `${x:=d}`, `declare -n` and `read -a` forget the names they may rebind.
+- A walk records at most 30,000 calls (`MAX_CALLS`) and then sets `Script.nested` entry `CALLS_CUT` to `undefined`, so a script of nested loops or substitutions no longer multiplies work without bound; array elements and `$(cd .. && pwd)` chains are walked once, not twice.
 - A command with non-ASCII whitespace (a no-break space) no longer shifts the byte offsets, which hid a nested `bash -c "git push"`.
 
 ## [0.4.0] - 2026-12-17

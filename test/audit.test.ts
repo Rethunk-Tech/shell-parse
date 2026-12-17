@@ -132,3 +132,18 @@ test('a sourced file runs in the caller scope, and printf -v, x:=, declare -n an
   expect(verbOf('x=status; declare -n r=x; r=push; git $x')).toBeUndefined()
   expect(verbOf(`a=(status push); read -a a; git "\${a[@]}"`)).toBeUndefined()
 })
+
+test('a walk is capped in calls and marks the script unread past it; substitutions are walked once', () => {
+  const items = Array.from({ length: 16 }, (_, i) => i).join(' ')
+  const loops = `for a in ${items}; do for b in ${items}; do for c in ${items}; do for d in ${items}; do git status; done; done; done; done`
+  const script = sh(loops)
+  const cs = commandsOf(script, { cwd: '/s' })
+  expect(cs.length).toBeLessThanOrEqual(30_001)
+  expect([...script.nested.values()].includes(undefined)).toBe(true)
+  expect(calls('a=($(git push) $x)').filter(isPush).length).toBe(1)
+  let cd = '"$X"'
+  for (let i = 0; i < 10; i++) {
+    cd = `"$(cd ${cd} && pwd)"`
+  }
+  expect(calls(`echo ${cd}`).length).toBeLessThan(100)
+})
