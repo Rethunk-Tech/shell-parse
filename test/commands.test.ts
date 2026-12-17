@@ -827,7 +827,7 @@ test('a script file run by a shell or by path gets its $1.. and "$@" from the ca
   const body = 'echo "$1" "$2" "$@"'
   expect(withFiles('bash x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
   expect(withFiles('./x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
-  expect(withFiles('bash x.sh A "$X"', { '/s/x.sh': body })).toContain(`echo A ${DYN} ${DYN}`)
+  expect(withFiles('bash x.sh A "$X"', { '/s/x.sh': body })).toContain(`echo A ${DYN} A ${DYN}`)
   expect(withFiles('source x.sh A', { '/s/x.sh': 'echo "$1"' })).toContain(`echo ${DYN}`)
 })
 
