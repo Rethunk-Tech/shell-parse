@@ -494,12 +494,13 @@ const nest = (
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const key = nestedKey(piece.text, dialect)
+  // A text that runs itself (a script file naming its own path) repeats what the walk is reading.
+  if (w.chain.includes(key)) {
+    return
+  }
   if (ctx.depth >= MAX_DEPTH) {
-    // Cut here, so completion marks the text unparsed instead of reading it as clean. A text that holds itself
-    // adds nothing the walk has not read.
-    if (!w.chain.includes(key)) {
-      w.out.missing.add(key)
-    }
+    // Cut here, so completion marks the text unparsed instead of reading it as clean.
+    w.out.missing.add(key)
     return
   }
   const file = w.script.nested.get(key)
