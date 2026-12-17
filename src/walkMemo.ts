@@ -4,13 +4,46 @@ import type { Ctx, W } from './shellWords.ts'
 
 // A walk depends only on its script and options, and a consumer walks one command many times (each check,
 // each completion pass); a long script costs a tenth of a second a walk, so a repeat is served from here.
-// The key holds every input that changes between walks: the nested and file maps only grow, and the walk
-// itself records the files the command writes, so the key is taken after it. A file edited in place is a
-// new key: its contents, not just its count, are part of it.
+// What a walk read is kept as a snapshot and compared on each call, with no key built: the nested map (which
+// texts parsed, not how many), the script files, and the tools. The nested and file maps only grow, and the
+// walk itself records the files the command writes, so the snapshot is taken after it. A file edited in place
+// differs: its contents, not just its count, are compared.
+interface Seen {
+  vars: string
+  nested: Map<string, boolean>
+  files: Map<string, string>
+  unknown: Set<string>
+  copies: Map<string, string>
+  tools: readonly object[]
+}
+const snapshot = (script: Script, opts: WalkOptions): Seen => ({
+  vars: JSON.stringify(opts.vars),
+  nested: new Map([...script.nested].map(([k, v]) => [k, v !== undefined])),
+  files: new Map(script.files),
+  unknown: new Set(script.unknown),
+  copies: new Map(script.copies),
+  tools: [...(script.tools ?? [])],
+})
+const sameMap = <V>(a: Map<string, V>, b: Map<string, V> | undefined) =>
+  a.size === (b?.size ?? 0) && [...a].every(([k, v]) => b?.get(k) === v)
+const unchanged = (seen: Seen, script: Script, opts: WalkOptions) => {
+  const tools = script.tools ?? []
+  return (
+    seen.vars === JSON.stringify(opts.vars) &&
+    seen.tools.length === tools.length &&
+    seen.tools.every((t, i) => t === tools[i]) &&
+    seen.nested.size === script.nested.size &&
+    [...script.nested].every(([k, v]) => seen.nested.get(k) === (v !== undefined)) &&
+    sameMap(seen.files, script.files) &&
+    seen.unknown.size === (script.unknown?.size ?? 0) &&
+    [...seen.unknown].every((k) => script.unknown?.has(k)) &&
+    sameMap(seen.copies, script.copies)
+  )
+}
 const walkKey = (script: Script, opts: WalkOptions) =>
   JSON.stringify([
     opts.vars,
-    script.nested.size,
+    [...script.nested].map(([k, v]) => [k, v !== undefined]),
     [...(script.files ?? [])],
     [...(script.unknown ?? [])],
     [...(script.copies ?? [])],
@@ -43,11 +76,10 @@ const envKey = (env: ShellEnv | undefined) =>
 const keptKey = (script: Script, opts: WalkOptions, key: string) =>
   JSON.stringify([
     script.text,
-    [...(script.files ?? [])],
     opts.cwd,
     opts.home,
     idOf(opts.known),
-    idOf(script.tools),
+    (script.tools ?? []).map(idOf),
     envKey(script.env),
     key,
   ])
@@ -81,7 +113,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
   walk: (script: Script, opts: WalkOptions) => T,
 ) => {
   interface Walked {
-    key: string
+    seen: Seen
     env: ShellEnv | undefined
     out: T
   }
@@ -94,7 +126,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
     byKnown.set(opts.known, byPlace)
     const place = JSON.stringify([opts.cwd, opts.home])
     const hit = byPlace.get(place)
-    if (hit && hit.env === script.env && hit.key === walkKey(script, opts)) {
+    if (hit && hit.env === script.env && unchanged(hit.seen, script, opts)) {
       return hit.out
     }
     const kept = script.files?.size ? keptKey(script, opts, walkKey(script, opts)) : undefined
@@ -103,7 +135,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
       recent.delete(kept as string)
       recent.set(kept as string, seen)
       replay(script, seen.added)
-      byPlace.set(place, { key: walkKey(script, opts), env: script.env, out: seen.out })
+      byPlace.set(place, { seen: snapshot(script, opts), env: script.env, out: seen.out })
       return seen.out
     }
     const before = sizes(script)
@@ -114,7 +146,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
         recent.delete(recent.keys().next().value as string)
       }
     }
-    byPlace.set(place, { key: walkKey(script, opts), env: script.env, out })
+    byPlace.set(place, { seen: snapshot(script, opts), env: script.env, out })
     return out
   }
 }
@@ -179,7 +211,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       [...(scope.arrays ?? [])],
     ],
     [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
-    [w.opts.cwd, w.opts.home, idOf(w.opts.known), idOf(w.script.tools), keptEnv(w.script.env)],
+    [w.opts.cwd, w.opts.home, idOf(w.opts.known), (w.script.tools ?? []).map(idOf), keptEnv(w.script.env)],
   ])
 }
 const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
