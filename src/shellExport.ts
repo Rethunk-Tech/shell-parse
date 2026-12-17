@@ -150,9 +150,14 @@ const mayRunAnyFunction = (c: Call) =>
   c.name === 'eval' ||
   ((c.name === 'source' || c.name === '.') && c.argv[1]?.value === undefined) ||
   (SETS_FUNCTION_ATTRS.has(c.name) && c.argv.some((a) => FUNCTION_FLAG.test(a.raw)))
+// Functions the shell itself calls (bash's not-found handler, zsh's hook functions and TRAP handlers).
+const HOOK_FUNCTION =
+  /^(?:command_not_found_handl[er]|precmd|preexec|chpwd|periodic|zshaddhistory|zshexit|TRAP[A-Z0-9]+)$/u
 // A function no word of the run names never runs, so the calls its definition walk guessed are dropped.
 export const dropUncalled = (w: W) => {
-  const open = (definedIn.get(w) ?? []).filter((d) => definitionCalls.has(d.body))
+  const open = (definedIn.get(w) ?? []).filter(
+    (d) => definitionCalls.has(d.body) && !HOOK_FUNCTION.test(d.name),
+  )
   if (open.length === 0 || w.out.calls.some(mayRunAnyFunction)) {
     return
   }

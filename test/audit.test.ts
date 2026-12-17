@@ -13,3 +13,8 @@ test('a naked declaration argument runs the substitution it holds', () => {
     expect([c, pushes(c)]).toEqual([c, true])
   }
 })
+
+test('a shell-invoked hook function keeps its definition calls though nothing names it', () => {
+  expect(pushes('command_not_found_handle() { git push --force; }; xyzzy')).toBe(true)
+  expect(pushes('f() { git push; }; echo hi')).toBe(false)
+})
