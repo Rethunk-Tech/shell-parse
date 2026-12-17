@@ -2,8 +2,17 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+### Changed
+
+- **Breaking:** `rgit` and `gate` are no longer built in. Read the script with `scriptOf(text, parse, env, { tools: [rgit, gate] })` (`tools/rgit`, `tools/gate`) to read `rgit` as git and the command `gate` runs; `READ_ONLY_RGIT` moved to `tools/rgit`. A script read without them sees `rgit push` and `gate git push` as plain programs, not pushes. `Script.tools` and `Call.tool` carry the rules, and `ToolRule` lets a consumer add its own.
+- The package ships compiled JavaScript and declarations (`dist`, imported as `@rethunk/shell-parse/shell`) beside the TypeScript sources, so a Node consumer installed with pnpm or npm can import it; `@rethunk/shell-parse/src/*.ts` is unchanged.
+
 ### Fixed
 
+- Option-only `set` preserves known positional parameters for assignments and branch pruning.
+- Known positional comparisons and literal case arms skip impossible branches; unknown tests and patterns remain conservative.
 - `set -- $x` with known words sets the positional parameters (`set --` empties them), and a `for` over a written-out brace list (`d in /t/a{1,2}`) runs its body once per word, so `$2` and `$d` name the paths they hold.
 - `"$@"` as a program word runs the call-site program when a later argument is only known at run (`t git -C $d status`); `parsesOnly(call)` says a shell was told only to parse (`bash -n FILE`), so a consumer need not treat its script as run.
 - `shift [N]` drops the leading positional parameters of a function (`t(){ n=$1; shift; "$@"; }`), so `"$@"` names the call-site program.
@@ -28,18 +37,6 @@
 - A sourced file runs with the caller's names and directory (its assignments and `cd` carry on), and `printf -v`, `${x:=d}`, `declare -n` and `read -a` forget the names they may rebind.
 - A walk records at most 100,000 calls (a 68 KB harness script is 8,000 per run) (`MAX_CALLS`) and then sets `Script.nested` entry `CALLS_CUT` to `undefined`, so a script of nested loops or substitutions no longer multiplies work without bound; array elements and `$(cd .. && pwd)` chains are walked once, not twice.
 - A command with non-ASCII whitespace (a no-break space) no longer shifts the byte offsets, which hid a nested `bash -c "git push"`.
-
-## [0.4.0] - 2026-12-17
-
-### Changed
-
-- **Breaking:** `rgit` and `gate` are no longer built in. Read the script with `scriptOf(text, parse, env, { tools: [rgit, gate] })` (`tools/rgit`, `tools/gate`) to read `rgit` as git and the command `gate` runs; `READ_ONLY_RGIT` moved to `tools/rgit`. A script read without them sees `rgit push` and `gate git push` as plain programs, not pushes. `Script.tools` and `Call.tool` carry the rules, and `ToolRule` lets a consumer add its own.
-- The package ships compiled JavaScript and declarations (`dist`, imported as `@rethunk/shell-parse/shell`) beside the TypeScript sources, so a Node consumer installed with pnpm or npm can import it; `@rethunk/shell-parse/src/*.ts` is unchanged.
-
-### Fixed
-
-- Option-only `set` preserves known positional parameters for assignments and branch pruning.
-- Known positional comparisons and literal case arms skip impossible branches; unknown tests and patterns remain conservative.
 
 ## [0.3.0] - 2026-12-15
 
