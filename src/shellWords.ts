@@ -194,6 +194,11 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
     evaluated(w, ctx, { Type: 'ParamExp', Param: one(p, 'Param') })
   }
   const pname = str(one(p, 'Param'), 'Value') ?? ''
+  // `${x:=d}` and `${x=d}` may assign x.
+  if (exp?.Op === ':=' || exp?.Op === '=') {
+    ctx.scope.env.set(pname, DYN)
+    ctx.scope.arrays?.delete(pname)
+  }
   const all = arrayAll(ctx, p, pname)
   if (all) {
     return positionalAll(all, rawOp(p) === '*', quoted) ?? { ...dyn(false), splits: true }

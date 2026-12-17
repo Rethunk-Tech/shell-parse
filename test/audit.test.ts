@@ -112,3 +112,23 @@ test('subscripts, offsets, unset and test -v operands and declare -i values are 
 test('the [ program is not a glob', () => {
   expect(calls('[ -f x ]')[0]?.name).toBe('[')
 })
+
+test('a sourced file runs in the caller scope, and printf -v, x:=, declare -n and read -a rebind names', () => {
+  const read = (c: string, files: Record<string, string> = {}) =>
+    commandsOf(
+      scriptOf(c, parse, undefined, {
+        files: new Map(Object.entries(files)),
+        cwd: '/s',
+        tools: TOOLS,
+      }) as Script,
+      { cwd: '/s', home: '/h' },
+    )
+  const verbOf = (c: string, files?: Record<string, string>) =>
+    gitVerb(read(c, files).at(-1) as Call)?.verb
+  expect(verbOf('V=status; . x.sh; git $V', { '/s/x.sh': 'V=push\n' })).toBe('push')
+  expect(read('source x.sh; git push', { '/s/x.sh': 'cd /etc\n' }).at(-1)?.cwd).toBe('/etc')
+  expect(verbOf('V=status; printf -v V push; git $V')).toBeUndefined()
+  expect(verbOf(`x=; y=\${x:=push}; git "$x"`)).toBeUndefined()
+  expect(verbOf('x=status; declare -n r=x; r=push; git $x')).toBeUndefined()
+  expect(verbOf(`a=(status push); read -a a; git "\${a[@]}"`)).toBeUndefined()
+})

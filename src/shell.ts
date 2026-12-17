@@ -271,6 +271,7 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
     case 'DeclClause':
       evaluated(w, ctx, many(cmd, 'Args'))
       bindAll(w, ctx, cmd, assignsOf(w, ctx, many(cmd, 'Args')))
+      forgetNamerefs(ctx, cmd)
       break
     default: {
       // A compound shape not named above still runs the statement lists it holds.
@@ -284,6 +285,27 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
   }
 }
 
+const NAMEREF_FLAG = /^-[a-zA-Z]*n/u
+const forget = (ctx: Ctx, name: string) => {
+  ctx.scope.env.set(name, DYN)
+  ctx.scope.arrays?.delete(name)
+}
+// `declare -n r=x`: an assignment to r later sets x, so neither name keeps a known value.
+const forgetNamerefs = (ctx: Ctx, cmd: Node) => {
+  const args = many(cmd, 'Args')
+  if (!args.some((a) => a.Naked === true && NAMEREF_FLAG.test(range(ctx, a).raw))) {
+    return
+  }
+  for (const a of args) {
+    const target = one(a, 'Value')
+    const bare = (text: string) => text.replace(SUBSCRIPT, '')
+    if (a.Naked !== true && target) {
+      forget(ctx, bare(range(ctx, target).raw))
+      forget(ctx, str(one(a, 'Name'), 'Value') ?? '')
+    }
+  }
+}
+const SUBSCRIPT = /\[.*$/u
 const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
   bindNames(w, ctx, n, assigns)
   w.out.calls.push(
@@ -378,9 +400,11 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     for (const [i, a] of args.entries()) {
       const before = args[i - 1]?.value ?? ''
       if (a.value !== undefined && NAME.test(a.value) && !READ_VALUES.has(before)) {
-        ctx.scope.env.set(a.value, DYN)
+        forget(ctx, a.value)
       }
     }
+  } else if (call.name === 'printf' && args[0]?.value === '-v') {
+    forget(ctx, (args[1]?.value ?? '').replace(SUBSCRIPT, ''))
   } else if (call.name === 'set') {
     const allexport = setsAllexport(args.map((a) => a.value))
     if (allexport !== undefined) {
@@ -465,8 +489,21 @@ const nest = (
     w.out.missing.add(key)
     return
   }
-  const scope = sameShell ? ctx.scope : cloneScope(ctx.scope, false)
-  bindScope(scope, ctx.scope, { sameShell, cwd, assigns, file: piece.file, runs, args })
+  // A sourced file runs in this shell's names and directory; the functions and aliases it defines stay its own.
+  const sourced = runs === 'source' && !sameShell
+  let scope = sameShell ? ctx.scope : cloneScope(ctx.scope, false)
+  if (sourced) {
+    scope = { ...ctx.scope, funcs: new Map(ctx.scope.funcs), aliases: new Map(ctx.scope.aliases) }
+  }
+  const bash = ctx.scope.env.get('BASH_SOURCE')
+  bindScope(scope, ctx.scope, {
+    sameShell: sameShell || sourced,
+    cwd,
+    assigns,
+    file: piece.file,
+    runs,
+    args,
+  })
   const inner = {
     ...ctx,
     src: srcOf(piece.text, piece.base),
@@ -480,6 +517,18 @@ const nest = (
   }
   const run = { ...inner, nested: true, stdin: undefined, redirects: [] }
   const walk = () => stmtsIn(w, run, many(file, 'Stmts'))
+  if (sourced) {
+    walk()
+    ctx.scope.cwd = scope.cwd
+    ctx.scope.allexport = scope.allexport
+    ctx.scope.positional = scope.positional
+    if (bash === undefined) {
+      ctx.scope.env.delete('BASH_SOURCE')
+    } else {
+      ctx.scope.env.set('BASH_SOURCE', bash)
+    }
+    return
+  }
   return piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)
 }
 // A call to an alias or a function runs what it stands for: a function's body, an alias's words.
