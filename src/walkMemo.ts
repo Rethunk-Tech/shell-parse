@@ -211,7 +211,13 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       [...(scope.arrays ?? [])],
     ],
     [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
-    [w.opts.cwd, w.opts.home, idOf(w.opts.known), (w.script.tools ?? []).map(idOf), keptEnv(w.script.env)],
+    [
+      w.opts.cwd,
+      w.opts.home,
+      idOf(w.opts.known),
+      (w.script.tools ?? []).map(idOf),
+      keptEnv(w.script.env),
+    ],
   ])
 }
 const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
