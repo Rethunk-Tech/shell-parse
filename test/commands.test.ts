@@ -727,6 +727,8 @@ test('a task runner command line is resolved the way the runner reads it', () =>
     ['make -kf x.mk ship', '/s/x.mk#ship'],
     ['just -fsub/justfile ship', '/s/sub/justfile#ship'],
     ['just -f=sub/justfile ship', '/s/sub/justfile#ship'],
+    // just refuses -d without -f, and reads -f from the cwd, not from -d.
+    ['just -d sub -f justfile ship', '/s/justfile#ship'],
     ['npm -w web run ship', '/s/package.json#ship@web'],
     ['npm rum ship', '/s/package.json#ship'],
     ['npm run-script ship', '/s/package.json#ship'],
