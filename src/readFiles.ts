@@ -17,6 +17,7 @@ import {
 import { type AsyncParse, completeAsync, type Read, scriptOfAsync } from './shell.ts'
 import { scriptFileOf } from './shellCall.ts'
 import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import { dirName } from './shellPath.ts'
 import { joinPath } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
 import { isString, readJson } from './util.ts'
@@ -46,7 +47,6 @@ export interface ReadFilesOptions extends WalkOptions {
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
-const dirName = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
 const DOT_SLASH = /^\.\//u
 const TRAILING_SLASHES = /\/+$/u
 

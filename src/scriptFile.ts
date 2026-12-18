@@ -5,7 +5,8 @@ import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
-import { joinPath, type W } from './shellWords.ts'
+import { dirName } from './shellPath.ts'
+import { baseName, joinPath, type W } from './shellWords.ts'
 
 const SH_SHEBANG = new RegExp(
   `^#![ \\t]*(?:\\S*\\/)?(?:env[ \\t]+(?:-\\S+[ \\t]+)*)?(?:busybox[ \\t]+)?(?:${[...SHELLS].filter((name) => name !== 'fish').join('|')})(?:[ \\t].*)?$`,
@@ -69,13 +70,13 @@ const recipe = (
 ): Recipe => {
   const { vars = [], evals = [] } = where
   const extra = [...vars, ...evals.map((e) => `--eval=${e}`)]
-  const dir = where.dir ?? file.slice(0, file.lastIndexOf('/') || 1)
+  const dir = where.dir ?? dirName(file)
   return {
     runner,
     file,
     target,
     vars,
-    names: where.names ?? [file.slice(file.lastIndexOf('/') + 1)],
+    names: where.names ?? [baseName(file)],
     dir,
     up: where.up ?? false,
     cwd: where.cwd ?? dir,
@@ -239,8 +240,8 @@ const makeRecipes = (words: string[], dir: string): Recipe[] => {
           recipe('make', source, t, {
             vars,
             evals,
-            names: named === undefined ? MAKE_NAMES : [named.slice(named.lastIndexOf('/') + 1)],
-            dir: named === undefined ? where : named.slice(0, named.lastIndexOf('/') || 1),
+            names: named === undefined ? MAKE_NAMES : [baseName(named)],
+            dir: named === undefined ? where : dirName(named),
             cwd: where,
           }),
         )
@@ -270,8 +271,8 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
     ? []
     : (targets.length > 0 ? targets : ['']).map((t) =>
         recipe('just', source, t, {
-          names: file === undefined ? JUST_NAMES : [file.slice(file.lastIndexOf('/') + 1)],
-          dir: file === undefined ? dir : source.slice(0, source.lastIndexOf('/') || 1),
+          names: file === undefined ? JUST_NAMES : [baseName(file)],
+          dir: file === undefined ? dir : dirName(source),
           up: file === undefined,
         }),
       )

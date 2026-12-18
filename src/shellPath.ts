@@ -16,6 +16,7 @@ export const joinPath = (base: string | undefined, path: string) => {
   }
   return base === undefined || path.startsWith('~') ? undefined : normalize(`${base}/${path}`)
 }
+export const dirName = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
 
 const CDPATH_EXEMPT = /^(?:\/|\.\.?(?:\/|$))/u
 const STACK_INDEX = /^[+-]\d+$/u

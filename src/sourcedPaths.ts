@@ -3,7 +3,8 @@
 // so it reports the source as a program only the run knows; resolving it here lets readFiles read the
 // sourced file as it reads a literal one. A path that stays unknown keeps the refusal.
 
-const dirName = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+import { dirName } from './shellPath.ts'
+
 const squote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
 // What a script knows of its own place: its path, the directory holding it, and the root of the repository it
