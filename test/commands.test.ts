@@ -800,6 +800,7 @@ test('npm -w and pnpm --filter name the workspace whose package.json holds the s
   expect(at('yarn workspace web run ship')).toEqual(['web'])
   expect(at('yarn --cwd a workspace web ship')).toEqual(['web'])
   expect(at('bun --filter web run ship')).toEqual(['web'])
+  expect(at('bun -F web run ship')).toEqual(['web'])
   expect(at('bun --filter=web ship')).toEqual(['web'])
 })
 

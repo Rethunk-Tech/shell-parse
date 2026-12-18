@@ -1,6 +1,7 @@
 // The script file a call runs from disk: `bash x.sh` and `source x`, a call named by a path (`./ship.sh`)
 // whose shebang names an sh-family shell (or that has none, which sh runs), or a task runner's recipe
 // (`make ship`, `npm run ship`, `just ship`) the caller read from the Makefile, package.json or justfile.
+import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
@@ -278,7 +279,7 @@ const NPM_VALUE_FLAGS: Record<string, string[]> & { npm: string[] } = {
   npm: ['--prefix', '-C', '--workspace', '-w', '--userconfig', '--cache', '--registry'],
   pnpm: ['-C', '--dir', '--filter', '-F', '--workspace-dir', '--config'],
   yarn: ['--cwd', '--cache-folder', '--registry'],
-  bun: ['--cwd', '--filter', '-c', '--config', '--env-file', '--preload', '-r', '--registry'],
+  bun: [...BUN_VALUE_FLAGS],
 }
 // Every npm long option, value or boolean: nopt resolves an abbreviation against all of them, so `--pre` is
 // ambiguous (prefix, prefer-offline, preid) and names none.

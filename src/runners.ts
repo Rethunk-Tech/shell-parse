@@ -2,6 +2,7 @@
 // flock, su -c, script -c, parallel, git submodule foreach, git rebase -x).
 
 import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
+import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { gitVerb, shellFlags } from './shellCall.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
@@ -364,23 +365,13 @@ const PNPM_VERBS = new Set(
     ' ',
   ),
 )
-const BUN_VALUES = new Set([
-  '--cwd',
-  '--filter',
-  '-F',
-  '--env-file',
-  '--config',
-  '-c',
-  '--elide-lines',
-  '--shell',
-])
 const bunWordAt = (args: Word[], from: number) => {
   let i = from
   while (args[i]?.value?.startsWith('-') === true) {
     if (args[i]?.value === '--') {
       return i + 1
     }
-    i += BUN_VALUES.has(args[i]?.value ?? '') ? 2 : 1
+    i += BUN_VALUE_FLAGS.has(args[i]?.value ?? '') ? 2 : 1
   }
   return i
 }

@@ -104,7 +104,7 @@ export const pythonCode = (text: string) =>
     return m.startsWith('#') ? '' : '""'
   })
 // Bun's options that take the next word (`bun --filter web run ship` runs no file named web).
-const BUN_VALUE_FLAGS = new Set([
+export const BUN_VALUE_FLAGS = new Set([
   '--cwd',
   '--filter',
   '-F',
@@ -113,6 +113,9 @@ const BUN_VALUE_FLAGS = new Set([
   '--env-file',
   '--preload',
   '-r',
+  '--registry',
+  '--elide-lines',
+  '--shell',
 ])
 // Bun's own subcommands: the word after `bun` names one of these, never a script file.
 const BUN_BUILTINS = new Set(
