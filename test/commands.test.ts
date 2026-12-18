@@ -531,9 +531,11 @@ test('find ends -exec at + only when the previous word is {}', () => {
       .find((c) => c.name === 'printf')
       ?.argv.map((w) => w.value),
   ).toEqual(['printf', '%s\\n', '+', '{}'])
-  expect(calls('find . -exec rm {} +').find((c) => c.name === 'rm')?.argv.map((w) => w.value)).toEqual(
-    ['rm', '{}'],
-  )
+  expect(
+    calls('find . -exec rm {} +')
+      .find((c) => c.name === 'rm')
+      ?.argv.map((w) => w.value),
+  ).toEqual(['rm', '{}'])
 })
 
 test('env -C dir runs the script from dir', () => {
