@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { buildFiles } from '../src/boundedFiles.ts'
+import type { Script } from '../src/shellNodes.ts'
 import {
   argWriteWords,
   namedWrittenBy,
@@ -74,4 +76,17 @@ test('namedWrittenBy resolves each path against its call directory', () => {
     '/abs/y',
     '/w/a',
   ])
+})
+
+test('buildFiles indexes an interpreter write under each WriteOptions', async () => {
+  const found = calls(`python3 - <<EOF\nopen("/h/.claude/sessions/", "w").write("x")\nEOF`)
+  const path = '/h/.claude/sessions'
+  const read = async () => undefined
+  const first = await buildFiles(found, [path], { files: new Map() } as Script, { read })
+  const second = await buildFiles(found, [path], { files: new Map() } as Script, {
+    read,
+    writes: { bareDirs: ['.claude/sessions'] },
+  })
+  expect([...first]).toEqual([path])
+  expect([...second]).toEqual([])
 })

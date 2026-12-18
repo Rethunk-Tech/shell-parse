@@ -151,9 +151,14 @@ interface Index {
   ran: Map<string, number>
   venvs: number[]
 }
-const indexes = new WeakMap<Call[], Index>()
+const indexes = new WeakMap<Call[], Map<WriteOptions | undefined, Index>>()
 const indexOf = (calls: Call[], writes?: WriteOptions) => {
-  const kept = indexes.get(calls)
+  let byWrites = indexes.get(calls)
+  if (!byWrites) {
+    byWrites = new Map()
+    indexes.set(calls, byWrites)
+  }
+  const kept = byWrites.get(writes)
   if (kept) {
     return kept
   }
@@ -175,7 +180,7 @@ const indexOf = (calls: Call[], writes?: WriteOptions) => {
       index.venvs.push(i)
     }
   })
-  indexes.set(calls, index)
+  byWrites.set(writes, index)
   return index
 }
 
