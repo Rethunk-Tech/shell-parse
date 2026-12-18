@@ -38,3 +38,11 @@ test.skipIf(!HAS_OLD)('shfmt 3.7.0 and 3.14.1 trees walk identically', () => {
     expect(walk('shfmt', c), c).toEqual(walk(OLD, c))
   }
 })
+
+test('parseJson rejects non-File JSON', () => {
+  expect(parseJson('not json')).toBeUndefined()
+  expect(parseJson('null')).toBeUndefined()
+  expect(parseJson('[]')).toBeUndefined()
+  expect(parseJson('{"Type":"CallExpr"}')).toBeUndefined()
+  expect(parseJson('{"Type":"File","Stmts":[]}')).toEqual({ Type: 'File', Stmts: [] })
+})
