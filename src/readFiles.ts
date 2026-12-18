@@ -157,8 +157,8 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
   }
   return current
 }
-// The recipe text, or undefined when its file is not on disk yet and the command has other calls that could
-// write it (a one-call write-then-run).
+// The recipe text, null when the file is over the cap (unread), or undefined when it is not on disk yet and the
+// command has other calls that could write it (a one-call write-then-run).
 async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
   const file =
     r.workspace === undefined
@@ -167,7 +167,10 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   if (!lone && (file === undefined || !(await reader.exists(file)))) {
     return
   }
-  const text = file === undefined ? '' : ((await readCapped(reader, file, cap)) ?? '')
+  const text = file === undefined ? '' : await readCapped(reader, file, cap)
+  if (text === undefined) {
+    return null
+  }
   const source =
     r.runner === 'make'
       ? await withIncludes(reader, cap, [...r.evals, text].join('\n'), r.cwd)
@@ -342,6 +345,8 @@ export async function readScriptFiles(
       const body = await readRecipe(reader, fileCap, r, lone)
       if (body === undefined) {
         missing.push(r.key)
+      } else if (body === null) {
+        unread.push(r.file)
       } else {
         files.set(r.key, body)
       }

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- An over-cap Makefile, justfile or other recipe is reported unread instead of being read as empty, so a push inside it is not missed.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

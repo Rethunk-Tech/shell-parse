@@ -109,3 +109,12 @@ test('an ELF file over the cap reads as empty', async () => {
   const script = await readWith('bash tool', { '/w/tool': elf }, { fileCap: 4 })
   expect([pushes(script), unreadScripts(script)]).toEqual([false, []])
 })
+
+test('an over-cap recipe file is unread', async () => {
+  const script = await readWith(
+    'make deploy',
+    { '/w/Makefile': `deploy:\n\tgit push\n${'#'.repeat(200)}` },
+    { fileCap: 50 },
+  )
+  expect([pushes(script), unreadScripts(script)]).toEqual([false, ['/w/Makefile']])
+})
