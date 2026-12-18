@@ -72,6 +72,22 @@ test('completion asks for a nested text once, even when it does not parse', () =
   expect(new Set(asked).size).toBe(asked.length)
 })
 
+test('async completion asks for a nested text once, even when it does not parse', async () => {
+  const asked: string[] = []
+  const script = await scriptOfAsync(
+    `tmux send-keys "it's" Enter`,
+    async (t) => {
+      asked.push(t)
+      return parse(t)
+    },
+    undefined,
+    { tools: TOOLS },
+  )
+  expect(script).toBeDefined()
+  expect([...script!.nested.values()].includes(undefined)).toBe(true)
+  expect(new Set(asked).size).toBe(asked.length)
+})
+
 test('a script cut at the depth cap is marked unparsed', () => {
   const last = 70
   const chain = `${Array.from({ length: last }, (_, i) => i + 1)
