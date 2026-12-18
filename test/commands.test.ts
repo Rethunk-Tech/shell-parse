@@ -822,6 +822,15 @@ test("a trap handler and a mapfile callback see the shell's unexported names, fi
   expect(withFiles(`m=/tmp/a; find . -exec sh -c 'rm -f "$m"' \\;`, {})).toContain(`rm -f ${DYN}`)
 })
 
+test("a trap handler's cd and assignments do not reach later calls", () => {
+  const trapCd = calls("trap 'cd /var/tmp' EXIT; bash gen.sh")
+  expect(trapCd.some((c) => c.name === 'cd' && c.argv.map((w) => w.text).join(' ') === 'cd /var/tmp')).toBe(
+    true,
+  )
+  expect(trapCd.find((c) => c.name === 'bash')?.cwd).toBe('/s')
+  expect(withFiles(`trap 'X=/etc/passwd' EXIT; cat "$X"`, {})).not.toContain('cat /etc/passwd')
+})
+
 test('a function no word of the run names adds no calls; a name the walk cannot see keeps every body', () => {
   const lib = 'put() { mkdir -p "$2"; }; check() { echo ok; }'
   expect(withFiles('. ./lib.sh; check', { '/s/lib.sh': lib })).not.toContain(`mkdir -p ${DYN}`)

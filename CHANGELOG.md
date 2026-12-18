@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A trap handler is walked on a cloned scope, so its `cd` and assignments do not reach later calls.
 - `unset` drops known arrays as well as env and exported names, so `"${a[@]}"` after `unset a` is not the values it held.
 - Workspace patterns `*` and `./*` list the base directory so `npm run -w a` finds a nested package.
 - An over-cap Makefile, justfile or other recipe is reported unread instead of being read as empty, so a push inside it is not missed.

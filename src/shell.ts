@@ -450,7 +450,9 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   // A trap handler and a mapfile callback run in this shell and see its unexported names.
   const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
   for (const piece of runnerPieces(call)) {
-    nest(w, ctx, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
+    // The handler only runs at the signal: clone so its cd and assignments do not reach later calls.
+    const inner = call.name === 'trap' ? { ...ctx, scope: cloneScope(ctx.scope) } : ctx
+    nest(w, inner, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
   }
   expand(w, ctx, call, words[0])
   gitAlias(w, ctx, call)
