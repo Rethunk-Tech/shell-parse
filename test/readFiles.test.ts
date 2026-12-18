@@ -131,6 +131,17 @@ test('a caller inline-code check rejects a built Python file', async () => {
   expect([await build(), await build((code) => code.includes('git push'))]).toEqual([true, false])
 })
 
+test('a non-ELF file at the cap is read, over the cap is unread', async () => {
+  const prefix = 'git push\n'
+  const N = prefix.length + 8
+  const s = prefix + '#'.repeat(N - prefix.length)
+  const files = { '/w/s.sh': s }
+  const atCap = await readWith('bash s.sh', files, { fileCap: N })
+  expect([pushes(atCap), unreadScripts(atCap)]).toEqual([true, []])
+  const over = await readWith('bash s.sh', files, { fileCap: N - 1 })
+  expect(unreadScripts(over)).toEqual(['/w/s.sh'])
+})
+
 test('an ELF file over the cap reads as empty', async () => {
   const elf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3])
   const script = await readWith('bash tool', { '/w/tool': elf }, { fileCap: 4 })
