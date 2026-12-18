@@ -869,6 +869,12 @@ test('a tmux command runs its shell command detached, except run-shell and if-sh
   expect(inner("tmux if-shell 'sleep 60'")).toBe(false)
 })
 
+test('a background assignment stays in its cloned scope', () => {
+  expect(calls('x=old; x=new & echo "$x"').find((c) => c.name === 'echo')?.argv[1]?.value).toBe(
+    'old',
+  )
+})
+
 test('a repeated walk of one script is served from the last one until an input changes', () => {
   const script = scriptOf('bash ./run.sh; echo done', parse) as Script
   const opts = { cwd: '/w', home: '/h' }
