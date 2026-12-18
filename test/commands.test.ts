@@ -801,6 +801,10 @@ test('a script read by path binds $0 and BASH_SOURCE to its own path, a recipe o
   )
 })
 
+test('unset drops a known array so its values are not later arguments', () => {
+  expect(withFiles('a=(/etc/passwd); unset a; cat "${a[@]}"', {})).not.toContain('cat /etc/passwd')
+})
+
 test("a trap handler and a mapfile callback see the shell's unexported names, find -exec does not", () => {
   expect(withFiles(`m=/tmp/a; trap 'rm -f "$m"' EXIT`, {})).toContain('rm -f /tmp/a')
   expect(withFiles(`m=/tmp/a; mapfile -C 'rm -f "$m"' -c 1 x <f`, {})).toContain('rm -f /tmp/a')

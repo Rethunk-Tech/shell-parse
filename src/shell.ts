@@ -532,8 +532,10 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     ctx.scope.positional = shifted(ctx.scope.positional, args)
   } else if (call.name === 'unset') {
     for (const a of args) {
-      ctx.scope.env.delete(a.value ?? '')
-      ctx.scope.exported.delete(a.value ?? '')
+      const name = a.value ?? ''
+      ctx.scope.env.delete(name)
+      ctx.scope.exported.delete(name)
+      ctx.scope.arrays?.delete(name)
     }
   }
 } // The script a shell call runs: its -c string, a script file, else its stdin; eval's arguments.
