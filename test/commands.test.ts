@@ -813,7 +813,7 @@ test('a script read by path binds $0 and BASH_SOURCE to its own path, a recipe o
 })
 
 test('unset drops a known array so its values are not later arguments', () => {
-  expect(withFiles('a=(/etc/passwd); unset a; cat "${a[@]}"', {})).not.toContain('cat /etc/passwd')
+  expect(withFiles(`a=(/etc/passwd); unset a; cat "\${a[@]}"`, {})).not.toContain('cat /etc/passwd')
 })
 
 test("a trap handler and a mapfile callback see the shell's unexported names, find -exec does not", () => {
@@ -824,9 +824,9 @@ test("a trap handler and a mapfile callback see the shell's unexported names, fi
 
 test("a trap handler's cd and assignments do not reach later calls", () => {
   const trapCd = calls("trap 'cd /var/tmp' EXIT; bash gen.sh")
-  expect(trapCd.some((c) => c.name === 'cd' && c.argv.map((w) => w.text).join(' ') === 'cd /var/tmp')).toBe(
-    true,
-  )
+  expect(
+    trapCd.some((c) => c.name === 'cd' && c.argv.map((w) => w.text).join(' ') === 'cd /var/tmp'),
+  ).toBe(true)
   expect(trapCd.find((c) => c.name === 'bash')?.cwd).toBe('/s')
   expect(withFiles(`trap 'X=/etc/passwd' EXIT; cat "$X"`, {})).not.toContain('cat /etc/passwd')
 })

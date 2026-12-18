@@ -127,7 +127,7 @@ test('a successful re-read of the same Script clears unread and unwritten', asyn
   if (!script) {
     throw new Error('refused')
   }
-  const files = memory({ '/w/s.sh': 'git push\n' + '#'.repeat(200) })
+  const files = memory({ '/w/s.sh': `git push\n${'#'.repeat(200)}` })
   await readScriptFiles(script, asyncParse, files, { ...WALK, fileCap: 50 })
   expect(unreadScripts(script)).toEqual(['/w/s.sh'])
   await readScriptFiles(script, asyncParse, files, { ...WALK, fileCap: 5000 })
