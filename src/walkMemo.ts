@@ -151,7 +151,8 @@ export const memoWalk = <T extends { calls: Call[] }>(
   }
 }
 
-// Calls of helpers that call helpers re-walk each body: past this many (a long real script needs under 2,000) a body is walked only where declared.
+// Calls of helpers that call helpers re-walk each body: past this many, set well above what a long real script
+// needs, a body is walked only where declared.
 export const MAX_EXPANSIONS = 10_000
 
 // A script file's walk, kept: a loop, a second mention or a later walk of the command runs the file from the
