@@ -65,6 +65,7 @@ async function readCapped(
   }
   try {
     if (stat.size > cap) {
+      // A compiled program past the cap holds no shell, as a small one does not.
       const head = await reader.readHead(path, 4)
       return ELF.every((b, i) => head[i] === b) ? '' : undefined
     }
