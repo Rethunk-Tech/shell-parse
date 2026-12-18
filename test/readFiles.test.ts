@@ -140,6 +140,13 @@ test('an unbuildable hidden script does not skip the other files', async () => {
     const script = await readWith(command, files, {})
     expect([command, pushes(script), unreadScripts(script)]).toEqual([command, true, ['/dev/fd/3']])
   }
+  // A script copied from stdin is unread: neither its stale copy on disk nor the device is read.
+  const copied = await readWith(
+    "cp /dev/stdin /w/s.sh <<< 'git push'; bash /w/s.sh",
+    { '/w/s.sh': 'echo hi' },
+    {},
+  )
+  expect([unreadScripts(copied), [...(copied.files?.keys() ?? [])]]).toEqual([['/w/s.sh'], []])
 })
 
 test('a caller inline-code check rejects a built Python file', async () => {

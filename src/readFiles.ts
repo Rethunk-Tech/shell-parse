@@ -237,6 +237,7 @@ function unreadFiles(script: Script, opts: WalkOptions) {
       p !== undefined && (script.unknown?.has(p) === true || source(p).startsWith('/dev/')),
   )
   return {
+    source,
     wanted,
     named,
     recipes,
@@ -263,6 +264,8 @@ async function readRecipes(
     }
   }
 }
+const without = (paths: Set<string>, drop: string[]) =>
+  new Set([...paths].filter((p) => !drop.includes(p)))
 const tooDeep = new WeakMap<Script, string[]>()
 /** The files left unread: cut at the pass limit, or unreadable. */
 export const unreadScripts = (script: Script) => tooDeep.get(script) ?? []
@@ -332,17 +335,23 @@ export async function readScriptFiles(
   unwritten.delete(script)
   let completed = 0
   for (let pass = 0; pass <= passes; pass++) {
-    const { wanted, named, recipes, interpreted, modules, hidden } = unreadFiles(script, walk)
+    const found = unreadFiles(script, walk)
+    const { recipes, modules, hidden } = found
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
     const calls = commandsOf(script, walk)
     const built = await buildFiles(
       calls,
-      [...hidden, ...wanted, ...named, ...interpreted],
+      [...hidden, ...found.wanted, ...found.named, ...found.interpreted],
       script,
       { read: onDisk, inlineRefuses, writes },
     )
     const stillHidden = hidden.filter((p) => !built.has(p))
+    // A hidden path's text is not the one on disk (nor is the device it was copied from): it is reported, never read.
+    const drop = [...stillHidden, ...stillHidden.map(found.source)]
+    const wanted = without(found.wanted, drop)
+    const named = without(found.named, drop)
+    const interpreted = without(found.interpreted, drop)
     if (wanted.size === 0 && named.size === 0 && recipes.size === 0 && interpreted.size === 0) {
       // Files the command wrote itself were recorded during the walk: complete the parse so their bodies are read too.
       const written = script.files?.size ?? 0
