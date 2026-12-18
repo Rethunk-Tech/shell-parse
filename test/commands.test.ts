@@ -525,6 +525,17 @@ test('fd runs its command from -HX clusters and --exec= too', () => {
   expect(fdExec(fd?.argv.slice(1) ?? [])).toEqual({ at: 2, first: 'rm' })
 })
 
+test('find ends -exec at + only when the previous word is {}', () => {
+  expect(
+    calls("find . -exec printf '%s\\n' + {} +")
+      .find((c) => c.name === 'printf')
+      ?.argv.map((w) => w.value),
+  ).toEqual(['printf', '%s\\n', '+', '{}'])
+  expect(calls('find . -exec rm {} +').find((c) => c.name === 'rm')?.argv.map((w) => w.value)).toEqual(
+    ['rm', '{}'],
+  )
+})
+
 test('env -C dir runs the script from dir', () => {
   const ship = '#!/bin/sh\ngit push origin main'
   const run = (cmd: string, path: string) => withFiles(cmd, { [path]: ship })

@@ -417,7 +417,9 @@ export const runnerPieces = (call: Call): Piece[] => {
   } else if (call.name === 'find') {
     args.forEach((a, i) => {
       if (RUN_FLAG.has(a.value ?? '')) {
-        const end = args.findIndex((b, j) => j > i && (b.value === ';' || b.value === '+'))
+        const end = args.findIndex(
+          (b, j) => j > i && (b.value === ';' || (b.value === '+' && args[j - 1]?.value === '{}')),
+        )
         pieces.push(handedRaw(args.slice(i + 1, end < 0 ? undefined : end)))
       }
     })
