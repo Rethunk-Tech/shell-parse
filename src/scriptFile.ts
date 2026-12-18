@@ -7,6 +7,7 @@ import { SHELLS, scriptFileOf } from './shellCall.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { baseName, joinPath, type W } from './shellWords.ts'
+import { isString, readJson } from './util.ts'
 
 const SH_SHEBANG = new RegExp(
   `^#![ \\t]*(?:\\S*\\/)?(?:env[ \\t]+(?:-\\S+[ \\t]+)*)?(?:busybox[ \\t]+)?(?:${[...SHELLS].filter((name) => name !== 'fish').join('|')})(?:[ \\t].*)?$`,
@@ -481,17 +482,10 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
 const PNPM_PACKAGES = /^packages:[ \t]*\n(?<body>(?:[ \t]+-.*\n?|[ \t]*#.*\n?|[ \t]*\n)*)/mu
 const PNPM_ITEM = /^[ \t]+-[ \t]*['"]?(?<p>[^'"#\n]+?)['"]?[ \t]*(?:#.*)?$/gmu
 export const workspacePatterns = (packageJson: string, pnpmYaml: string): string[] => {
-  let listed: unknown
-  try {
-    const parsed: unknown = JSON.parse(packageJson)
-    const ws = (parsed as { workspaces?: unknown } | null)?.workspaces
-    listed = Array.isArray(ws) ? ws : (ws as { packages?: unknown } | undefined)?.packages
-  } catch {
-    listed = undefined
-  }
-  const fromJson = Array.isArray(listed)
-    ? listed.filter((p): p is string => typeof p === 'string')
-    : []
+  const parsed = readJson(packageJson)
+  const ws = (parsed as { workspaces?: unknown } | null)?.workspaces
+  const listed = Array.isArray(ws) ? ws : (ws as { packages?: unknown } | undefined)?.packages
+  const fromJson = Array.isArray(listed) ? listed.filter(isString) : []
   const block = PNPM_PACKAGES.exec(pnpmYaml)?.groups?.body ?? ''
   const fromYaml = [...block.matchAll(PNPM_ITEM)].map((m) => m.groups?.p ?? '')
   return [...fromJson, ...fromYaml].filter((p) => p !== '' && !p.startsWith('!'))
