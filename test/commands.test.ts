@@ -447,6 +447,15 @@ test('fd -x and -X run their command like find -exec', () => {
   expect(argv('fd -e log')).toEqual(['fd -e log'])
 })
 
+test('ssh joins its command words by value, and the remote shell splits them again', () => {
+  const words = (command: string, name: string) =>
+    calls(command)
+      .filter((c) => c.name === name)
+      .map((c) => c.argv.map((w) => w.value))
+  expect(words('ssh localhost rm "my file.txt"', 'rm')).toEqual([['rm', 'my', 'file.txt']])
+  expect(words(`ssh localhost 'git push && rm x'`, 'git')).toEqual([['git', 'push']])
+})
+
 test('gate CMD runs CMD, while gate own verbs and bare flags run no command', () => {
   expect(argv('gate git push origin main')).toContain('git push origin main')
   expect(argv('gate -C /r --timeout 5m pkill node')).toContain('pkill node')
