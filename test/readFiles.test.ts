@@ -134,6 +134,18 @@ test('a successful re-read of the same Script clears unread and unwritten', asyn
   expect([unreadScripts(script), unwrittenScripts(script), pushes(script)]).toEqual([[], [], true])
 })
 
+test('an unbuildable hidden script does not skip the other files', async () => {
+  const files = { '/w/other.sh': 'git push' }
+  for (const command of ['bash /dev/fd/3; bash other.sh', 'bash other.sh; bash /dev/fd/3']) {
+    const script = await readWith(command, files, {})
+    expect([command, pushes(script), unreadScripts(script)]).toEqual([
+      command,
+      true,
+      ['/dev/fd/3'],
+    ])
+  }
+})
+
 test('a caller inline-code check rejects a built Python file', async () => {
   const command = "python3 - <<'EOF'\nopen('/w/s.sh', 'w').write('git push')\nEOF\nbash /w/s.sh"
   const build = async (inlineRefuses?: (code: string) => boolean) => {

@@ -325,14 +325,13 @@ export async function readScriptFiles(
       { read: onDisk, inlineRefuses, writes },
     )
     const stillHidden = hidden.filter((p) => !built.has(p))
-    if (stillHidden.length > 0) {
-      tooDeep.set(script, stillHidden)
-      return
-    }
     if (wanted.size === 0 && named.size === 0 && recipes.size === 0 && interpreted.size === 0) {
       // Files the command wrote itself were recorded during the walk: complete the parse so their bodies are read too.
       const written = script.files?.size ?? 0
       if (written === completed) {
+        if (stillHidden.length > 0) {
+          tooDeep.set(script, stillHidden)
+        }
         return
       }
       completed = written
@@ -346,6 +345,7 @@ export async function readScriptFiles(
         ...named,
         ...interpreted,
         ...[...recipes.values()].map((r) => r.file),
+        ...stillHidden,
       ])
       return
     }
@@ -376,7 +376,7 @@ export async function readScriptFiles(
       }
     }
     if (unread.length > 0 || missing.length > 0) {
-      tooDeep.set(script, unread)
+      tooDeep.set(script, [...unread, ...stillHidden])
       unwritten.set(script, missing)
       return
     }
