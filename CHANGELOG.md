@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Missing scripts under a patch's target directory are reported as unwritten.
 - A trap handler is walked on a cloned scope, so its `cd` and assignments do not reach later calls.
 - `find -exec` ends a `+` group only when `+` follows `{}`, so a `+` among the command words is kept.
 - `buildFiles` indexes writers per `WriteOptions`, so a second read of the same calls with other `bareDirs` is not the first index.

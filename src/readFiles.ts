@@ -20,7 +20,7 @@ import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
 import { isString, readJson } from './util.ts'
-import { namedWrittenBy, type WriteOptions, writtenBy } from './writes.ts'
+import { namedWrittenBy, type WriteOptions, writtenBy, writtenDirs } from './writes.ts'
 
 /** The reads the loop makes; a rejected promise means the path is unreadable. */
 export interface FileReader {
@@ -256,7 +256,13 @@ async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
   files: Map<string, string>,
   sets: { wanted: Set<string>; named: Set<string>; interpreted: Set<string>; modules: Set<string> },
-  where: { lone: boolean; writes: Set<string> | undefined; named: Set<string>; built: Set<string> },
+  where: {
+    lone: boolean
+    writes: Set<string> | undefined
+    named: Set<string>
+    built: Set<string>
+    dirs: string[]
+  },
 ) {
   const unread: string[] = []
   const missing: string[] = []
@@ -266,7 +272,10 @@ async function fillScriptFiles(
     }
     if (!(where.lone || (await io.reader.exists(path)))) {
       const moduleOnly = sets.modules.has(path) && !sets.wanted.has(path) && !sets.named.has(path)
-      if (moduleOnly ? where.named.has(path) : (where.writes?.has(path) ?? true)) {
+      if (
+        where.dirs.some((dir) => path.startsWith(dir === '/' ? dir : `${dir}/`)) ||
+        (moduleOnly ? where.named.has(path) : (where.writes?.has(path) ?? true))
+      ) {
         missing.push(path)
       } else {
         files.set(path, '')
@@ -348,7 +357,13 @@ export async function readScriptFiles(
       { reader, cap: fileCap },
       files,
       { wanted, named, interpreted, modules },
-      { lone, writes: writtenBy(calls, writes), named: namedWrittenBy(calls, writes), built },
+      {
+        lone,
+        writes: writtenBy(calls, writes),
+        named: namedWrittenBy(calls, writes),
+        built,
+        dirs: calls.flatMap(writtenDirs),
+      },
     )
     for (const r of recipes.values()) {
       const body = await readRecipe(reader, fileCap, r, lone)

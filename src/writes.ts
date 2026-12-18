@@ -367,6 +367,13 @@ const applyRoot = (c: Call) => {
   return [dir]
 }
 
+/** Directories a call may write throughout, resolved against its working directory. */
+export const writtenDirs = (c: Call) =>
+  applyRoot(c).flatMap((dir) => {
+    const path = joinPath(c.cwd, dir)
+    return path === undefined ? [] : [path]
+  })
+
 export interface WriteOptions {
   // Directories whose bare quoted mention in interpreter code names no file written: `'~/.ssh/'` alone is
   // a directory, `'~/.ssh/' + n` or `'~/.ssh/id'` a file under it. Default `.ssh` and `.gnupg`.

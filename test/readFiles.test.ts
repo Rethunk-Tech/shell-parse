@@ -172,3 +172,13 @@ test('an over-cap recipe file is unread', async () => {
   )
   expect([pushes(script), unreadScripts(script)]).toEqual([false, ['/w/Makefile']])
 })
+
+test('a missing script under a patch root is unwritten', async () => {
+  const files = { '/w/p.diff': '+++ b/new.sh\n+git push\n' }
+  const sub = await readWith('git apply --directory=sub p.diff && ./sub/new.sh', files, {})
+  const cwd = await readWith('git apply p.diff && ./new.sh', files, {})
+  const outside = await readWith('git apply --directory=sub p.diff && ./other.sh', files, {})
+  expect(unwrittenScripts(sub)).toEqual(['/w/sub/new.sh'])
+  expect(unwrittenScripts(cwd)).toEqual(['/w/new.sh'])
+  expect([unwrittenScripts(outside), outside.files?.get('/w/other.sh')]).toEqual([[], ''])
+})
