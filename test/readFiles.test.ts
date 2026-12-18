@@ -138,11 +138,7 @@ test('an unbuildable hidden script does not skip the other files', async () => {
   const files = { '/w/other.sh': 'git push' }
   for (const command of ['bash /dev/fd/3; bash other.sh', 'bash other.sh; bash /dev/fd/3']) {
     const script = await readWith(command, files, {})
-    expect([command, pushes(script), unreadScripts(script)]).toEqual([
-      command,
-      true,
-      ['/dev/fd/3'],
-    ])
+    expect([command, pushes(script), unreadScripts(script)]).toEqual([command, true, ['/dev/fd/3']])
   }
 })
 
