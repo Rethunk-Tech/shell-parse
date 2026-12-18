@@ -71,6 +71,22 @@ test('scriptOfFiles finds a push in the files and recipes a command runs', async
       'npm',
       { '/w/package.json': JSON.stringify({ scripts: { deploy: 'git push' } }) },
     ],
+    [
+      'npm run -w a build',
+      'workspaces *',
+      {
+        '/w/package.json': JSON.stringify({ workspaces: ['*'] }),
+        '/w/a/package.json': JSON.stringify({ name: 'a', scripts: { build: 'git push' } }),
+      },
+    ],
+    [
+      'npm run -w a build',
+      'workspaces ./*',
+      {
+        '/w/package.json': JSON.stringify({ workspaces: ['./*'] }),
+        '/w/a/package.json': JSON.stringify({ name: 'a', scripts: { build: 'git push' } }),
+      },
+    ],
     ['bash a.sh', 'two passes', { '/w/a.sh': 'source /w/b.sh', '/w/b.sh': 'git push' }],
     ["printf 'git push' > s.sh; bash s.sh", 'written first', {}],
   ]

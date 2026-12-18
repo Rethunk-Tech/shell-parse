@@ -102,6 +102,9 @@ const packageName = (text: string) => {
 }
 async function patternDirs(reader: FileReader, base: string, pattern: string) {
   const clean = pattern.replace(DOT_SLASH, '').replace(TRAILING_SLASHES, '')
+  if (clean === '*') {
+    return reader.list(base).catch(() => [])
+  }
   if (!clean.endsWith('/*')) {
     return clean.includes('*') ? [] : [clean]
   }
