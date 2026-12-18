@@ -245,6 +245,25 @@ function unreadFiles(script: Script, opts: WalkOptions) {
     hidden,
   }
 }
+// Each recipe's body into files; a file not on disk yet goes to missing, one over the cap to unread.
+async function readRecipes(
+  io: { reader: FileReader; cap: number },
+  recipes: Iterable<Recipe>,
+  lone: boolean,
+  files: Map<string, string>,
+  out: { unread: string[]; missing: string[] },
+) {
+  for (const r of recipes) {
+    const body = await readRecipe(io.reader, io.cap, r, lone)
+    if (body === undefined) {
+      out.missing.push(r.key)
+    } else if (body === null) {
+      out.unread.push(r.file)
+    } else {
+      files.set(r.key, body)
+    }
+  }
+}
 const tooDeep = new WeakMap<Script, string[]>()
 /** The files left unread: cut at the pass limit, or unreadable. */
 export const unreadScripts = (script: Script) => tooDeep.get(script) ?? []
@@ -365,16 +384,7 @@ export async function readScriptFiles(
         dirs: calls.flatMap(writtenDirs),
       },
     )
-    for (const r of recipes.values()) {
-      const body = await readRecipe(reader, fileCap, r, lone)
-      if (body === undefined) {
-        missing.push(r.key)
-      } else if (body === null) {
-        unread.push(r.file)
-      } else {
-        files.set(r.key, body)
-      }
-    }
+    await readRecipes({ reader, cap: fileCap }, recipes.values(), lone, files, { unread, missing })
     if (unread.length > 0 || missing.length > 0) {
       tooDeep.set(script, [...unread, ...stillHidden])
       unwritten.set(script, missing)
