@@ -85,6 +85,21 @@ test('a missing script is unwritten when another call may write it, else empty',
   expect([unwrittenScripts(lone), pushes(lone)]).toEqual([[], false])
 })
 
+test('an existing script whose stat fails is unread', async () => {
+  const reader: FileReader = {
+    ...memory({ '/w/s.sh': 'git push' }),
+    stat: async () => {
+      throw new Error('EACCES')
+    },
+  }
+  const script = await scriptOfAsync('bash s.sh', asyncParse)
+  if (!script) {
+    throw new Error('refused')
+  }
+  await readScriptFiles(script, asyncParse, reader, WALK)
+  expect([unreadScripts(script), pushes(script)]).toEqual([['/w/s.sh'], false])
+})
+
 test('a chain longer than the passes is reported unread', async () => {
   const files = { '/w/a.sh': 'source /w/b.sh', '/w/b.sh': 'source /w/c.sh', '/w/c.sh': 'git push' }
   const script = await readWith('bash a.sh', files, { passes: 1 })

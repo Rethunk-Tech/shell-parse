@@ -56,9 +56,12 @@ async function readCapped(
   cap: number,
 ): Promise<string | undefined> {
   const stat = await reader.stat(path).catch(() => undefined)
-  // A missing path or a directory holds no script, and a compiled program past the cap no shell, as a small one does not.
-  if (stat === undefined || stat.kind === 'dir') {
+  // A missing path or a directory holds no script; an existing path whose stat fails is unread.
+  if (stat?.kind === 'dir') {
     return ''
+  }
+  if (stat === undefined) {
+    return (await reader.exists(path)) ? undefined : ''
   }
   try {
     if (stat.size > cap) {
