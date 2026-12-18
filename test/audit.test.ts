@@ -83,8 +83,7 @@ test('async completion asks for a nested text once, even when it does not parse'
     undefined,
     { tools: TOOLS },
   )
-  expect(script).toBeDefined()
-  expect([...script!.nested.values()].includes(undefined)).toBe(true)
+  expect([...(script?.nested.values() ?? [])].includes(undefined)).toBe(true)
   expect(new Set(asked).size).toBe(asked.length)
 })
 
