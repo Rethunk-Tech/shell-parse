@@ -249,12 +249,11 @@ function unreadFiles(script: Script, opts: WalkOptions) {
 async function readRecipes(
   io: { reader: FileReader; cap: number },
   recipes: Iterable<Recipe>,
-  lone: boolean,
   files: Map<string, string>,
-  out: { unread: string[]; missing: string[] },
+  out: { lone: boolean; unread: string[]; missing: string[] },
 ) {
   for (const r of recipes) {
-    const body = await readRecipe(io.reader, io.cap, r, lone)
+    const body = await readRecipe(io.reader, io.cap, r, out.lone)
     if (body === undefined) {
       out.missing.push(r.key)
     } else if (body === null) {
@@ -384,7 +383,7 @@ export async function readScriptFiles(
         dirs: calls.flatMap(writtenDirs),
       },
     )
-    await readRecipes({ reader, cap: fileCap }, recipes.values(), lone, files, { unread, missing })
+    await readRecipes({ reader, cap: fileCap }, recipes.values(), files, { lone, unread, missing })
     if (unread.length > 0 || missing.length > 0) {
       tooDeep.set(script, [...unread, ...stillHidden])
       unwritten.set(script, missing)
