@@ -297,6 +297,8 @@ export async function readScriptFiles(
     writes,
     ...walk
   } = opts
+  tooDeep.delete(script)
+  unwritten.delete(script)
   let completed = 0
   for (let pass = 0; pass <= passes; pass++) {
     const { wanted, named, recipes, interpreted, modules, hidden } = unreadFiles(script, walk)

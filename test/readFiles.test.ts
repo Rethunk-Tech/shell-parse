@@ -106,6 +106,18 @@ test('a chain longer than the passes is reported unread', async () => {
   expect(unreadScripts(script).length).toBeGreaterThan(0)
 })
 
+test('a successful re-read of the same Script clears unread and unwritten', async () => {
+  const script = await scriptOfAsync('bash s.sh', asyncParse)
+  if (!script) {
+    throw new Error('refused')
+  }
+  const files = memory({ '/w/s.sh': 'git push\n' + '#'.repeat(200) })
+  await readScriptFiles(script, asyncParse, files, { ...WALK, fileCap: 50 })
+  expect(unreadScripts(script)).toEqual(['/w/s.sh'])
+  await readScriptFiles(script, asyncParse, files, { ...WALK, fileCap: 5000 })
+  expect([unreadScripts(script), unwrittenScripts(script), pushes(script)]).toEqual([[], [], true])
+})
+
 test('a caller inline-code check rejects a built Python file', async () => {
   const command = "python3 - <<'EOF'\nopen('/w/s.sh', 'w').write('git push')\nEOF\nbash /w/s.sh"
   const build = async (inlineRefuses?: (code: string) => boolean) => {
