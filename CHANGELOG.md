@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `argWriteWords` uses `opaqueWriter` for inline interpreters; the extra `scriptOperand` check was dead because `inlineCode` already excludes a script file.
 - An over-cap Makefile, justfile or other recipe is reported unread instead of being read as empty, so a push inside it is not missed.
 - `readCapped` treats a rejected `stat` as unread when the path exists, so an EACCES script is not read as empty.
 - `unreadScripts`/`unwrittenScripts` drop stale paths when the same Script is read again and succeeds.

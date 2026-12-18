@@ -4,7 +4,7 @@
 
 import { writesRedirect } from './fileOps.ts'
 import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
-import { AWK, heredocText, INTERPRETER, inlineCode, scriptOperand } from './inlineCode.ts'
+import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
 import {
   downloaded,
   flagValues,
@@ -321,9 +321,8 @@ export const argWriteWords = (c: Call): Words => {
       FIND_WRITE.test(a.value ?? '') && args[i + 1] ? [args[i + 1] as Word] : [],
     )
   }
-  // An interpreter's inline code can write any file it names, so its own words count. A script file's
-  // arguments (`bun probe.ts --eval X /s/:sid`) are the script's, not write targets.
-  if (INTERPRETER.test(c.name) && inlineCode(c) && scriptOperand(c) === undefined) {
+  // An interpreter's inline code can write any file it names, so its own words count.
+  if (opaqueWriter(c)) {
     return (
       LOOPS_OVER_FILES.test(c.name) && args.some((a) => LOOP_FLAG.test(a.value ?? ''))
         ? loopCode(args)
