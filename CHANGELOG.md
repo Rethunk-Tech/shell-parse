@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `flock --command=SCRIPT` carries its script name like `flock -c SCRIPT`.
 - Missing scripts under a patch's target directory are reported as unwritten.
 - An unbuildable hidden script (`/dev/fd/…`) is reported unread without stopping the rest of the file pass.
 - A trap handler is walked on a cloned scope, so its `cd` and assignments do not reach later calls.

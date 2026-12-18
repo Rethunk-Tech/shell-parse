@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { ansiC } from '../src/ansi.ts'
 import { writesRedirect } from '../src/fileOps.ts'
+import { launcherScripts } from '../src/launcherScripts.ts'
 import { fdExec } from '../src/runners.ts'
 import { recipesOf, selectsWorkspace, workspacePatterns } from '../src/scriptFile.ts'
 import { commandsOf, completeAsync, scriptOf, scriptOfAsync } from '../src/shell.ts'
@@ -12,6 +13,10 @@ import { calls, parse, sh } from './parse.ts'
 
 const argv = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
+
+test('flock --command= runs its script', () => {
+  expect(launcherScripts(calls('flock /l --command=./x.sh')[0]!)).toContain('./x.sh')
+})
 
 test('commandsOf lists every call that runs, in order, and no text that only mentions one', () => {
   expect(argv('cd /a && git -C "$R" push x"$(git stash)"y | sh')).toEqual([

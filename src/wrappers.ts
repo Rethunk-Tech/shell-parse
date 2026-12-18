@@ -1,12 +1,13 @@
 // The commands that run another command after their own options (sudo, env, timeout, uv run, ...).
 import { LAUNCHERS, MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
+export const isShellFlag = (w: string) => SHELL_FLAGS.has(w) || w.startsWith('--command=')
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
 export const hasShellFlag = (words: { value?: string }[], from: number) => {
   const dashes = words.findIndex((w, k) => k >= from && w.value === '--')
   return words
     .slice(from, dashes < 0 ? undefined : dashes)
-    .some((w) => SHELL_FLAGS.has(w.value ?? '') || (w.value ?? '').startsWith('--command='))
+    .some((w) => isShellFlag(w.value ?? ''))
 }
 
 const SHORT_VALUE = /^-[A-Za-z]$/u

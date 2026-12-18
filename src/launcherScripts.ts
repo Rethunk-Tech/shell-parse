@@ -3,6 +3,7 @@
 
 import type { Call } from './shellNodes.ts'
 import { baseName } from './shellWords.ts'
+import { hasShellFlag, isShellFlag } from './wrappers.ts'
 
 const CONTAINERS = new Set(['docker', 'docker-compose', 'nerdctl', 'podman', 'podman-remote'])
 const OTHER = new Set([
@@ -53,9 +54,7 @@ const OTHER = new Set([
 // `flock FILE -c CMD` hands CMD to a shell; the vendored wrapper reads its command only with -c first, so a
 // file operand before it leaves the call named `-c`.
 const flockShell = (call: Call) =>
-  call.name.startsWith('-') ||
-  (call.name === 'flock' &&
-    call.argv.slice(1).some((a) => a.value === '-c' || a.value === '--command'))
+  call.name.startsWith('-') || (call.name === 'flock' && hasShellFlag(call.argv, 1))
 // Quotes and backslashes vanish as the shell drops them (`gi""t`, `g\it` run git), and `=` and `!` end a word
 // (`G=git; $G stash`, an editor's `!git`).
 const QUOTING = /['"\\]+/gu
@@ -159,7 +158,7 @@ const nixRuns = (call: Call) => {
     call.name === 'nix' &&
     (words.includes('run') ||
       (words.some((w) => w === 'develop' || w === 'shell') &&
-        words.some((w) => w === '-c' || w === '--command')))
+        words.some(isShellFlag)))
   )
 }
 const carriesWords = (call: Call) =>

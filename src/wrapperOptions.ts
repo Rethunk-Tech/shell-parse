@@ -2,7 +2,7 @@
 // words (timeout's duration).
 import { longOptName } from './longOpt.ts'
 import type { Word } from './shellNodes.ts'
-import { ENV_LONGS, hasShellFlag, type WrapperSpec } from './wrappers.ts'
+import { ENV_LONGS, hasShellFlag, isShellFlag, type WrapperSpec } from './wrappers.ts'
 
 const ENV_SPLIT_WORD = /^-[iv0]*S/u
 // The word among env's own options that gives it a split string (`-S`, `-iS'text'`, `--split-string=text`), or -1.
@@ -164,7 +164,6 @@ export const hyperfinePieces = (args: Word[]) => {
 // The command a wrapper chain (sudo, env, timeout, xargs, ...) finally runs, and the wrappers.
 // A tool word: `node@20`, `npm:prettier@latest`.
 const TOOL_WORD = /^[^-\s][^\s@]*@\S+$/u
-const SHELL_FLAG_WORD = /^(?:-c|--command(?:=.*)?)$/u
 const NUMBER_WORD = /^\d+$/u
 // The words between the options and the command: the lead, unless it must be a number and the word is not one.
 const leadWords = (spec: Pick<WrapperSpec, 'lead' | 'leadNumeric'>, word: string | undefined) =>
@@ -237,5 +236,5 @@ export const commandAt = (
   if (spec.leadNumeric && lead > 0 && words[cmd]?.value === '--') {
     cmd += 1
   }
-  return spec.shellAfter && SHELL_FLAG_WORD.test(words[cmd]?.value ?? '') ? -1 : cmd
+  return spec.shellAfter && isShellFlag(words[cmd]?.value ?? '') ? -1 : cmd
 }
