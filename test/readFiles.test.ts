@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
-import { isShShebang } from '../src/scriptFile.ts'
 import {
   type FileReader,
   readScriptFiles,
@@ -8,6 +7,7 @@ import {
   unreadScripts,
   unwrittenScripts,
 } from '../src/readFiles.ts'
+import { isShShebang } from '../src/scriptFile.ts'
 import { commandsOf, scriptOfAsync } from '../src/shell.ts'
 import type { Script } from '../src/shellNodes.ts'
 import { parse } from './parse.ts'

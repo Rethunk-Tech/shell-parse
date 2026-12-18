@@ -157,8 +157,7 @@ const nixRuns = (call: Call) => {
   return (
     call.name === 'nix' &&
     (words.includes('run') ||
-      (words.some((w) => w === 'develop' || w === 'shell') &&
-        words.some(isShellFlag)))
+      (words.some((w) => w === 'develop' || w === 'shell') && words.some(isShellFlag)))
   )
 }
 const carriesWords = (call: Call) =>

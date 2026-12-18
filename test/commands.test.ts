@@ -15,7 +15,7 @@ const argv = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
 
 test('flock --command= runs its script', () => {
-  expect(launcherScripts(calls('flock /l --command=./x.sh')[0]!)).toContain('./x.sh')
+  expect(launcherScripts(calls('flock /l --command=./x.sh')[0] as never)).toContain('./x.sh')
 })
 
 test('commandsOf lists every call that runs, in order, and no text that only mentions one', () => {

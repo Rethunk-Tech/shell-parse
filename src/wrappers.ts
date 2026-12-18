@@ -5,9 +5,7 @@ export const isShellFlag = (w: string) => SHELL_FLAGS.has(w) || w.startsWith('--
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
 export const hasShellFlag = (words: { value?: string }[], from: number) => {
   const dashes = words.findIndex((w, k) => k >= from && w.value === '--')
-  return words
-    .slice(from, dashes < 0 ? undefined : dashes)
-    .some((w) => isShellFlag(w.value ?? ''))
+  return words.slice(from, dashes < 0 ? undefined : dashes).some((w) => isShellFlag(w.value ?? ''))
 }
 
 const SHORT_VALUE = /^-[A-Za-z]$/u
