@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
+import { isShShebang } from '../src/scriptFile.ts'
 import {
   type FileReader,
   readScriptFiles,
@@ -14,6 +15,12 @@ import { parse } from './parse.ts'
 const CWD = '/w'
 const WALK = { cwd: CWD, home: '/h' }
 const asyncParse = async (text: string) => parse(text)
+
+test('sh shebangs include rbash but exclude fish', () => {
+  expect(isShShebang('#!/bin/rbash')).toBe(true)
+  expect(isShShebang('#!/usr/bin/env rbash')).toBe(true)
+  expect(isShShebang('#!/usr/bin/fish')).toBe(false)
+})
 
 // A real FileReader over a map of path to bytes; a path with no entry is missing.
 const memory = (files: Record<string, string | Uint8Array>): FileReader => {

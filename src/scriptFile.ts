@@ -7,8 +7,10 @@ import { SHELLS, scriptFileOf } from './shellCall.ts'
 import type { Call, Dialect, Piece } from './shellNodes.ts'
 import { joinPath, type W } from './shellWords.ts'
 
-const SH_SHEBANG =
-  /^#![ \t]*(?:\S*\/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:busybox[ \t]+)?(?:bash|sh|zsh|dash|ksh|mksh|ash)(?:[ \t].*)?$/u
+const SH_SHEBANG = new RegExp(
+  `^#![ \\t]*(?:\\S*\\/)?(?:env[ \\t]+(?:-\\S+[ \\t]+)*)?(?:busybox[ \\t]+)?(?:${[...SHELLS].filter((name) => name !== 'fish').join('|')})(?:[ \\t].*)?$`,
+  'u',
+)
 // A file with no `#!` is run by the shell that was asked to run it, unless it is a binary.
 const BINARY_SNIFF = 512
 const TEXT_CONTROLS = new Set([9, 10, 12, 13, 27])
