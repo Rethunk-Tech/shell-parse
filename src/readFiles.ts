@@ -363,7 +363,7 @@ export async function readScriptFiles(
       }
       completed = written
       script.cwd = walk.cwd
-      await completeAsync(script, parse)
+      await completeAsync(script, parse, walk)
       continue
     }
     if (pass === passes) {
@@ -399,7 +399,7 @@ export async function readScriptFiles(
       return
     }
     await spellReadSources((p) => reader.exists(p), files)
-    await completeAsync(script, parse)
+    await completeAsync(script, parse, walk)
     completed = files.size
   }
 }
