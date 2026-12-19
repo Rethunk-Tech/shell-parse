@@ -13,18 +13,20 @@ pinned() {
     mkdir -p "$cache"
     tmp=$(mktemp -p "$cache")
     trap 'rm -f "$tmp"' EXIT
-    curl -fsSL --max-time 60 --retry 5 --retry-all-errors -o "$tmp" "$url"
-    echo "$sha256  $tmp" | sha256sum -c - >&2
-    mv -f "$tmp" "$src"
+    # Each step returns on failure: a caller without `set -e`, or one that tests the call
+    # (`if ! pinned ...`), would otherwise move an unchecked download into place.
+    curl -fsSL --max-time 60 --retry 5 --retry-all-errors -o "$tmp" "$url" || return 1
+    echo "$sha256  $tmp" | sha256sum -c - >&2 || return 1
+    mv -f "$tmp" "$src" || return 1
     trap - EXIT
   fi
   if [ -n "$member" ]; then
     # Extracted every run from the checked archive; renamed into place so a concurrent run never
     # executes a half-written file.
     tmp=$(mktemp -p "$cache")
-    tar -xOf "$src" "$member" >"$tmp"
-    chmod +x "$tmp"
-    mv -f "$tmp" "$bin"
+    tar -xOf "$src" "$member" >"$tmp" || return 1
+    chmod +x "$tmp" || return 1
+    mv -f "$tmp" "$bin" || return 1
   else
     chmod +x "$bin"
   fi
