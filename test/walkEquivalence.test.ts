@@ -51,7 +51,7 @@ test('reading the harness walks each state of the script once', async () => {
     readHead: async (p, n) => bytes(p).slice(0, n),
     list: async () => [],
   }
-  const asyncParse = async (text: string, dialect?: 'bash' | 'zsh') => parse(text, dialect)
+  const asyncParse = async (text: string) => parse(text)
   const opts = { cwd: '/R', home: '/h', vars: { PATH: '/bin' } }
   const before = walksRun()
   const script = await scriptOfAsync('bash /R/scripts/vm/harness a b', asyncParse, undefined, {
