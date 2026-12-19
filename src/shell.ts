@@ -79,16 +79,21 @@ const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 // A name the body set that nothing held before (`cd d && S=/t; rm $S`) keeps its value for a body that may not
 // have run, read as its author wrote it; in a loop it is what the next pass starts with, so it is unknown.
 const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
-  for (const k of new Set([...to.env.keys(), ...after.env.keys()])) {
-    if (to.env.get(k) !== after.env.get(k) && !(keepFresh && !after.env.has(k))) {
-      to.env.set(k, DYN)
+  // A name in both is visited twice and the second visit changes nothing, so no union set is built.
+  for (const keys of [to.env.keys(), after.env.keys()]) {
+    for (const k of keys) {
+      if (to.env.get(k) !== after.env.get(k) && !(keepFresh && !after.env.has(k))) {
+        to.env.set(k, DYN)
+      }
     }
   }
-  for (const k of new Set([...(to.arrays?.keys() ?? []), ...(after.arrays?.keys() ?? [])])) {
-    const changed = to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
-    if (changed && !(keepFresh && !after.arrays?.has(k))) {
-      to.arrays?.delete(k)
-      to.env.set(k, DYN)
+  for (const keys of [to.arrays?.keys() ?? [], after.arrays?.keys() ?? []]) {
+    for (const k of keys) {
+      const changed = to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
+      if (changed && !(keepFresh && !after.arrays?.has(k))) {
+        to.arrays?.delete(k)
+        to.env.set(k, DYN)
+      }
     }
   }
   if (to.cwd !== after.cwd) {
@@ -100,16 +105,16 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
 }
 // Walks an && / || list; returns the scope after its first command, which always runs.
 const andOr = (w: W, ctx: Ctx, cmd: Node): Scope => {
-  const side = (s: Node | undefined) => {
+  const side = (s: Node | undefined, snap: boolean) => {
     const inner = s && one(s, 'Cmd')
     if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
       return andOr(w, ctx, inner)
     }
     stmtsIn(w, ctx, s ? [s] : [])
-    return cloneScope(ctx.scope)
+    return snap ? cloneScope(ctx.scope) : ctx.scope
   }
-  const first = side(one(cmd, 'X'))
-  side(one(cmd, 'Y'))
+  const first = side(one(cmd, 'X'), true)
+  side(one(cmd, 'Y'), false)
   return first
 }
 // A body that may not run: what it changed (a variable, the directory, the positional parameters) is unknown afterwards.

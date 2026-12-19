@@ -192,8 +192,19 @@ const retireDefinition = (w: W, body: Node) => {
   if (dead.size === 0) {
     return
   }
-  const kept = w.out.calls.filter((c) => !dead.has(c))
-  w.out.calls.splice(0, w.out.calls.length, ...kept)
+  // Splice each dead call out in place, searching on from the last hit: the array can hold tens of thousands.
+  const { calls } = w.out
+  let from = 0
+  for (const c of dead) {
+    let at = calls.indexOf(c, from)
+    if (at < 0) {
+      at = calls.indexOf(c)
+    }
+    if (at >= 0) {
+      calls.splice(at, 1)
+      from = at
+    }
+  }
 }
 // A function runs in its caller's shell, and the names its locals shadow come back when it returns.
 export const callFunction = (w: W, ctx: Ctx, body: Node, argv: Word[]) => {
