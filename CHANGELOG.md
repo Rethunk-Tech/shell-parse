@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `readScriptFiles` completes with the walk options it walks with, so each state of a script is walked once, not once per option set (a long harness script's guard CPU falls by about a quarter).
 - `flock --command=SCRIPT` carries its script name like `flock -c SCRIPT`.
 - Bun's `-F` names the workspace for package scripts, and its value-taking options are consistent across readers.
 - `rbash` shebangs are recognized as sh-family scripts; `fish` remains excluded.

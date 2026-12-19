@@ -769,7 +769,13 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
   return w.out
 }
 
-const walkScript = memoWalk(walkFresh)
+let walkRuns = 0
+// How many walks ran for real (a memo hit is not one): the test seam that pins a command's walks.
+export const walksRun = () => walkRuns
+const walkScript = memoWalk((script: Script, opts: WalkOptions) => {
+  walkRuns += 1
+  return walkFresh(script, opts)
+})
 
 // Every call the command would run, in order: inside substitutions, subshells, loops, conditionals,
 // functions, pipelines and the scripts it hands a shell.

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { commandsOf, scriptOf } from '../src/shell.ts'
+import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
+import { commandsOf, scriptOf, scriptOfAsync, walksRun } from '../src/shell.ts'
 import { parse, TOOLS } from './parse.ts'
 
 // A 1450-line harness script and the script it runs, walked for four distinct calls.
@@ -33,4 +34,32 @@ test('the walk of the harness fixture and a snippet corpus is unchanged', async 
     '9182581359582349889',
     '16751472938967088625',
   ])
+})
+
+// The guard's flow (complete, read the script files, walk) over the harness: the completion rounds walk with the
+// options the final walk uses, so each state of the script is walked once, not once per option set.
+test('reading the harness walks each state of the script once', async () => {
+  const disk: Record<string, string> = {
+    [`${R}/vm/harness`]: await Bun.file(`${FIXTURES}/harness.sh`).text(),
+    [`${R}/worktree-seed`]: await Bun.file(`${FIXTURES}/worktree-seed.sh`).text(),
+  }
+  const bytes = (p: string) => new TextEncoder().encode(disk[p])
+  const reader: FileReader = {
+    exists: async (p) => p in disk,
+    stat: async (p) => ({ kind: 'file', size: bytes(p).length }),
+    read: async (p) => disk[p] ?? '',
+    readHead: async (p, n) => bytes(p).slice(0, n),
+    list: async () => [],
+  }
+  const asyncParse = async (text: string, dialect?: 'bash' | 'zsh') => parse(text, dialect)
+  const opts = { cwd: '/R', home: '/h', vars: { PATH: '/bin' } }
+  const before = walksRun()
+  const script = await scriptOfAsync('bash /R/scripts/vm/harness a b', asyncParse, undefined, {
+    tools: TOOLS,
+  })
+  await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
+  const calls = commandsOf(script as NonNullable<typeof script>, opts)
+  expect(calls.length).toBe(9459)
+  // Three walks before any file is read, then one per state the reading changed.
+  expect(walksRun() - before).toBe(7)
 })
