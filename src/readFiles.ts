@@ -24,7 +24,7 @@ import { isString, readJson } from './util.ts'
 import { namedWrittenBy, type WriteOptions, writtenBy, writtenDirs } from './writes.ts'
 
 /** The reads the loop makes; a rejected promise means the path is unreadable. */
-export interface FileReader {
+export type FileReader = {
   exists(path: string): Promise<boolean>
   stat(path: string): Promise<{ kind: 'file' | 'dir' | 'other'; size: number }>
   read(path: string): Promise<string>

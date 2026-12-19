@@ -798,7 +798,7 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
   }
   return step.value
 }
-export interface Read {
+export type Read = {
   files?: Map<string, string>
   cwd?: string
   tools?: readonly ToolRule[]

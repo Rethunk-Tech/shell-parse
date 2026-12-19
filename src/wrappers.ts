@@ -28,7 +28,7 @@ export const ENV_LONGS = [
 // how many words (timeout's duration) sit between those and the command. `sub` is the subcommand that runs it
 // (`uv run`, `pnpm exec`); `dashes` means the command follows the first `--` when there is one (`mise exec
 // node@20 -- cmd`), the words before it being options and tool names.
-export interface WrapperSpec {
+export type WrapperSpec = {
   values: string[]
   // `NAME=value` words sit among the options (and after `--`) and set the command's environment (`sudo FOO=1 cmd`).
   assigns?: boolean

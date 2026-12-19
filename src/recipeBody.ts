@@ -7,7 +7,7 @@ import { isShShebang } from './scriptFile.ts'
 import { isString, readJson } from './util.ts'
 
 type Runner = 'make' | 'npm' | 'just'
-interface Rule {
+type Rule = {
   names: string[]
   deps: string[]
   lines: string[]
@@ -37,7 +37,7 @@ const MAKE_AUTO = /\$[@<^*?%]/gu
 const JUST_VAR = /\{\{[^}]*\}\}/gu
 const unknown = (name: string) => `\${${name}}`
 // What a rule line's variables read as: the literal make variables, and the rule's target and prerequisites.
-interface MakeContext {
+type MakeContext = {
   vars: ReadonlyMap<string, string>
   target: string
   // Undefined when a prerequisite is not written out.

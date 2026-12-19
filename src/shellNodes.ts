@@ -2,7 +2,7 @@
 
 import { isNumber, isString, readJson } from './util.ts'
 
-export interface Node {
+export type Node = {
   readonly [key: string]: unknown
 }
 const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -147,7 +147,7 @@ export const fromNestedKey = (key: string): { text: string; dialect: Dialect } =
     : { text: key, dialect: 'bash' }
 
 // Text a shell runs, and where it starts in the command when its bytes are the command's own.
-export interface Piece {
+export type Piece = {
   text: string
   base: number | undefined
   // Set when zsh runs the text; unset text is parsed as the shell that holds it does.
@@ -157,13 +157,13 @@ export interface Piece {
   // The text runs detached from the call that carries it.
   background?: boolean
 }
-export interface ShellEnv {
+export type ShellEnv = {
   aliases: Map<string, string>
   functions: Map<string, { body: Node; text: string }>
   gitAliases?: Map<string, string>
 }
 // A parsed command, every script it runs as text (`bash -c`, eval, a heredoc fed to a shell) parsed too.
-export interface Script {
+export type Script = {
   text: string
   file: Node
   // By nestedKey.
@@ -180,7 +180,7 @@ export interface Script {
   // cp, mv and ln destinations whose source is a file on disk, not yet read: destination -> source.
   copies?: Map<string, string>
 }
-export interface Word {
+export type Word = {
   // The word as the shell would pass it, DYN where only the run knows.
   text: string
   value: string | undefined
@@ -197,21 +197,21 @@ export interface Word {
   raw: string
   script: Piece
 }
-export interface Redirect {
+export type Redirect = {
   op: string
   fd: string | undefined
   target: Word | undefined
   body: Piece | undefined
 }
-export interface Wrapper {
+export type Wrapper = {
   name: string
   words: Word[]
 }
-export interface Pipe {
+export type Pipe = {
   id: number
   stage: number
 }
-export interface Call {
+export type Call = {
   argv: Word[]
   name: string
   wrappers: Wrapper[]
@@ -242,7 +242,7 @@ export interface Call {
   tool?: ToolRule | undefined
 }
 // A program the walk reads beyond the built-in ones, supplied by the consumer when it reads the script.
-export interface ToolRule {
+export type ToolRule = {
   name: string
   // A git front end: its words are git's, and these global options take the next word as their value.
   // `pushVerbs` are the verbs that send commits; the front end's own `push` is a push only when listed.
@@ -250,7 +250,7 @@ export interface ToolRule {
   // The command texts the program runs from its own arguments (those after its name).
   pieces?: (args: Word[]) => Piece[]
 }
-export interface WalkOptions {
+export type WalkOptions = {
   cwd?: string | undefined
   home?: string | undefined
   vars?: Record<string, string>

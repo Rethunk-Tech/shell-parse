@@ -374,7 +374,7 @@ export const writtenDirs = (c: Call) =>
     return path === undefined ? [] : [path]
   })
 
-export interface WriteOptions {
+export type WriteOptions = {
   // Directories whose bare quoted mention in interpreter code names no file written: `'~/.ssh/'` alone is
   // a directory, `'~/.ssh/' + n` or `'~/.ssh/id'` a file under it. Default `.ssh` and `.gnupg`.
   bareDirs?: readonly string[]

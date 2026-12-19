@@ -31,12 +31,12 @@ import { WRAPPERS } from './wrappers.ts'
 
 export { ASSIGN_WORD }
 
-interface Src {
+type Src = {
   text: string
   at: (byte: number) => number
   base: number | undefined
 }
-export interface Scope {
+export type Scope = {
   env: Map<string, string>
   exported: Set<string>
   // set -a: every later assignment is exported.
@@ -49,7 +49,7 @@ export interface Scope {
   // Arrays assigned from written-out words, for "${a[@]}".
   arrays?: Map<string, string[]>
 }
-export interface Ctx {
+export type Ctx = {
   src: Src
   scope: Scope
   subst: boolean
@@ -74,7 +74,7 @@ export interface Ctx {
   outer: readonly string[]
 }
 // One walk's state, and the statement walkers words call back into for their substitutions.
-export interface W {
+export type W = {
   script: Script
   opts: WalkOptions
   out: { calls: Call[]; missing: Set<string>; pipes: number; expanded: number }
@@ -85,7 +85,7 @@ export interface W {
   // Walks text a shell would evaluate as code.
   nest: (ctx: Ctx, text: string) => void
 }
-interface Val {
+type Val = {
   text: string
   expands: boolean
   subst: boolean

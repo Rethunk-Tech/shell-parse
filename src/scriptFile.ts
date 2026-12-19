@@ -39,7 +39,7 @@ export const isShScript = (text: string) =>
   isShShebang(text) || !(text.startsWith('#!') || isBinary(text))
 
 export type Runner = 'make' | 'npm' | 'just'
-export interface Recipe {
+export type Recipe = {
   runner: Runner
   // The Makefile, package.json or justfile the recipe is read from, and the key its text is kept under in
   // Script.files: `<file>#<target>`, an empty target meaning the default one.

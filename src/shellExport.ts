@@ -112,7 +112,7 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
 const definedIn = new WeakMap<W, { name: string; body: Node }[]>()
 // What a stretch of a walk declared, for a kept walk of a script file (walkMemo): each function, and where in
 // the stretch's calls its definition calls sit (none once a call has retired them).
-export interface Declared {
+export type Declared = {
   name: string
   body: Node
   calls: number[] | undefined

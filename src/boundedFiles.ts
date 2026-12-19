@@ -10,7 +10,7 @@ import { joinPath } from './shellWords.ts'
 import { opaqueWriter, unknownWrite, type WriteOptions, writeTexts } from './writes.ts'
 
 export type Reader = (path: string) => Promise<string | undefined>
-interface Ctx {
+type Ctx = {
   calls: Call[]
   read: Reader
   inlineRefuses?: ((code: string) => boolean) | undefined
@@ -145,7 +145,7 @@ const writerText = (ctx: Ctx, c: Call, path: string) =>
 
 // What each path asks of the calls, read off them once: a chain's calls run to tens of thousands and the
 // paths to dozens, so a scan per path is their product.
-interface Index {
+type Index = {
   writers: Map<string, Call[]>
   opaque: Call[]
   ran: Map<string, number>

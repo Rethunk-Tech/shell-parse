@@ -8,7 +8,7 @@ import type { Ctx, W } from './shellWords.ts'
 // texts parsed, not how many), the script files, and the tools. The nested and file maps only grow, and the
 // walk itself records the files the command writes, so the snapshot is taken after it. A file edited in place
 // differs: its contents, not just its count, are compared.
-interface Seen {
+type Seen = {
   vars: string
   nested: Map<string, boolean>
   files: Map<string, string>
@@ -83,7 +83,7 @@ const keptKey = (script: Script, opts: WalkOptions, key: string) =>
     envKey(script.env),
     key,
   ])
-interface Recorded {
+type Recorded = {
   files: [string, string][]
   unknown: string[]
   copies: [string, string][]
@@ -112,7 +112,7 @@ const replay = (s: Script, r: Recorded) => {
 export const memoWalk = <T extends { calls: Call[] }>(
   walk: (script: Script, opts: WalkOptions) => T,
 ) => {
-  interface Walked {
+  type Walked = {
     seen: Seen
     env: ShellEnv | undefined
     out: T
@@ -167,7 +167,7 @@ const FILE_BYTES = 16_000_000
 const callBytes = (c: Call) =>
   600 + 16 * c.env.size + 2 * c.argv.reduce((n, a) => n + a.text.length, 0)
 export const bytesOf = (calls: Call[]) => calls.reduce((n, c) => n + callBytes(c), 0)
-interface FileWalk {
+type FileWalk = {
   world: Recorded
   added: Recorded
   calls: Call[]

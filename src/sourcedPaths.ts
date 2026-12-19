@@ -9,7 +9,7 @@ const squote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
 // What a script knows of its own place: its path, the directory holding it, and the root of the repository it
 // sits in. Each undefined when only the run would know.
-export interface OwnPath {
+export type OwnPath = {
   file: string | undefined
   dir: string | undefined
   repo: string | undefined
