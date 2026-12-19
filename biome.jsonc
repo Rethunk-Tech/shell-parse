@@ -57,6 +57,8 @@
       "preset": "all",
 
       "style": {
+        "useConsistentTypeDefinitions": { "level": "on", "options": { "style": "type" } },
+        "noJsxLiterals": "off",
         // canon ts-biome-00041
         "useConsistentTestIt": {
           "level": "error",
@@ -185,6 +187,7 @@
       },
 
       "suspicious": {
+        "noArrayIndexKey": "off",
         // canon ts-biome-00021
         "noExplicitAny": "error",
         // canon ts-biome-00005
