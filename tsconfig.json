@@ -51,7 +51,7 @@
     "noEmit": false,
     "allowImportingTsExtensions": false,
     "rewriteRelativeImportExtensions": true,
-    "incremental": false,
+    "incremental": true,
     "outDir": "dist",
     "rootDir": "src",
 

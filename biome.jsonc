@@ -231,11 +231,8 @@
     // canon ts-biome-00015 — test files
     {
       "includes": [
-        "**/*.spec.ts",
-        "**/*.spec.tsx",
+        "**/*.{spec,test}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
         "**/*.pw.ts",
-        "**/*.test.ts",
-        "**/*.test.tsx",
         "**/__tests__/**",
         "**/test/**",
         "**/tests/**"
@@ -323,10 +320,11 @@
     // canon ts-biome-00017 — build scripts, tooling and config files
     {
       "includes": [
-        "**/*.config.js",
-        "**/*.config.mjs",
-        "**/*.config.ts",
+        "**/*.config.{js,mjs,cjs,ts,mts,cts}",
+        "**/*.mjs",
+        "**/bin/**",
         "**/scripts/**",
+        "build/**",
         "tools/**"
       ],
       "linter": {
@@ -383,6 +381,10 @@
     {
       "includes": ["**/scroll-region.tsx"],
       "linter": { "rules": { "a11y": { "noNoninteractiveTabindex": "off" } } }
+    },
+    {
+      "includes": ["**/content-collections.ts", "**/plugins/index.ts", "**/*-extension/index.ts"],
+      "linter": { "rules": { "style": { "noDefaultExport": "off" } } }
     }
   ]
 }
