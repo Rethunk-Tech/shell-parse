@@ -1,6 +1,5 @@
 // What a shell makes of the words of a command: quotes, escapes, variables, substitutions, redirects
 // and the wrappers that run another command.
-// biome-ignore lint/style/noExcessiveLinesPerFile: Reading a word is one rule set.
 import { ansiC } from './ansi.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
