@@ -65,6 +65,7 @@ export const ghDefaultDir = (c: Call, args: Words) =>
   args.some((a) => GH_DIR.has(a.value ?? '') || (a.value ?? '').startsWith('--dir='))
     ? []
     : [withText(args[0] as Word, `${c.cwd}/x`)]
+export const CURL_OUT = new Set(['-o', '--output'])
 const URL_TAIL = /[?#].*$/u
 const ATTACHED_P = /^-P.+/u
 // What a downloader names its file after: the URL's last path segment, query and fragment dropped.
@@ -76,10 +77,10 @@ const DOWNLOAD_DIR: Record<string, ReadonlySet<string>> = {
 }
 const DOWNLOAD_OUT: Record<string, ReadonlySet<string>> = {
   aria2c: new Set(['-o', '--out']),
-  curl: new Set(['-o', '--output']),
+  curl: CURL_OUT,
   wget: new Set(),
 }
-const CURL_REMOTE_NAME = /^(?:-[a-zA-Z]*O[a-zA-Z]*|--remote-name(?:-all)?)$/u
+export const CURL_REMOTE_NAME = /^(?:-[a-zA-Z]*O[a-zA-Z]*|--remote-name(?:-all)?)$/u
 // The file a downloader leaves in its directory: -o's name or, for curl -O and wget, one named by each URL.
 export const downloaded = (c: Call, args: Words) => {
   const attached = c.name === 'wget' ? args.filter((a) => ATTACHED_P.test(a.value ?? '')) : []
