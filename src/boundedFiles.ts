@@ -166,7 +166,12 @@ const indexOf = (calls: Call[], writes?: WriteOptions) => {
   calls.forEach((c, i) => {
     for (const path of new Set(writeTexts(c, writes).map((t) => absOf(c, t)))) {
       if (path !== undefined) {
-        index.writers.set(path, [...(index.writers.get(path) ?? []), c])
+        const list = index.writers.get(path)
+        if (list) {
+          list.push(c)
+        } else {
+          index.writers.set(path, [c])
+        }
       }
     }
     if (opaqueWriter(c) || unknownWrite(c)) {

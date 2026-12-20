@@ -351,14 +351,17 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
   const { quoted, lead } = at
   switch (p.Type) {
     case 'Lit': {
-      const v = (str(p, 'Value') ?? '').replace(LINE_CONT, '')
+      const raw = str(p, 'Value') ?? ''
+      // Every unescape below needs a backslash; a regex replace is far slower under frozen prototypes.
+      const esc = raw.includes('\\')
+      const v = esc ? raw.replace(LINE_CONT, '') : raw
       if (quoted) {
-        return lit(v.replace(QUOTED_ESC, '$1'))
+        return lit(esc ? v.replace(QUOTED_ESC, '$1') : v)
       }
       if (BRACE.test(v)) {
         return { ...dyn(false), splits: true }
       }
-      const bare = v.replace(BARE_ESC, '$1')
+      const bare = esc ? v.replace(BARE_ESC, '$1') : v
       return lit(lead && v.startsWith('~') ? tilde(w, bare) : bare)
     }
     case 'SglQuoted':
@@ -407,9 +410,12 @@ const pieceOf = (parts: Node[], v: Val, r: ReturnType<typeof range>): Piece => {
 }
 export const word = (w: W, ctx: Ctx, n: Node): Word => {
   const parts = many(n, 'Parts')
-  const joinedVal = joined(
-    parts.map((p, i) => partValue(w, ctx, p, { quoted: false, lead: i === 0 })),
-  )
+  // A loop, not map: Array.prototype.map leaves its fast path under frozen prototypes.
+  const vals: Val[] = []
+  for (let i = 0; i < parts.length; i++) {
+    vals.push(partValue(w, ctx, parts[i] as Node, { quoted: false, lead: i === 0 }))
+  }
+  const joinedVal = joined(vals)
   // A brace list may span quoted parts (`{"git",push}`): only the unquoted text counts, every other part stands in as a letter.
   const braced = BRACE.test(
     parts.map((p) => (p.Type === 'Lit' ? (str(p, 'Value') ?? '') : 'x')).join(''),

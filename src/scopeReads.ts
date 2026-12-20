@@ -158,34 +158,52 @@ function trackedRemove(this: TrackedSet, name: string) {
 }
 // Defined, not assigned: the mod host freezes the built-in prototypes, and assigning a name the
 // frozen prototype holds (get, set, add...) throws in strict code.
-const own = (target: object, props: Record<string, unknown>) =>
-  Object.defineProperties(
-    target,
-    Object.fromEntries(
-      Object.entries(props).map(([k, value]) => [k, { value, writable: true, configurable: true }]),
-    ),
+const descriptors = (props: Record<string, unknown>): PropertyDescriptorMap =>
+  Object.fromEntries(
+    Object.entries(props).map(([k, value]) => [k, { value, writable: true, configurable: true }]),
   )
+// Copying a Map or Set from another is ~10x slower under frozen prototypes than a forEach copy.
+const FROZEN = Object.isFrozen(Map.prototype)
+const mapForEach = Map.prototype.forEach
+const setForEach = Set.prototype.forEach
+const mapDescriptors = new Map<Kind, PropertyDescriptorMap>()
 export const trackedMap = <V>(kind: Kind, from?: Iterable<readonly [string, V]>) => {
-  const m = new Map(from) as TrackedMap<V>
-  own(m, {
-    kind,
-    get: trackedGet,
-    has: trackedHas,
-    set: trackedSetter,
-    delete: trackedDelete,
-    clear: trackedClear,
-  })
-  return m
+  let m: TrackedMap<V>
+  if (FROZEN && from instanceof Map) {
+    m = new Map() as TrackedMap<V>
+    mapForEach.call(from, (v: V, k: string) => mapSet.call(m, k, v))
+  } else {
+    m = new Map(from) as TrackedMap<V>
+  }
+  let d = mapDescriptors.get(kind)
+  if (d === undefined) {
+    d = descriptors({
+      kind,
+      get: trackedGet,
+      has: trackedHas,
+      set: trackedSetter,
+      delete: trackedDelete,
+      clear: trackedClear,
+    })
+    mapDescriptors.set(kind, d)
+  }
+  return Object.defineProperties(m, d)
 }
+const setDescriptors = descriptors({
+  tracked: true,
+  add: trackedAdd,
+  delete: trackedRemove,
+  clear: trackedClearSet,
+})
 export const trackedSet = (from?: Iterable<string>) => {
-  const s = new Set(from) as TrackedSet
-  own(s, {
-    tracked: true,
-    add: trackedAdd,
-    delete: trackedRemove,
-    clear: trackedClearSet,
-  })
-  return s
+  let s: TrackedSet
+  if (FROZEN && from instanceof Set) {
+    s = new Set() as TrackedSet
+    setForEach.call(from, (v: string) => setAdd.call(s, v))
+  } else {
+    s = new Set(from) as TrackedSet
+  }
+  return Object.defineProperties(s, setDescriptors)
 }
 type ScopeMaps = {
   env: Map<string, string>

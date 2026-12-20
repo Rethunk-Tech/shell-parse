@@ -12,7 +12,17 @@ export const one = (n: Node | undefined, key: string) => {
 }
 export const many = (n: Node | undefined, key: string): Node[] => {
   const v = n?.[key]
-  return Array.isArray(v) ? v.filter(isNode) : []
+  if (!Array.isArray(v)) {
+    return []
+  }
+  // A loop, not filter: filter leaves its fast path under the mod host's frozen prototypes.
+  const out: Node[] = []
+  for (let i = 0; i < v.length; i++) {
+    if (isNode(v[i])) {
+      out.push(v[i])
+    }
+  }
+  return out
 }
 export const str = (n: Node | undefined, key: string) => {
   const v = n?.[key]

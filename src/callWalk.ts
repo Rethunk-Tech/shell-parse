@@ -30,6 +30,7 @@ import {
   reading,
   readsHold,
   replayed,
+  tailOf,
   within,
   worldOf,
 } from './walkMemo.ts'
@@ -210,7 +211,7 @@ function* walkedCall(
   for (const k of own) {
     missing.add(k)
   }
-  const calls = out.calls.slice(before.at)
+  const calls = tailOf(out.calls, before.at)
   const bytes = bytesOf(calls)
   const relF = frame.maxF - ctx.fdepth
   const relD = frame.maxD - ctx.depth

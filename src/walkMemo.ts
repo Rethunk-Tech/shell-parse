@@ -182,9 +182,30 @@ const FILE_WALKS = 256
 // Kept calls are bounded by an estimate of their bytes (a call's argv text plus its object and env share),
 // since a long script's calls are retained for the process life.
 const FILE_BYTES = 16_000_000
-const callBytes = (c: Call) =>
-  600 + 16 * c.env.size + 2 * c.argv.reduce((n, a) => n + a.text.length, 0)
-export const bytesOf = (calls: Call[]) => calls.reduce((n, c) => n + callBytes(c), 0)
+// Loops, not reduce: reduce leaves its fast path under frozen prototypes.
+const callBytes = (c: Call) => {
+  let text = 0
+  for (const a of c.argv) {
+    text += a.text.length
+  }
+  return 600 + 16 * c.env.size + 2 * text
+}
+export const bytesOf = (calls: Call[]) => {
+  let n = 0
+  for (const c of calls) {
+    n += callBytes(c)
+  }
+  return n
+}
+// The calls from index `from` on, copied by loop: slice is ~10x slower under frozen prototypes.
+export const tailOf = <T>(a: T[], from: number): T[] => {
+  const n = Math.max(0, a.length - from)
+  const out = new Array<T>(n)
+  for (let i = 0; i < n; i++) {
+    out[i] = a[from + i] as T
+  }
+  return out
+}
 export type FileWalk = {
   world: Recorded
   reads: Reads
@@ -368,7 +389,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   for (const k of own) {
     missing.add(k)
   }
-  const calls = out.calls.slice(before.at)
+  const calls = tailOf(out.calls, before.at)
   const bytes = bytesOf(calls)
   // Not kept: a walk that changed anything before its own calls or files (a function of the caller it ran
   // retires that function's definition calls), or one cut short by the expansion cap.
