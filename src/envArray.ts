@@ -2,7 +2,14 @@
 // array whose every element is written with a literal '=' is assignments, never the program.
 
 import { commandsOf } from './shell.ts'
-import { type Call, DYN, type Script, type WalkOptions, type Word } from './shellNodes.ts'
+import {
+  type Call,
+  type CallList,
+  DYN,
+  type Script,
+  type WalkOptions,
+  type Word,
+} from './shellNodes.ts'
 
 const ARRAY_WORD = /^"\$\{(?<name>[A-Za-z_]\w*)\[@\]\}"$/u
 const SPLITTING = /^(?:-[A-Za-z]*S|--split-string)/u
@@ -96,5 +103,7 @@ const rewritten = (
 /** `commandsOf`, with each `env "${a[@]}" … prog` that env reads as assignments named by its program. */
 export const walkCalls = (script: Script, options: WalkOptions = {}) => {
   const calls = commandsOf(script, options)
-  return calls.map((c) => rewritten(c, calls, script.text, script.files))
+  const list = calls.map((c) => rewritten(c, calls, script.text, script.files)) as CallList
+  list.repeats = calls.repeats
+  return list
 }

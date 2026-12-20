@@ -3,8 +3,11 @@ import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from '
 import {
   CALLS_CUT,
   type Call,
+  type CallList,
   MAX_CALLS,
   type Pipe,
+  type Repeat,
+  type RepeatSpan,
   type Script,
   type ShellEnv,
   type WalkOptions,
@@ -197,6 +200,86 @@ export const bytesOf = (calls: Call[]) => {
   }
   return n
 }
+/** A walk's calls with its repeat spans resolved to indices; a span whose calls were dropped is skipped. */
+export const listOf = (calls: Call[], spans: RepeatSpan[]): CallList => {
+  const list = tailOf(calls, 0) as CallList
+  list.repeats = []
+  if (spans.length > 0) {
+    const index = new Map<Call, number>()
+    for (let i = 0; i < calls.length; i++) {
+      index.set(calls[i] as Call, i)
+    }
+    for (const s of spans) {
+      const found = resolved(s, index)
+      if (found !== undefined) {
+        list.repeats.push(found)
+      }
+    }
+  }
+  return list
+}
+const resolved = (s: RepeatSpan, index: Map<Call, number>): Repeat | undefined => {
+  const a = index.get(s.first)
+  const b = index.get(s.last)
+  if (a === undefined || b === undefined || b < a) {
+    return undefined
+  }
+  const after: number[] = []
+  for (const cut of s.cuts) {
+    const c = index.get(cut)
+    if (c === undefined || c < b) {
+      return undefined
+    }
+    after.push(c - b)
+  }
+  return { at: a, calls: b - a + 1, times: after.length, after }
+}
+// The spans of `out` lying inside `calls` (a stretch of out.calls), as indices into it.
+export const spansIn = (w: W, calls: Call[]): Repeat[] => {
+  if (w.out.repeats.length === 0) {
+    return []
+  }
+  const index = new Map<Call, number>()
+  for (let i = 0; i < calls.length; i++) {
+    index.set(calls[i] as Call, i)
+  }
+  const found: Repeat[] = []
+  for (const s of w.out.repeats) {
+    const r = resolved(s, index)
+    if (r !== undefined) {
+      found.push(r)
+    }
+  }
+  return found
+}
+// The kept run each call begins or ends, so a replay finds that the calls just before it hold the same run.
+const firstOf = new WeakMap<Call, Call[]>()
+const lastOf = new WeakMap<Call, Call[]>()
+const spansOf = new WeakMap<Call, RepeatSpan[]>()
+export const noteRun = (own: Call[], run: Call[]) => {
+  if (own.length > 0) {
+    firstOf.set(own[0] as Call, run)
+    lastOf.set(own[own.length - 1] as Call, run)
+  }
+}
+// Calls between two runs (the invoking `bash script`) may stay listed; a longer gap is a different place.
+const GAP = 16
+// Where the previous run of this same kept walk ends in the calls so far, under the same pipes; -1 if none.
+const previousRun = (w: W, ctx: Ctx, hit: FileWalk) => {
+  const all = w.out.calls
+  const n = hit.calls.length
+  for (let end = all.length - 1; n > 0 && end >= n - 1 && end >= all.length - GAP; end--) {
+    if (lastOf.get(all[end] as Call) !== hit.calls) {
+      continue
+    }
+    const first = all[end - n + 1] as Call
+    return firstOf.get(first) === hit.calls &&
+      ctx.pipes.every((p, i) => first.pipes[i]?.id === p.id)
+      ? end
+      : -1
+  }
+  return -1
+}
 // The calls from index `from` on, copied by loop: slice is ~10x slower under frozen prototypes.
 export const tailOf = <T>(a: T[], from: number): T[] => {
   const n = Math.max(0, a.length - from)
@@ -211,6 +294,8 @@ export type FileWalk = {
   reads: Reads
   added: Recorded
   calls: Call[]
+  // Repeats inside `calls`, as indices into it.
+  spans?: Repeat[]
   bytes: number
   pipeBase: number
   pipes: number
@@ -326,7 +411,7 @@ const keep = (key: string, walk: FileWalk) => {
 }
 // A kept walk's calls as this walk's own: new objects, since a walk drops calls by identity, under the pipes
 // this run sits in and with the pipelines inside it numbered from this walk's count.
-export const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
+export const replayed = (w: W, ctx: Ctx, hit: FileWalk, collapse = false) => {
   const shift = w.out.pipes - hit.pipeBase
   // A call inside a substitution or subshell of the run has its own pipes, not the run's.
   const inside = hit.pipesIn
@@ -340,8 +425,34 @@ export const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
       ...c.pipes.slice(under(c) ? ctx.pipes.length : 0).map((p) => ({ ...p, id: p.id + shift })),
     ],
   }))
-  for (const c of calls) {
-    w.out.calls.push(c)
+  // An identical run just after the same run adds no calls, only a repeat on the first run's span.
+  const prev = collapse ? previousRun(w, ctx, hit) : -1
+  if (prev >= 0) {
+    const first = w.out.calls[prev - calls.length + 1] as Call
+    const last = w.out.calls[prev] as Call
+    const cut = w.out.calls[w.out.calls.length - 1] as Call
+    const span = spansOf.get(first)?.find((o) => o.last === last)
+    if (span) {
+      span.cuts.push(cut)
+    } else {
+      const made = { first, last, cuts: [cut] }
+      w.out.repeats.push(made)
+      spansOf.set(first, [...(spansOf.get(first) ?? []), made])
+    }
+  } else {
+    for (const c of calls) {
+      w.out.calls.push(c)
+    }
+    for (const s of hit.spans ?? []) {
+      const made = {
+        first: calls[s.at] as Call,
+        last: calls[s.at + s.calls - 1] as Call,
+        cuts: s.after.map((g) => calls[s.at + s.calls - 1 + g] as Call),
+      }
+      w.out.repeats.push(made)
+      spansOf.set(made.first, [...(spansOf.get(made.first) ?? []), made])
+    }
+    noteRun(calls, hit.calls)
   }
   for (const k of hit.missing) {
     w.out.missing.add(k)
@@ -350,7 +461,11 @@ export const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
   w.out.expanded += hit.expanded
   alsoRead(hit.reads)
   replay(w.script, hit.added)
-  redeclare(w, hit.declared, calls)
+  redeclare(
+    w,
+    hit.declared,
+    prev >= 0 ? tailOf(w.out.calls, prev - calls.length + 1).slice(0, calls.length) : calls,
+  )
 }
 // Walks a script file's text under `ctx` (`walk` does it), or replays the kept walk of the same run.
 export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): Walking {
@@ -366,7 +481,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
     out.expanded + hit.expanded <= MAX_EXPANSIONS
   ) {
     keep(key, hit)
-    replayed(w, ctx, hit)
+    replayed(w, ctx, hit, true)
     return
   }
   const world = worldOf(script)
@@ -393,6 +508,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   const bytes = bytesOf(calls)
   // Not kept: a walk that changed anything before its own calls or files (a function of the caller it ran
   // retires that function's definition calls), or one cut short by the expansion cap.
+  const spans = spansIn(w, calls)
   if (
     out.calls[before.at - 1] === before.last &&
     inherited.every((body, i) => isOpen(body) === open[i]) &&
@@ -400,11 +516,13 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
     out.expanded <= MAX_EXPANSIONS &&
     bytes <= FILE_BYTES
   ) {
+    noteRun(calls, calls)
     keep(key, {
       world,
       reads,
       added: addedTo(script, world),
       calls,
+      spans,
       bytes,
       pipeBase: before.pipes,
       pipes: out.pipes - before.pipes,

@@ -72,6 +72,15 @@ export const parseJson = (json: string) => {
 export const MAX_CALLS = 100_000
 export const CALLS_CUT = '\u0000calls'
 
+// The `calls` calls starting at index `at` of a list ran `times` more times as the same calls: a script file run
+// again from the same state is listed once. `after[j]` is how many listed calls follow the span's end before
+// repeat j runs (the calls between runs, such as the invoking `bash script`, stay listed, in order). Spans nest
+// (an inner run repeated inside a run that is itself repeated).
+export type Repeat = { at: number; calls: number; times: number; after: number[] }
+export type CallList = Call[] & { repeats: Repeat[] }
+// A walk's span while it runs, by the call objects it covers.
+export type RepeatSpan = { first: Call; last: Call; cuts: Call[] }
+
 // A value only the run knows: a variable never bound in the command, a substitution's output.
 export const DYN = '\u0000'
 // $!, the PID of a job this command started.

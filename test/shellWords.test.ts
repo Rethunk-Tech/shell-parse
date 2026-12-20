@@ -89,7 +89,7 @@ const walk = (text: string, env?: Map<string, string>) => {
   const w: W = {
     script: { text, file, nested: new Map(), env: undefined },
     opts: { cwd: '/s', home: '/h', known: (c) => (c.name === 'printf' ? 'out' : undefined) },
-    out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
+    out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
     steps: 0,
     stmts: () => undefined,

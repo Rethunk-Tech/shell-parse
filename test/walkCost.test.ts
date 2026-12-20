@@ -3,10 +3,12 @@ import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
 import {
   commandsOf,
   commandsOfAsync,
+  expandRepeats,
   expansionsRun,
   scriptOfAsync,
   walksRun,
 } from '../src/shell.ts'
+import { MAX_CALLS } from '../src/shellNodes.ts'
 import { setYielder, setYieldSlice, yieldsRun } from '../src/walkSteps.ts'
 import { parse, sh, TOOLS } from './parse.ts'
 
@@ -179,4 +181,47 @@ test('an async walk waits on the yielder a host sets', async () => {
     setYieldSlice(10)
     setYielder(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
+})
+
+const walkedDisk = async (disk: Record<string, string>, command: string) => {
+  const reader: FileReader = {
+    exists: async (p) => p in disk,
+    stat: async (p) => ({ kind: 'file', size: disk[p]?.length ?? 0 }),
+    read: async (p) => disk[p] ?? '',
+    readHead: async (p, n) => new TextEncoder().encode(disk[p]).slice(0, n),
+    list: async () => [],
+  }
+  const asyncParse = async (text: string) => parse(text)
+  const opts = { cwd: '/R', home: '/h', vars: { PATH: '/bin' } }
+  const script = await scriptOfAsync(command, asyncParse, undefined, { tools: TOOLS })
+  await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
+  return commandsOf(script as NonNullable<typeof script>, opts)
+}
+
+test('a script run again from the same state is listed once with a repeat count', async () => {
+  const list = await walkedDisk(
+    { '/R/a.sh': 'echo a\necho b\n' },
+    'bash a.sh; bash a.sh; bash a.sh',
+  )
+  expect(list.repeats.length).toBe(1)
+  expect(list.repeats[0]?.times).toBe(2)
+  expect(list.map((c) => c.name)).toEqual(['bash', 'echo', 'echo', 'bash', 'bash'])
+  const all = expandRepeats(list).map((c) => `${c.name}`)
+  expect(all).toEqual(Array.from({ length: 3 }, () => ['bash', 'echo', 'echo']).flat())
+})
+
+test('a run reading a file an earlier run changed is not collapsed', async () => {
+  const list = await walkedDisk({ '/R/a.sh': 'cat /R/f\necho y > /R/f\n' }, 'bash a.sh; bash a.sh')
+  expect(list.repeats).toEqual([])
+})
+
+test('six runs of a long script stay under the call cap', async () => {
+  const body = 'echo x\n'.repeat(20_000)
+  const list = await walkedDisk(
+    { '/R/a.sh': body },
+    Array.from({ length: 6 }, () => 'bash a.sh').join('; '),
+  )
+  expect(list.length).toBeLessThan(MAX_CALLS)
+  expect(list.repeats.length).toBe(1)
+  expect(expandRepeats(list).length).toBe(6 * 20_001)
 })

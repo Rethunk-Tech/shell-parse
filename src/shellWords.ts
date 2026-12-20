@@ -18,6 +18,7 @@ import {
   type Piece,
   type Pipe,
   type Redirect,
+  type RepeatSpan,
   rawOp,
   type Script,
   spanOf,
@@ -80,7 +81,13 @@ export type Ctx = {
 export type W = {
   script: Script
   opts: WalkOptions
-  out: { calls: Call[]; missing: Set<string>; pipes: number; expanded: number }
+  out: {
+    calls: Call[]
+    repeats: RepeatSpan[]
+    missing: Set<string>
+    pipes: number
+    expanded: number
+  }
   // The nested texts being walked, outermost first.
   chain: string[]
   // Statements walked so far: where a walk yields.

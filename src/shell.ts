@@ -26,6 +26,7 @@ import {
   BODY_LISTS,
   CALLS_CUT,
   type Call,
+  type CallList,
   type Dialect,
   DYN,
   fromNestedKey,
@@ -38,6 +39,7 @@ import {
   type Piece,
   pipelineStages,
   type Redirect,
+  type Repeat,
   type Script,
   type ShellEnv,
   str,
@@ -68,7 +70,7 @@ import {
   type W,
   word,
 } from './shellWords.ts'
-import { MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
+import { listOf, MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
 import { drain, driveAsync, overSlice, tick, type Walking, YIELD_EVERY } from './walkSteps.ts'
 import { known } from './zshTypes.ts'
 
@@ -791,7 +793,7 @@ function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
   const w: W = {
     script,
     opts,
-    out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
+    out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
     steps: 0,
     // A substitution or eval inside a word is walked to its end: only the statements around it yield.
@@ -853,15 +855,47 @@ const walking = memoWalk(function* (script: Script, opts: WalkOptions) {
 })
 const walkScript = (script: Script, opts: WalkOptions) => drain(walking(script, opts))
 
+const extent = (r: Repeat) => r.at + r.calls + (r.after.at(-1) ?? 0)
+/** Every run in order, as a walk without repeats would list it. */
+export const expandRepeats = (list: CallList): Call[] => {
+  const out: Call[] = []
+  const spans = [...list.repeats].sort((x, y) => x.at - y.at || extent(y) - extent(x))
+  const emit = (from: number, to: number, among: Repeat[]) => {
+    let i = from
+    while (i < to) {
+      const s = among.find((o) => o.at === i)
+      if (s === undefined) {
+        out.push(list[i] as Call)
+        i += 1
+        continue
+      }
+      const rest = among.filter((o) => o !== s)
+      const inRange = (a: number, b: number) => rest.filter((o) => o.at >= a && extent(o) <= b)
+      const end = s.at + s.calls
+      emit(s.at, end, inRange(s.at, end))
+      let pos = end
+      for (const g of s.after) {
+        emit(pos, end + g, inRange(pos, end + g))
+        emit(s.at, end, inRange(s.at, end))
+        pos = end + g
+      }
+      i = pos
+    }
+  }
+  emit(0, list.length, spans)
+  return out
+}
 // Every call the command would run, in order: inside substitutions, subshells, loops, conditionals,
 // functions, pipelines and the scripts it hands a shell.
-export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
-  ...walkScript(script, opts).calls,
-]
+export const commandsOf = (script: Script, opts: WalkOptions = {}) => {
+  const out = walkScript(script, opts)
+  return listOf(out.calls, out.repeats)
+}
 /** `commandsOf` for a caller that must stay responsive: the walk hands the event loop back every `YIELD_EVERY` statements. */
-export const commandsOfAsync = async (script: Script, opts: WalkOptions = {}) => [
-  ...(await driveAsync(walking(script, opts))).calls,
-]
+export const commandsOfAsync = async (script: Script, opts: WalkOptions = {}) => {
+  const out = await driveAsync(walking(script, opts))
+  return listOf(out.calls, out.repeats)
+}
 
 // A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
 export type Parse = (text: string, dialect?: Dialect) => Node | undefined

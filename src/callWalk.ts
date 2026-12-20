@@ -30,6 +30,7 @@ import {
   reading,
   readsHold,
   replayed,
+  spansIn,
   tailOf,
   within,
   worldOf,
@@ -212,6 +213,7 @@ function* walkedCall(
     missing.add(k)
   }
   const calls = tailOf(out.calls, before.at)
+  const spans = spansIn(w, calls)
   const bytes = bytesOf(calls)
   const relF = frame.maxF - ctx.fdepth
   const relD = frame.maxD - ctx.depth
@@ -236,6 +238,7 @@ function* walkedCall(
     reads: files,
     added: addedTo(script, world),
     calls,
+    spans,
     bytes,
     pipeBase: before.pipes,
     pipes: out.pipes - before.pipes,
