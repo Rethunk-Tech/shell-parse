@@ -210,9 +210,17 @@ test('a script run again from the same state is listed once with a repeat count'
   expect(all).toEqual(Array.from({ length: 3 }, () => ['bash', 'echo', 'echo']).flat())
 })
 
-test('a run reading a file an earlier run changed is not collapsed', async () => {
-  const list = await walkedDisk({ '/R/a.sh': 'cat /R/f\necho y > /R/f\n' }, 'bash a.sh; bash a.sh')
-  expect(list.repeats).toEqual([])
+test('a run reading a file an earlier run wrote is listed once when its calls are the same', async () => {
+  const same = await walkedDisk({ '/R/a.sh': 'cat /R/f\necho y > /R/f\n' }, 'bash a.sh; bash a.sh')
+  expect(same.repeats.length).toBe(1)
+  expect(expandRepeats(same).map((c) => c.name)).toEqual([
+    'bash',
+    'cat',
+    'echo',
+    'bash',
+    'cat',
+    'echo',
+  ])
 })
 
 test('six runs of a long script stay under the call cap', async () => {
@@ -224,4 +232,15 @@ test('six runs of a long script stay under the call cap', async () => {
   expect(list.length).toBeLessThan(MAX_CALLS)
   expect(list.repeats.length).toBe(1)
   expect(expandRepeats(list).length).toBe(6 * 20_001)
+})
+
+test('a harness-sized script that rewrites what it reads is kept and listed once', async () => {
+  const body = `cat /R/f\necho y > /R/f\n${'echo x\n'.repeat(30_000)}`
+  const list = await walkedDisk(
+    { '/R/a.sh': body },
+    Array.from({ length: 4 }, () => 'bash a.sh').join('; '),
+  )
+  expect(list.length).toBeLessThan(MAX_CALLS)
+  expect(list.repeats.length).toBe(1)
+  expect(expandRepeats(list).length).toBe(4 * 30_003)
 })

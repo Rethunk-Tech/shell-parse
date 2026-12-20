@@ -184,7 +184,7 @@ export const MAX_EXPANSIONS = 10_000
 const FILE_WALKS = 256
 // Kept calls are bounded by an estimate of their bytes (a call's argv text plus its object and env share),
 // since a long script's calls are retained for the process life.
-const FILE_BYTES = 16_000_000
+const FILE_BYTES = 64_000_000
 // Loops, not reduce: reduce leaves its fast path under frozen prototypes.
 const callBytes = (c: Call) => {
   let text = 0
@@ -262,13 +262,43 @@ export const noteRun = (own: Call[], run: Call[]) => {
     lastOf.set(own[own.length - 1] as Call, run)
   }
 }
+// A call as a run's identity: where it sits in the command text and its pipeline numbering are not part of it.
+const IGNORED = new Set(['start', 'end', 'id'])
+const identity = (c: Call) =>
+  JSON.stringify(c, (k, v) => {
+    if (IGNORED.has(k)) {
+      return
+    }
+    return v instanceof Map || v instanceof Set ? [...v] : v
+  })
+const sameRun = (a: Call[], b: Call[], from: number) => {
+  if (b.length - from !== a.length) {
+    return false
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (identity(a[i] as Call) !== identity(b[from + i] as Call)) {
+      return false
+    }
+  }
+  return true
+}
 // Calls between two runs (the invoking `bash script`) may stay listed; a longer gap is a different place.
 const GAP = 16
+const addRepeat = (w: W, first: Call, last: Call, cut: Call) => {
+  const span = spansOf.get(first)?.find((o) => o.last === last)
+  if (span) {
+    span.cuts.push(cut)
+    return
+  }
+  const made = { first, last, cuts: [cut] }
+  w.out.repeats.push(made)
+  spansOf.set(first, [...(spansOf.get(first) ?? []), made])
+}
 // Where the previous run of this same kept walk ends in the calls so far, under the same pipes; -1 if none.
-const previousRun = (w: W, ctx: Ctx, hit: FileWalk) => {
+const previousRun = (w: W, ctx: Ctx, hit: FileWalk, upto = w.out.calls.length) => {
   const all = w.out.calls
   const n = hit.calls.length
-  for (let end = all.length - 1; n > 0 && end >= n - 1 && end >= all.length - GAP; end--) {
+  for (let end = upto - 1; n > 0 && end >= n - 1 && end >= upto - GAP; end--) {
     if (lastOf.get(all[end] as Call) !== hit.calls) {
       continue
     }
@@ -430,15 +460,7 @@ export const replayed = (w: W, ctx: Ctx, hit: FileWalk, collapse = false) => {
   if (prev >= 0) {
     const first = w.out.calls[prev - calls.length + 1] as Call
     const last = w.out.calls[prev] as Call
-    const cut = w.out.calls[w.out.calls.length - 1] as Call
-    const span = spansOf.get(first)?.find((o) => o.last === last)
-    if (span) {
-      span.cuts.push(cut)
-    } else {
-      const made = { first, last, cuts: [cut] }
-      w.out.repeats.push(made)
-      spansOf.set(first, [...(spansOf.get(first) ?? []), made])
-    }
+    addRepeat(w, first, last, w.out.calls[w.out.calls.length - 1] as Call)
   } else {
     for (const c of calls) {
       w.out.calls.push(c)
@@ -508,6 +530,17 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   const bytes = bytesOf(calls)
   // Not kept: a walk that changed anything before its own calls or files (a function of the caller it ran
   // retires that function's definition calls), or one cut short by the expansion cap.
+  // A kept walk whose reads no longer hold (the run before it wrote files this one reads) can still give
+  // the same calls as the run just before: that run is listed once.
+  const prev = hit === undefined ? -1 : previousRun(w, ctx, hit, before.at)
+  if (hit !== undefined && prev >= 0 && sameRun(hit.calls, calls, 0)) {
+    const first = out.calls[prev - hit.calls.length + 1] as Call
+    const last = out.calls[prev] as Call
+    const cut = out.calls[before.at - 1] as Call
+    out.calls.length = before.at
+    addRepeat(w, first, last, cut)
+    return
+  }
   const spans = spansIn(w, calls)
   if (
     out.calls[before.at - 1] === before.last &&
