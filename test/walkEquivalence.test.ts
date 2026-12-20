@@ -63,3 +63,11 @@ test('reading the harness walks each state of the script once', async () => {
   // Three walks before any file is read, then one per state the reading changed.
   expect(walksRun() - before).toBe(7)
 })
+
+test('the same vars in another key order are served from the memo', () => {
+  const script = scriptOf('rm $A $B', parse)
+  const before = walksRun()
+  commandsOf(script, { vars: { A: '1', B: '2' } })
+  commandsOf(script, { vars: { B: '2', A: '1' } })
+  expect(walksRun() - before).toBe(1)
+})

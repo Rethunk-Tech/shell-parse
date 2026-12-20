@@ -16,8 +16,13 @@ type Seen = {
   copies: Map<string, string>
   tools: readonly object[]
 }
+// vars as text with sorted keys: the same variables in another key order are the same walk.
+const varsKey = (vars: WalkOptions['vars']) =>
+  JSON.stringify(
+    vars === undefined ? undefined : Object.entries(vars).sort(([a], [b]) => a.localeCompare(b)),
+  )
 const snapshot = (script: Script, opts: WalkOptions): Seen => ({
-  vars: JSON.stringify(opts.vars),
+  vars: varsKey(opts.vars),
   nested: new Map([...script.nested].map(([k, v]) => [k, v !== undefined])),
   files: new Map(script.files),
   unknown: new Set(script.unknown),
@@ -29,7 +34,7 @@ const sameMap = <V>(a: Map<string, V>, b: Map<string, V> | undefined) =>
 const unchanged = (seen: Seen, script: Script, opts: WalkOptions) => {
   const tools = script.tools ?? []
   return (
-    seen.vars === JSON.stringify(opts.vars) &&
+    seen.vars === varsKey(opts.vars) &&
     seen.tools.length === tools.length &&
     seen.tools.every((t, i) => t === tools[i]) &&
     seen.nested.size === script.nested.size &&
@@ -42,7 +47,7 @@ const unchanged = (seen: Seen, script: Script, opts: WalkOptions) => {
 }
 const walkKey = (script: Script, opts: WalkOptions) =>
   JSON.stringify([
-    opts.vars,
+    varsKey(opts.vars),
     [...script.nested].map(([k, v]) => [k, v !== undefined]),
     [...(script.files ?? [])],
     [...(script.unknown ?? [])],
