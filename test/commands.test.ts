@@ -1329,3 +1329,29 @@ test('a command inside an unsettled default still runs', () => {
   )
   expect(names).toContain('git stash')
 })
+
+test('only the latest walk past 16 MB stays kept, and a repeat of it is still served from the memo', () => {
+  const run = (name: string) => {
+    const pad = 'x'.repeat(2000)
+    const text = [
+      'h() { ls "$1"; }',
+      ...Array.from({ length: 5000 }, (_, i) => `h ${name}${i}${pad}`),
+    ].join('\n')
+    const once = () =>
+      commandsOf(
+        scriptOf(`bash /s/${name}.sh`, parse, undefined, {
+          files: new Map([[`/s/${name}.sh`, text]]),
+          cwd: '/s',
+        }) as Script,
+        { cwd: '/s', home: '/h' },
+      ).map((c) => c.argv.map((w) => w.text).join(' '))
+    return { a: once(), b: once() }
+  }
+  const first = run('one')
+  const one = keptSize()
+  const second = run('two')
+  expect(one).toBeGreaterThan(16_000_000)
+  expect(keptSize()).toBeLessThan(one * 1.5)
+  expect(first.b).toEqual(first.a)
+  expect(second.b).toEqual(second.a)
+})

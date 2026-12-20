@@ -161,7 +161,12 @@ export const memoWalk = <T extends { calls: Call[] }>(
     }
     const before = sizes(script)
     const out = yield* walk(script, opts)
-    if (kept !== undefined && bytesOf(out.calls) <= FILE_BYTES) {
+    const size = kept === undefined ? 0 : bytesOf(out.calls)
+    if (kept !== undefined && size <= FILE_BYTES) {
+      if (size > FIRST_BYTES) {
+        recent.delete(heavy.recent as string)
+        heavy.recent = kept
+      }
       recent.set(kept, { out, added: recorded(script, before) })
       if (recent.size > KEPT) {
         recent.delete(recent.keys().next().value as string)
@@ -185,6 +190,10 @@ const FILE_WALKS = 256
 // Kept calls are bounded by an estimate of their bytes (a call's argv text plus its object and env share),
 // since a long script's calls are retained for the process life.
 const FILE_BYTES = 64_000_000
+// Only the latest walk over this many bytes is kept: a run nothing repeats would hold such a walk for nothing,
+// and a run just repeated still collapses onto the one before it.
+const FIRST_BYTES = 16_000_000
+const heavy: { recent?: string; file?: string } = {}
 // Loops, not reduce: reduce leaves its fast path under frozen prototypes.
 const callBytes = (c: Call) => {
   let text = 0
@@ -427,6 +436,13 @@ export const addedTo = (s: Script, world: Recorded): Recorded => {
     copies: now.copies.filter(([k]) => !copies.has(k)),
   }
 }
+const drop = (key: string | undefined) => {
+  const old = key === undefined ? undefined : fileWalks.get(key)
+  if (old !== undefined) {
+    keptBytes -= old.bytes
+    fileWalks.delete(key as string)
+  }
+}
 const keep = (key: string, walk: FileWalk) => {
   keptBytes += walk.bytes - (fileWalks.get(key)?.bytes ?? 0)
   fileWalks.delete(key)
@@ -549,6 +565,10 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
     out.expanded <= MAX_EXPANSIONS &&
     bytes <= FILE_BYTES
   ) {
+    if (bytes > FIRST_BYTES) {
+      drop(heavy.file)
+      heavy.file = key
+    }
     noteRun(calls, calls)
     keep(key, {
       world,

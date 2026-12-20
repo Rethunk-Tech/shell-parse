@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A script-file walk over 16 MB is kept only when its key is walked a second time, so a run nothing repeats holds no more memory than before; a repeated one still collapses (#266).
 - `gate -C DIR` runs the command it wraps (and what that runs) in DIR, as `cd DIR &&` would; a computed DIR leaves the directory unknown (#261).
 - curl `-o`/`--output` names the file written, so none of its positional operands (URLs, computed or a bare host) is listed as a write, told from option values by curl 8.18.0's value-taking options, and an attached `-ofile` counts; `-O`, `-D`, `-c` and `--output-dir` are unchanged (#261).
 - Hot walk sites no longer slow down when the host freezes the built-in prototypes: tracked Map/Set clones, word values without a backslash, node filters, call-list copies and byte totals use loops and skip regex replaces where nothing can match; identical calls.
