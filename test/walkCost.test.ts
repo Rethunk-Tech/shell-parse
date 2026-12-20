@@ -7,7 +7,7 @@ import {
   scriptOfAsync,
   walksRun,
 } from '../src/shell.ts'
-import { setYieldSlice, yieldsRun } from '../src/walkSteps.ts'
+import { setYielder, setYieldSlice, yieldsRun } from '../src/walkSteps.ts'
 import { parse, sh, TOOLS } from './parse.ts'
 
 // The guard's flow over a command that calls the 1450-line harness script once and four times. The walk
@@ -158,5 +158,25 @@ test('a long walk hands control back and finds the calls a sync walk finds', asy
     expect(yielded).toHaveLength(301)
   } finally {
     setYieldSlice(10)
+  }
+})
+
+// A sandboxed host has no global timer: the walk waits on the sleep the host passes instead.
+test('an async walk waits on the yielder a host sets', async () => {
+  const text = Array.from({ length: 100 }, (_, i) => `echo ${i}`).join('; ')
+  const script = (await scriptOfAsync(text, async (t: string) => parse(t), undefined, {
+    tools: TOOLS,
+  })) as NonNullable<Awaited<ReturnType<typeof scriptOfAsync>>>
+  let waits = 0
+  setYieldSlice(0)
+  setYielder(async () => {
+    waits += 1
+  })
+  try {
+    await commandsOfAsync(script, { cwd: '/R' })
+    expect(waits).toBeGreaterThan(5)
+  } finally {
+    setYieldSlice(10)
+    setYielder(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
 })

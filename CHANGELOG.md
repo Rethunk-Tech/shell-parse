@@ -5,6 +5,7 @@
 ### Added
 
 - `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
+- `setYielder`: a host with no global timer (a sandboxed hooks worker) passes the sleep an async walk waits on when it hands the event loop back.
 
 ### Fixed
 

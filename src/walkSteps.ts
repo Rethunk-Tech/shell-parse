@@ -20,6 +20,16 @@ export const setYieldSlice = (ms: number) => {
 let sliceFrom = performance.now()
 export const overSlice = () => performance.now() - sliceFrom >= sliceMs
 
+// How a waiting walk hands the loop back. A host with no global timer (a sandboxed hooks worker) passes its own
+// sleep; without either, a resolved promise is the fallback, which lets no I/O or timer run.
+const timer = (globalThis as { setTimeout?: (run: () => void, ms: number) => unknown }).setTimeout
+let yielder: () => Promise<unknown> = timer
+  ? () => new Promise<void>((resolve) => timer(resolve, 0))
+  : () => Promise.resolve()
+export const setYielder = (wait: () => Promise<unknown>) => {
+  yielder = wait
+}
+
 let yields = 0
 /** How many times an async walk handed control back (the test seam that pins a long walk's yields). */
 export const yieldsRun = () => yields
@@ -39,7 +49,7 @@ export const tick = async () => {
   yields += 1
   const parked = parkFrames()
   const kept = reading.splice(0)
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await yielder()
   reading.splice(0)
   reading.push(...kept)
   parked()
