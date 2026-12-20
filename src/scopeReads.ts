@@ -148,9 +148,18 @@ function trackedRemove(this: TrackedSet, name: string) {
   }
   return setDelete.call(this, name)
 }
+// Defined, not assigned: the mod host freezes the built-in prototypes, and assigning a name the
+// frozen prototype holds (get, set, add...) throws in strict code.
+const own = (target: object, props: Record<string, unknown>) =>
+  Object.defineProperties(
+    target,
+    Object.fromEntries(
+      Object.entries(props).map(([k, value]) => [k, { value, writable: true, configurable: true }]),
+    ),
+  )
 export const trackedMap = <V>(kind: Kind, from?: Iterable<readonly [string, V]>) => {
   const m = new Map(from) as TrackedMap<V>
-  Object.assign(m, {
+  own(m, {
     kind,
     get: trackedGet,
     has: trackedHas,
@@ -162,7 +171,7 @@ export const trackedMap = <V>(kind: Kind, from?: Iterable<readonly [string, V]>)
 }
 export const trackedSet = (from?: Iterable<string>) => {
   const s = new Set(from) as TrackedSet
-  Object.assign(s, {
+  own(s, {
     tracked: true,
     add: trackedAdd,
     delete: trackedRemove,
