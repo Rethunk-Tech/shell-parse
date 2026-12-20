@@ -1,20 +1,26 @@
 // A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run.
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
+import { callFunction } from './callWalk.ts'
 import { recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
+import {
+  expandingHas,
+  MAX_DEPTH,
+  MAX_FUNCTION_DEPTH,
+  noteFunctionDepth,
+  noteTextDepth,
+  peek,
+  touchedName,
+  trackedMap,
+  trackedSet,
+} from './scopeReads.ts'
 import { fileScriptOf } from './scriptFile.ts'
 import { aliasText, defineAliases } from './shellAlias.ts'
 import { gitCommand, gitConfigOf, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
-import {
-  bindNames,
-  callFunction,
-  declareFunction,
-  dropUncalled,
-  setsAllexport,
-} from './shellExport.ts'
+import { bindNames, declareFunction, dropUncalled, setsAllexport } from './shellExport.ts'
 import { braceExpand, fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
@@ -65,9 +71,7 @@ import {
 import { MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
 import { known } from './zshTypes.ts'
 
-const MAX_DEPTH = 8
 // A function never runs inside itself, so its depth is the number of distinct functions chained: a harness script has dozens.
-const MAX_FUNCTION_DEPTH = 64
 const MAX_UNROLL = 16
 const NAME = /^[A-Za-z_]\w*$/u
 const GLOB = /[*?[{]/u
@@ -80,16 +84,27 @@ const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 // have run, read as its author wrote it; in a loop it is what the next pass starts with, so it is unknown.
 const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
   // A name in both is visited twice and the second visit changes nothing, so no union set is built.
+  // Only a name that differs, or one written since the frame began, is read from `after`: an untouched name is
+  // the same in both, whatever its value.
   for (const keys of [to.env.keys(), after.env.keys()]) {
     for (const k of keys) {
-      if (to.env.get(k) !== after.env.get(k) && !(keepFresh && !after.env.has(k))) {
+      const differs = peek(to.env, k) !== peek(after.env, k)
+      if (
+        (differs || touchedName('env', k)) &&
+        to.env.get(k) !== after.env.get(k) &&
+        !(keepFresh && !after.env.has(k))
+      ) {
         to.env.set(k, DYN)
       }
     }
   }
   for (const keys of [to.arrays?.keys() ?? [], after.arrays?.keys() ?? []]) {
     for (const k of keys) {
-      const changed = to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
+      const now = peek(to.arrays ?? new Map<string, string[]>(), k)?.join('\0')
+      const was = peek(after.arrays ?? new Map<string, string[]>(), k)?.join('\0')
+      const changed =
+        (now !== was || touchedName('arrays', k)) &&
+        to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
       if (changed && !(keepFresh && !after.arrays?.has(k))) {
         to.arrays?.delete(k)
         to.env.set(k, DYN)
@@ -606,6 +621,7 @@ const nest = (
   if (w.chain.includes(key)) {
     return
   }
+  noteTextDepth(ctx.depth)
   if (ctx.depth >= MAX_DEPTH) {
     // Cut here, so completion marks the text unparsed instead of reading it as clean.
     w.out.missing.add(key)
@@ -620,7 +636,11 @@ const nest = (
   const sourced = runs === 'source' && !sameShell
   let scope = sameShell ? ctx.scope : cloneScope(ctx.scope, false)
   if (sourced) {
-    scope = { ...ctx.scope, funcs: new Map(ctx.scope.funcs), aliases: new Map(ctx.scope.aliases) }
+    scope = {
+      ...ctx.scope,
+      funcs: trackedMap('funcs', ctx.scope.funcs),
+      aliases: trackedMap('aliases', ctx.scope.aliases),
+    }
   }
   const bash = ctx.scope.env.get('BASH_SOURCE')
   bindScope(scope, ctx.scope, {
@@ -668,7 +688,7 @@ const nest = (
 // A call to an alias or a function runs what it stands for: a function's body, an alias's words.
 const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
   const name = first?.value
-  if (call.wrappers.length > 0 || name === undefined || ctx.expanding.has(name)) {
+  if (call.wrappers.length > 0 || name === undefined || expandingHas(ctx.expanding, name)) {
     return
   }
   const deeper = { ...ctx, expanding: new Set([...ctx.expanding, name]), via: name }
@@ -688,6 +708,7 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
       { sameShell: true, via: name },
     )
   } else if (fn || shared) {
+    noteFunctionDepth(ctx.fdepth)
     if (ctx.fdepth >= MAX_FUNCTION_DEPTH) {
       // The body is not walked, and it may run any word it was given.
       for (const a of call.argv.slice(1)) {
@@ -696,9 +717,17 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
     } else if (w.out.expanded > MAX_EXPANSIONS) {
       return
     } else if (fn) {
-      callFunction(w, { ...deeper, src: { ...fn.src, base: undefined } }, fn.body, call.argv)
+      callFunction(
+        w,
+        { ...deeper, src: { ...fn.src, base: undefined } },
+        { body: fn.body, name, argv: call.argv },
+      )
     } else if (shared) {
-      callFunction(w, { ...deeper, src: srcOf(shared.text, undefined) }, shared.body, call.argv)
+      callFunction(
+        w,
+        { ...deeper, src: srcOf(shared.text, undefined) },
+        { body: shared.body, name, argv: call.argv },
+      )
     }
   }
 }
@@ -708,7 +737,11 @@ export const SHELL_ALIAS = 'git !'
 const gitAlias = (w: W, ctx: Ctx, call: Call) => {
   const verb = gitVerb(call)
   const name = verb?.verb?.toLowerCase()
-  if (!(verb && name) || gitCommand(verb.verb ?? '') || ctx.expanding.has(`git ${name}`)) {
+  if (
+    !(verb && name) ||
+    gitCommand(verb.verb ?? '') ||
+    expandingHas(ctx.expanding, `git ${name}`)
+  ) {
     return
   }
   const globals = call.argv.slice(0, verb.at)
@@ -740,16 +773,23 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
     nest: (ctx, text) =>
       nest(w, ctx, { text: `: ${text}`, base: undefined }, { sameShell: false, via: ctx.via }),
   }
-  const env = new Map(Object.entries(opts.vars ?? {}))
+  const env = trackedMap('env', Object.entries(opts.vars ?? {}))
   if (opts.home !== undefined && !env.has('HOME')) {
     env.set('HOME', opts.home)
   }
-  const exported = new Set(env.keys())
+  const exported = trackedSet(env.keys())
   stmtsIn(
     w,
     {
       src: srcOf(script.text, 0),
-      scope: { env, exported, cwd: opts.cwd, funcs: new Map(), aliases: new Map() },
+      scope: {
+        env,
+        exported,
+        cwd: opts.cwd,
+        funcs: trackedMap('funcs'),
+        aliases: trackedMap('aliases'),
+        arrays: trackedMap('arrays'),
+      },
       subst: false,
       loop: false,
       background: false,
@@ -771,6 +811,7 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
 }
 
 let walkRuns = 0
+
 // Function bodies expanded (a call walks its body again): the test seam that pins a command's expansion cost.
 let expansionRuns = 0
 export const expansionsRun = () => expansionRuns

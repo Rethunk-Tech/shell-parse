@@ -1,5 +1,6 @@
+import { markOpaque } from './scopeReads.ts'
 import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
-import type { Call, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import type { Call, Pipe, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 
 // A walk depends only on its script and options, and a consumer walks one command many times (each check,
@@ -60,7 +61,7 @@ const walkKey = (script: Script, opts: WalkOptions) =>
 const KEPT = 48
 const ids = new WeakMap<object, number>()
 let nextId = 0
-const idOf = (o: object | undefined) => {
+export const idOf = (o: object | undefined) => {
   if (o === undefined) {
     return 0
   }
@@ -172,7 +173,7 @@ const FILE_BYTES = 16_000_000
 const callBytes = (c: Call) =>
   600 + 16 * c.env.size + 2 * c.argv.reduce((n, a) => n + a.text.length, 0)
 export const bytesOf = (calls: Call[]) => calls.reduce((n, c) => n + callBytes(c), 0)
-type FileWalk = {
+export type FileWalk = {
   world: Recorded
   reads: Reads
   added: Recorded
@@ -183,6 +184,8 @@ type FileWalk = {
   expanded: number
   missing: string[]
   declared: Declared[]
+  // The pipes the walk began inside, when its calls may hold their own instead (a function call).
+  pipesIn?: Pipe[]
 }
 const fileWalks = new Map<string, FileWalk>()
 let keptBytes = 0
@@ -239,8 +242,8 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
 }
 // What a kept walk read of the script's files, as each path stood the first time the walk looked: a kept walk
 // holds while those paths still stand so, whatever else the script has recorded since.
-type Reads = Map<string, string>
-const reading: Reads[] = []
+export type Reads = Map<string, string>
+export const reading: Reads[] = []
 const standing = (s: Script, path: string) =>
   JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path)])
 export const noteRead = (s: Script, path: string) => {
@@ -249,8 +252,9 @@ export const noteRead = (s: Script, path: string) => {
     top.set(path, standing(s, path))
   }
 }
-const readsHold = (s: Script, reads: Reads) => [...reads].every(([p, v]) => standing(s, p) === v)
-const alsoRead = (reads: Reads) => {
+export const readsHold = (s: Script, reads: Reads) =>
+  [...reads].every(([p, v]) => standing(s, p) === v)
+export const alsoRead = (reads: Reads) => {
   const top = reading.at(-1)
   for (const [p, v] of reads) {
     if (top && !top.has(p)) {
@@ -258,13 +262,13 @@ const alsoRead = (reads: Reads) => {
     }
   }
 }
-const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
-const within = (s: Script, world: Recorded) =>
+export const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
+export const within = (s: Script, world: Recorded) =>
   world.files.every(([k, v]) => s.files?.get(k) === v) &&
   world.unknown.every((k) => s.unknown?.has(k) === true) &&
   world.copies.every(([k, v]) => s.copies?.get(k) === v)
 // What the script holds now that `world` did not.
-const addedTo = (s: Script, world: Recorded): Recorded => {
+export const addedTo = (s: Script, world: Recorded): Recorded => {
   const files = new Set(world.files.map(([k]) => k))
   const unknown = new Set(world.unknown)
   const copies = new Set(world.copies.map(([k]) => k))
@@ -289,13 +293,18 @@ const keep = (key: string, walk: FileWalk) => {
 }
 // A kept walk's calls as this walk's own: new objects, since a walk drops calls by identity, under the pipes
 // this run sits in and with the pipelines inside it numbered from this walk's count.
-const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
+export const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
   const shift = w.out.pipes - hit.pipeBase
+  // A call inside a substitution or subshell of the run has its own pipes, not the run's.
+  const inside = hit.pipesIn
+  const under = (c: Call) =>
+    inside === undefined ||
+    (c.pipes.length >= inside.length && inside.every((p, i) => c.pipes[i]?.id === p.id))
   const calls = hit.calls.map((c) => ({
     ...c,
     pipes: [
-      ...ctx.pipes,
-      ...c.pipes.slice(ctx.pipes.length).map((p) => ({ ...p, id: p.id + shift })),
+      ...(under(c) ? ctx.pipes : []),
+      ...c.pipes.slice(under(c) ? ctx.pipes.length : 0).map((p) => ({ ...p, id: p.id + shift })),
     ],
   }))
   for (const c of calls) {
@@ -313,6 +322,8 @@ const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
 // Walks a script file's text under `ctx` (`walk` does it), or replays the kept walk of the same run.
 export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
   const { script, out } = w
+  // A child shell reads the whole scope, which a function frame does not key on.
+  markOpaque()
   const key = fileKey(w, ctx, text)
   const hit = fileWalks.get(key)
   if (

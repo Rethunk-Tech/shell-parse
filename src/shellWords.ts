@@ -1,6 +1,7 @@
 // What a shell makes of the words of a command: quotes, escapes, variables, substitutions, redirects
 // and the wrappers that run another command.
 import { ansiC } from './ansi.ts'
+import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
@@ -112,14 +113,14 @@ export const srcOf = (text: string, base: number | undefined): Src => ({
   base,
 })
 export const cloneScope = (s: Scope, keepArgs = true): Scope => ({
-  env: new Map(s.env),
-  exported: new Set(s.exported),
+  env: trackedMap('env', s.env),
+  exported: trackedSet(s.exported),
   allexport: s.allexport,
   cwd: s.cwd,
-  funcs: new Map(s.funcs),
-  aliases: new Map(s.aliases),
+  funcs: trackedMap('funcs', s.funcs),
+  aliases: trackedMap('aliases', s.aliases),
   positional: keepArgs ? s.positional : undefined,
-  arrays: new Map(s.arrays),
+  arrays: trackedMap('arrays', s.arrays),
 })
 export const range = (ctx: Ctx, n: Node) => {
   const { start, end } = spanOf(ctx.src.at, n)
@@ -474,7 +475,7 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
     const arrayWalked = one(a, 'Array') !== undefined && a.Append !== true
     const items = arrayWalked ? literalItems(w, ctx, a) : undefined
     if (items) {
-      ctx.scope.arrays ??= new Map()
+      ctx.scope.arrays ??= trackedMap('arrays')
       ctx.scope.arrays.set(name, items)
       bound.set(name, DYN)
     } else if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {

@@ -1,5 +1,6 @@
 // Which shell variables reach a child's environment: export, an -x flag on declare, typeset or
 // local, and set -a mark them; and which names a function's local keeps to its call.
+
 import { type Call, DYN, many, type Node, one, str, type Word } from './shellNodes.ts'
 import { type Ctx, cloneScope, type Scope, type W, word } from './shellWords.ts'
 
@@ -185,7 +186,7 @@ export const dropUncalled = (w: W) => {
 }
 // A call that runs the function reads its positional parameters from the call site, which replaces the
 // definition's guesses.
-const retireDefinition = (w: W, body: Node) => {
+export const retireDefinition = (w: W, body: Node) => {
   const defined = definitionCalls.get(body) ?? []
   definitionCalls.delete(body)
   const dead = new Set(defined.filter((c) => c.argv.some((a) => POSITIONAL_REF.test(a.raw))))
@@ -206,27 +207,27 @@ const retireDefinition = (w: W, body: Node) => {
     }
   }
 }
+export const positionalOf = (argv: Word[]) => argv.slice(1).map((a) => a.value ?? DYN)
 // A function runs in its caller's shell, and the names its locals shadow come back when it returns.
-export const callFunction = (w: W, ctx: Ctx, body: Node, argv: Word[]) => {
+export const runFunction = (w: W, ctx: Ctx, body: Node, positional: string[]) => {
   const { scope } = ctx
   const outer = frames.get(scope)
   const saved: Saved = new Map()
   frames.set(scope, saved)
   const callerArgs = scope.positional
-  scope.positional = argv.slice(1).map((a) => a.value ?? DYN)
+  scope.positional = positional
   w.stmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
   scope.positional = callerArgs
-  retireDefinition(w, body)
-  for (const [name, { value, exported }] of saved) {
+  for (const [local, { value, exported }] of saved) {
     if (value === undefined) {
-      scope.env.delete(name)
+      scope.env.delete(local)
     } else {
-      scope.env.set(name, value)
+      scope.env.set(local, value)
     }
     if (exported) {
-      scope.exported.add(name)
+      scope.exported.add(local)
     } else {
-      scope.exported.delete(name)
+      scope.exported.delete(local)
     }
   }
   if (outer) {

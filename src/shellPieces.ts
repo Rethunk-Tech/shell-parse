@@ -1,6 +1,7 @@
 // What a call feeds the next stage of a pipeline, and how a shell call reads its script.
 import { ansiC } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
+import { noteListed, peek, trackedMap } from './scopeReads.ts'
 import { SHELLS, shellFlags } from './shellCall.ts'
 import {
   type Call,
@@ -135,7 +136,7 @@ export const bindScope = (
   },
 ) => {
   if (!o.sameShell) {
-    scope.env = new Map(exportedEnv(parent))
+    scope.env = trackedMap('env', exportedEnv(parent))
     scope.cwd = o.cwd
   }
   for (const [k, v] of o.assigns ?? []) {
@@ -165,13 +166,20 @@ export const gitProgramSpelled = (argv: Word[]): Word[] => {
 }
 
 // A long script sets hundreds of variables and exports a few, and every call takes a copy: walk the smaller side.
-export const exportedEnv = ({ env, exported }: Ctx['scope']): [string, string][] =>
-  exported.size < env.size
+export const exportedEnv = ({ env, exported }: Ctx['scope']): [string, string][] => {
+  const small = exported.size < env.size
+  const listed = small
     ? [...exported].flatMap((k) => {
-        const v = env.get(k)
+        const v = peek(env, k)
         return v === undefined ? [] : [[k, v] as [string, string]]
       })
     : [...env].filter(([k]) => exported.has(k))
+  // One name has no order to depend on.
+  if (listed.length > 1) {
+    noteListed(!small)
+  }
+  return listed
+}
 // Consecutive calls of one scope whose environment did not change share one Map (read-only to consumers).
 const lastEnv = new WeakMap<Ctx['scope'], Map<string, string>>()
 const envOf = (scope: Ctx['scope'], assigns: Map<string, string>) => {

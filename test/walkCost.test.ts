@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
 import { commandsOf, expansionsRun, scriptOfAsync, walksRun } from '../src/shell.ts'
-import { parse, TOOLS } from './parse.ts'
+import { parse, sh, TOOLS } from './parse.ts'
 
 // The guard's flow over a command that calls the 1450-line harness script once and four times. The walk
 // count is asserted; the milliseconds are only printed (they vary with load).
@@ -66,4 +66,71 @@ test('a kept file walk survives an unrelated file the command records after it',
   commandsOf(script as NonNullable<typeof script>, opts)
   // The second run of a.sh replays the first: the file written between them is not one a.sh read.
   expect(expansionsRun() - before).toBe(3)
+})
+
+// Sixty functions (the walk follows at most 64 nested calls) that each call the one before: every definition
+// walks the callees below it again, so the expansions grow with the square of the count unless a body already
+// walked from the same state is replayed.
+const chainOf = (n: number) =>
+  [
+    'f0() { echo base; }',
+    ...Array.from({ length: n - 1 }, (_, i) => `f${i + 1}() { f${i}; echo ${i + 1}; }`),
+    `f${n - 1}`,
+  ].join('\n')
+const walked = (text: string) => {
+  const before = expansionsRun()
+  const out = commandsOf(sh(text), { cwd: '/s', home: '/h' })
+  return { out, expansions: expansionsRun() - before }
+}
+
+// The digest is the calls the walk produced before function walks were kept: a faster walk gives the same calls.
+test('mutually calling functions are expanded once per state, not once per definition', () => {
+  const { out, expansions } = walked(chainOf(60))
+  expect([out.length, Bun.hash(JSON.stringify(out)).toString()]).toEqual([
+    3720,
+    '14351940772366069886',
+  ])
+  expect(expansions).toBeLessThan(400)
+})
+
+test('a function called from a substitution in a piped stage keeps its own pipes and its via', () => {
+  const text = [
+    'inner() { cat /k; }',
+    'prep() { echo "$(inner)"; }',
+    'prep | sha256sum',
+    'prep | sha256sum',
+  ].join('\n')
+  const { out } = walked(text)
+  // The substitution's cat is in no pipeline, each echo is stage 0 of its own, numbered after the one before,
+  // and the second prep replays the first.
+  expect(
+    out.map((c) => [c.name, c.via, c.subst, c.pipes.map((p) => `${p.id}:${p.stage}`)]).slice(4),
+  ).toEqual([
+    ['prep', undefined, false, ['0:0']],
+    ['inner', 'prep', true, []],
+    ['cat', 'inner', true, []],
+    ['echo', 'prep', false, ['0:0']],
+    ['sha256sum', undefined, false, ['0:1']],
+    ['prep', undefined, false, ['1:0']],
+    ['inner', 'prep', true, []],
+    ['cat', 'inner', true, []],
+    ['echo', 'prep', false, ['1:0']],
+    ['sha256sum', undefined, false, ['1:1']],
+  ])
+})
+
+test('a replayed function call reads the variables it is called with and leaves the ones it sets', () => {
+  const echoed = (text: string, last: number) =>
+    walked(text)
+      .out.filter((c) => c.name === 'echo')
+      .slice(-last)
+      .map((c) => c.argv[1]?.value)
+  // The body reads X: the same body gives each X its own calls, and X back to a value it had gives that call again.
+  expect(echoed('f() { echo "$X"; }; X=1; f; X=2; f; X=1; f', 3)).toEqual(['1', '2', '1'])
+  // The body sets X: a replayed call still sets it, for the call that reads it after.
+  expect(echoed('f() { X=$1; }; g() { echo $X; }; f a; g; f b; g; f a; g', 3)).toEqual([
+    'a',
+    'b',
+    'a',
+  ])
 })
