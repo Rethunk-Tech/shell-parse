@@ -66,7 +66,9 @@ test('reading the harness walks each state of the script once', async () => {
 
 test('the same vars in another key order are served from the memo', () => {
   const script = scriptOf('rm $A $B', parse)
-  if (!script) throw new Error('rm $A $B did not parse')
+  if (!script) {
+    throw new Error('rm $A $B did not parse')
+  }
   const before = walksRun()
   commandsOf(script, { vars: { A: '1', B: '2' } })
   commandsOf(script, { vars: { B: '2', A: '1' } })
