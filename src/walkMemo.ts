@@ -1,6 +1,14 @@
 import { markOpaque } from './scopeReads.ts'
 import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
-import type { Call, Pipe, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import {
+  CALLS_CUT,
+  type Call,
+  MAX_CALLS,
+  type Pipe,
+  type Script,
+  type ShellEnv,
+  type WalkOptions,
+} from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 import type { Walking } from './walkSteps.ts'
 
@@ -133,7 +141,10 @@ export const memoWalk = <T extends { calls: Call[] }>(
     byKnown.set(opts.known, byPlace)
     const place = JSON.stringify([opts.cwd, opts.home])
     const hit = byPlace.get(place)
-    if (hit && hit.env === script.env && unchanged(hit.seen, script, opts)) {
+    // A kept walk stopped at the call cap is final: the texts parsed after it change nothing it would walk.
+    const final =
+      hit !== undefined && hit.out.calls.length >= MAX_CALLS && script.nested.has(CALLS_CUT)
+    if (hit && hit.env === script.env && (final || unchanged(hit.seen, script, opts))) {
       return hit.out
     }
     const kept = script.files?.size ? keptKey(script, opts, walkKey(script, opts)) : undefined

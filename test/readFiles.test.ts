@@ -241,6 +241,7 @@ test('no walk follows one cut at the call cap', async () => {
   // 100,006 calls from nested functions (a replay each), and a chain of files the cut walk would still find.
   const cut = [
     'source ./next.sh\n',
+    "bash -c 'echo z'\n",
     'f() { echo a; echo b; echo c; echo d; echo e; echo f; echo g; echo h; echo i; echo j; }\n',
     `g() { ${'f; '.repeat(10)}}\n`,
     `h() { ${'g; '.repeat(10)}}\n`,
@@ -255,4 +256,8 @@ test('no walk follows one cut at the call cap', async () => {
   expect(script.nested.has(CALLS_CUT)).toBe(true)
   expect([script.files?.has('/w/next.sh'), script.files?.has('/w/last.sh')]).toEqual([false, false])
   expect(walks).toBe(4)
+  // The completion parsed the cut walk's texts after it; the walk is final, so a later read is the memo's.
+  const again = walksRun()
+  commandsOf(script, WALK)
+  expect(walksRun() - again).toBe(0)
 })

@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A walk cut at the call cap is final in the walk memo: a later read after the completion parsed its texts is served from it, not walked again (100k calls); a cut script's tail calls can differ from the old re-walk's, which saw the parsed texts.
 - A function's definition walk no longer binds the enclosing script's arguments as its `$1`, `$2`: a helper like `pinned()` in a script run with `-x -S style` wrote to `<computed>/-x/-S` instead of an unknown path.
 - A walk cut at the call cap ends file discovery: its texts are parsed, but no further round reads files or walks again, so a command past the cap no longer pays the remaining rounds, with identical calls and nested entries.
 - A function body is walked once per state it reads, not once per definition and call: a call replays what the same body produced from the same variables, functions, arguments and exported environment, so a script of mutually calling functions (a 1,500-line VM harness) walks its function bodies two to five times less often, with identical calls.
