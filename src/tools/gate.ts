@@ -17,13 +17,20 @@ const GATE_VERBS = new Set([
 // `gate [-C dir] [flags] CMD...` runs CMD; a verb of gate's own, or no command, runs nothing.
 const pieces = (args: Word[]): Piece[] => {
   let i = 0
+  let dir: Word | undefined
+  const handed = (from: number): Piece[] => [
+    { ...handedRaw(args.slice(from)), ...(dir && { dir }) },
+  ]
   while (i < args.length) {
     const v = args[i]?.value ?? ''
     if (v === '--') {
-      return [handedRaw(args.slice(i + 1))]
+      return handed(i + 1)
     }
     if (!v.startsWith('-')) {
-      return GATE_VERBS.has(v) ? [] : [handedRaw(args.slice(i))]
+      return GATE_VERBS.has(v) ? [] : handed(i)
+    }
+    if (v === '-C') {
+      dir = args[i + 1]
     }
     i += v === '-C' || GATE_VALUE_FLAG.test(v) ? 2 : 1
   }

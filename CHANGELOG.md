@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- `gate -C DIR` runs the command it wraps (and what that runs) in DIR, as `cd DIR &&` would; a computed DIR leaves the directory unknown (#261).
 - Hot walk sites no longer slow down when the host freezes the built-in prototypes: tracked Map/Set clones, word values without a backslash, node filters, call-list copies and byte totals use loops and skip regex replaces where nothing can match; identical calls.
 - File discovery computes each call's script and executable file once, in two passes over the calls with the event loop handed back between them, not eight passes with two computations each; identical results.
 - A walk cut at the call cap is final in the walk memo: a later read after the completion parsed its texts is served from it, not walked again (100k calls); a cut script's tail calls can differ from the old re-walk's, which saw the parsed texts.

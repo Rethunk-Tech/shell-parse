@@ -45,7 +45,7 @@ import {
   type WalkOptions,
   type Word,
 } from './shellNodes.ts'
-import { cdTo, isCdFlag } from './shellPath.ts'
+import { cdTo, isCdFlag, joinPath } from './shellPath.ts'
 import {
   bindScope,
   callOf,
@@ -477,7 +477,12 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   for (const piece of runnerPieces(call)) {
     // The handler only runs at the signal: clone so its cd and assignments do not reach later calls.
     const inner = call.name === 'trap' ? { ...ctx, scope: cloneScope(ctx.scope) } : ctx
-    yield* nest(w, inner, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
+    yield* nest(w, inner, piece, {
+      sameShell,
+      via: call.name,
+      outer,
+      cwd: pieceCwd(call.cwd, piece),
+    })
   }
   yield* expand(w, ctx, call, words[0])
   yield* gitAlias(w, ctx, call)
@@ -525,6 +530,13 @@ const shifted = (positional: string[] | undefined, args: Word[]) => {
     return
   }
   return n <= positional.length ? positional.slice(n) : positional
+}
+// Where a piece runs: the call's directory, or the one its own `dir` names (null when only the run knows it).
+const pieceCwd = (cwd: string | undefined, { dir }: Piece) => {
+  if (dir === undefined) {
+    return cwd
+  }
+  return dir.value === undefined ? null : joinPath(cwd, dir.value)
 }
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
@@ -616,7 +628,8 @@ function* nest(
     args?: Word[]
     // The call's prefix assignments: they reach the child process, unexported names in the parent do not.
     assigns?: Map<string, string>
-    cwd?: string | undefined
+    // null: the directory is unknown (a computed `gate -C`), where undefined takes this shell's.
+    cwd?: string | undefined | null
   },
 ): Walking {
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
@@ -650,7 +663,7 @@ function* nest(
   const bash = ctx.scope.env.get('BASH_SOURCE')
   bindScope(scope, ctx.scope, {
     sameShell: sameShell || sourced,
-    cwd,
+    cwd: cwd ?? undefined,
     assigns,
     file: piece.file,
     runs,

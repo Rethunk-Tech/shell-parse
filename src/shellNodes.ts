@@ -166,6 +166,8 @@ export type Piece = {
   file?: string
   // The text runs detached from the call that carries it.
   background?: boolean
+  // The word naming the directory the text runs in, joined onto the call's own; a computed one leaves it unknown.
+  dir?: Word
 }
 export type ShellEnv = {
   aliases: Map<string, string>

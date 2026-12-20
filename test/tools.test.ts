@@ -34,6 +34,15 @@ test('gate skips the value of --skip and --result', () => {
   }
 })
 
+test('gate -C runs what it wraps in that directory, a computed one leaving it unknown', () => {
+  const cwdOf = (c: string, name: string) => calls(c, TOOLS).find((x) => x.name === name)?.cwd
+  expect(cwdOf('gate -C /v -- touch f', 'touch')).toBe('/v')
+  expect(cwdOf('gate -C d touch f', 'touch')).toBe('/s/d')
+  expect(cwdOf('gate -C "$(mk)" -- touch f', 'touch')).toBeUndefined()
+  expect(cwdOf('gate touch f', 'touch')).toBe('/s')
+  expect(cwdOf('gate -C /v -- sh -c "$P"', 'gate')).toBe('/s')
+})
+
 test('one command text read with different tools keeps each reading', () => {
   const text = 'gate git push'
   for (const tools of [undefined, TOOLS, [], undefined, TOOLS]) {
