@@ -15,8 +15,8 @@ export const many = (n: Node | undefined, key: string): Node[] => {
   if (!Array.isArray(v)) {
     return []
   }
-  // A loop, not filter: filter leaves its fast path under the mod host's frozen prototypes.
   const out: Node[] = []
+  // biome-ignore lint/style/useForOf: filter and for-of leave their fast paths under the mod host's frozen prototypes.
   for (let i = 0; i < v.length; i++) {
     if (isNode(v[i])) {
       out.push(v[i])

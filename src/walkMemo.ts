@@ -268,7 +268,7 @@ const spansOf = new WeakMap<Call, RepeatSpan[]>()
 export const noteRun = (own: Call[], run: Call[]) => {
   if (own.length > 0) {
     firstOf.set(own[0] as Call, run)
-    lastOf.set(own[own.length - 1] as Call, run)
+    lastOf.set(own.at(-1) as Call, run)
   }
 }
 // A call as a run's identity: where it sits in the command text and its pipeline numbering are not part of it.
@@ -476,7 +476,7 @@ export const replayed = (w: W, ctx: Ctx, hit: FileWalk, collapse = false) => {
   if (prev >= 0) {
     const first = w.out.calls[prev - calls.length + 1] as Call
     const last = w.out.calls[prev] as Call
-    addRepeat(w, first, last, w.out.calls[w.out.calls.length - 1] as Call)
+    addRepeat(w, first, last, w.out.calls.at(-1) as Call)
   } else {
     for (const c of calls) {
       w.out.calls.push(c)
