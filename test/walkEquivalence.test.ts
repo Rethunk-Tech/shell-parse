@@ -27,8 +27,8 @@ test('the walk of the harness fixture and a snippet corpus is unchanged', async 
   const cmd = [1, 2, 3, 4].map((i) => `scripts/vm/harness a${i} b${i}`).join('; ')
   const harness = walk(cmd, files)
   expect([harness.length, digest(harness), ...SNIPPETS.map((t) => digest(walk(t)))]).toEqual([
-    37_836,
-    '17432804646730214439',
+    37_868,
+    '6282543171504959118',
     '746073529392521999',
     '9536642442313427474',
     '9182581359582349889',
@@ -59,7 +59,7 @@ test('reading the harness walks each state of the script once', async () => {
   })
   await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
   const calls = commandsOf(script as NonNullable<typeof script>, opts)
-  expect(calls.length).toBe(9459)
+  expect(calls.length).toBe(9467)
   // Three walks before any file is read, then one per state the reading changed.
   expect(walksRun() - before).toBe(7)
 })

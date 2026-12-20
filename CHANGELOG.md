@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A function's definition walk no longer binds the enclosing script's arguments as its `$1`, `$2`: a helper like `pinned()` in a script run with `-x -S style` wrote to `<computed>/-x/-S` instead of an unknown path.
 - A function body is walked once per state it reads, not once per definition and call: a call replays what the same body produced from the same variables, functions, arguments and exported environment, so a script of mutually calling functions (a 1,500-line VM harness) walks its function bodies two to five times less often, with identical calls.
 - A kept script-file walk is replayed while the files it read stand as they did, not only while the whole recorded file map is unchanged, so later discovery rounds stop re-walking every file.
 - `readScriptFiles` completes with the walk options it walks with, so each state of a script is walked once, not once per option set (a long harness script's guard CPU falls by about a quarter).

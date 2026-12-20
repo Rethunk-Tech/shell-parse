@@ -10,6 +10,7 @@ import {
 import { isShShebang } from '../src/scriptFile.ts'
 import { commandsOf, scriptOfAsync } from '../src/shell.ts'
 import type { Script } from '../src/shellNodes.ts'
+import { writeTexts } from '../src/writes.ts'
 import { parse } from './parse.ts'
 
 const CWD = '/w'
@@ -203,4 +204,19 @@ test('a missing script under a patch root is unwritten', async () => {
   expect(unwrittenScripts(sub)).toEqual(['/w/sub/new.sh'])
   expect(unwrittenScripts(cwd)).toEqual(['/w/new.sh'])
   expect([unwrittenScripts(outside), outside.files?.get('/w/other.sh')]).toEqual([[], ''])
+})
+
+// A function's definition walk runs before any call, so the script's own argv must not be its `$1` and `$2`.
+test('a function defined in a script run with flags builds no path from them', async () => {
+  const lib =
+    'pinned() {\n  name=$1 version=$2\n  cache="${XDG_CACHE_HOME:-${HOME}/.cache}/${name}/${version}"\n' +
+    '  mkdir -p "$cache"\n  mv -f "$cache/a" "$cache/b"\n}\n'
+  const files = {
+    '/w/pinned.sh': lib,
+    '/w/run.sh': '. /w/pinned.sh\npinned tool 1.0\nmkdir "$(cmd)"/x\n',
+  }
+  const script = await readWith('bash /w/run.sh -x -S style a.sh', files, {})
+  const written = commandsOf(script, WALK).flatMap((c) => writeTexts(c))
+  expect(written.filter((t) => /-[xS]\b/u.test(t))).toEqual([])
+  expect(written.some((t) => t.endsWith('/x') && t.includes('\u0000'))).toBe(true)
 })

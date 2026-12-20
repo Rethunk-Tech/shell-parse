@@ -105,7 +105,8 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
     ctx.scope.funcs.set(name, { body, src: ctx.src })
     const before = w.out.calls.length
     const expanding = new Set([...ctx.expanding, name])
-    w.stmt({ ...ctx, scope: cloneScope(ctx.scope), expanding }, body)
+    // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
+    w.stmt({ ...ctx, scope: cloneScope(ctx.scope, false), expanding }, body)
     definitionCalls.set(body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
   }
