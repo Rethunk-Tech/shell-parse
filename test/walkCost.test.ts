@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
-import { commandsOf, expansionsRun, scriptOfAsync, walksRun } from '../src/shell.ts'
+import {
+  commandsOf,
+  commandsOfAsync,
+  expansionsRun,
+  scriptOfAsync,
+  walksRun,
+} from '../src/shell.ts'
+import { setYieldSlice, yieldsRun } from '../src/walkSteps.ts'
 import { parse, sh, TOOLS } from './parse.ts'
 
 // The guard's flow over a command that calls the 1450-line harness script once and four times. The walk
@@ -133,4 +140,23 @@ test('a replayed function call reads the variables it is called with and leaves 
     'b',
     'a',
   ])
+})
+
+test('a long walk hands control back and finds the calls a sync walk finds', async () => {
+  const text = `f() { echo in; }; ${Array.from({ length: 100 }, (_, i) => `echo ${i}; f`).join('; ')}`
+  const asyncParse = async (t: string) => parse(t)
+  const fresh = async () =>
+    (await scriptOfAsync(text, asyncParse, undefined, { tools: TOOLS })) as NonNullable<
+      Awaited<ReturnType<typeof scriptOfAsync>>
+    >
+  setYieldSlice(0)
+  try {
+    const before = yieldsRun()
+    const yielded = await commandsOfAsync(await fresh(), { cwd: '/R' })
+    expect(yieldsRun() - before).toBeGreaterThan(5)
+    expect(JSON.stringify(yielded)).toBe(JSON.stringify(commandsOf(await fresh(), { cwd: '/R' })))
+    expect(yielded).toHaveLength(301)
+  } finally {
+    setYieldSlice(10)
+  }
 })

@@ -14,7 +14,14 @@ import {
   selectsWorkspace,
   workspacePatterns,
 } from './scriptFile.ts'
-import { type AsyncParse, completeAsync, completionCut, type Read, scriptOfAsync } from './shell.ts'
+import {
+  type AsyncParse,
+  commandsOfAsync,
+  completeAsync,
+  completionCut,
+  type Read,
+  scriptOfAsync,
+} from './shell.ts'
 import { scriptFileOf } from './shellCall.ts'
 import { CALLS_CUT, MAX_CALLS, type Script, type ShellEnv, type WalkOptions } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
@@ -338,6 +345,8 @@ export async function readScriptFiles(
     if (completionCut(script)) {
       return
     }
+    // The walk runs here, yielding; the sync readers below then find it memoized.
+    await commandsOfAsync(script, walk)
     const found = unreadFiles(script, walk)
     const { recipes, modules, hidden } = found
     const onDisk = async (p: string) =>

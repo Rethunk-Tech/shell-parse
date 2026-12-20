@@ -44,6 +44,14 @@ export const peek = <V>(m: Map<string, V>, name: string): V | undefined =>
   Map.prototype.get.call(m, name) as V | undefined
 
 const active: Frame[] = []
+// Sets the open frames aside while a walk waits (another walk may run), and returns what puts them back.
+export const parkFrames = () => {
+  const kept = active.splice(0)
+  return () => {
+    active.splice(0)
+    active.push(...kept)
+  }
+}
 const top = () => active.at(-1)
 
 export const was = (f: Frame, kind: Kind) => (f.base[kind] ?? f.live[kind]) as Map<string, unknown>

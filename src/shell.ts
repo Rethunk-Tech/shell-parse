@@ -69,6 +69,7 @@ import {
   word,
 } from './shellWords.ts'
 import { MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
+import { drain, driveAsync, overSlice, tick, type Walking, YIELD_EVERY } from './walkSteps.ts'
 import { known } from './zshTypes.ts'
 
 // A function never runs inside itself, so its depth is the number of distinct functions chained: a harness script has dozens.
@@ -119,44 +120,48 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
   }
 }
 // Walks an && / || list; returns the scope after its first command, which always runs.
-const andOr = (w: W, ctx: Ctx, cmd: Node): Scope => {
-  const side = (s: Node | undefined, snap: boolean) => {
+function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<Scope> {
+  const side = function* (s: Node | undefined, snap: boolean): Walking<Scope> {
     const inner = s && one(s, 'Cmd')
     if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
-      return andOr(w, ctx, inner)
+      return yield* andOr(w, ctx, inner)
     }
-    stmtsIn(w, ctx, s ? [s] : [])
+    yield* stmtsIn(w, ctx, s ? [s] : [])
     return snap ? cloneScope(ctx.scope) : ctx.scope
   }
-  const first = side(one(cmd, 'X'), true)
-  side(one(cmd, 'Y'), false)
+  const first = yield* side(one(cmd, 'X'), true)
+  yield* side(one(cmd, 'Y'), false)
   return first
 }
 // A body that may not run: what it changed (a variable, the directory, the positional parameters) is unknown afterwards.
-const maybe = (ctx: Ctx, run: () => void) => {
+function* maybe(ctx: Ctx, run: () => Walking): Walking {
   const before = cloneScope(ctx.scope)
-  run()
+  yield* run()
   forgetChanged(ctx.scope, before, true)
 }
 // A loop body is walked once for every pass, so a trial walk (its calls dropped) finds what one pass changes
 // (a variable, the directory, the positional parameters) and the walk that counts starts without it. A trial
 // walk runs the loops inside it once, which keeps nested loops from multiplying the work.
-const loopPass = (w: W, ctx: Ctx, run: (c: Ctx) => void) => {
+function* loopPass(w: W, ctx: Ctx, run: (c: Ctx) => Walking): Walking {
   if (!ctx.dry) {
     const trial = { ...ctx, scope: cloneScope(ctx.scope), dry: true }
     const kept = w.out.calls.length
-    run(trial)
+    yield* run(trial)
     w.out.calls.length = kept
     forgetChanged(ctx.scope, trial.scope, false)
   }
-  run(ctx)
+  yield* run(ctx)
 }
-function stmtsIn(w: W, ctx: Ctx, stmts: Node[]) {
+function* stmtsIn(w: W, ctx: Ctx, stmts: Node[]): Walking {
   for (const s of stmts) {
-    stmt(w, ctx, s)
+    yield* stmt(w, ctx, s)
   }
 }
-function stmt(w: W, ctx: Ctx, s: Node): Call | undefined {
+function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
+  w.steps += 1
+  if (w.steps % YIELD_EVERY === 0 && overSlice()) {
+    yield
+  }
   if (w.out.calls.length >= MAX_CALLS) {
     // Past the cap the rest of the script is unread, like a text that did not parse.
     w.script.nested.set(CALLS_CUT, undefined)
@@ -167,10 +172,10 @@ function stmt(w: W, ctx: Ctx, s: Node): Call | undefined {
   const cmd = one(s, 'Cmd')
   const inner = { ...c, redirects: [...own, ...c.redirects] }
   if (cmd?.Type === 'CallExpr') {
-    return callExpr(w, inner, cmd, own)
+    return yield* callExpr(w, inner, cmd, own)
   }
   if (cmd) {
-    compound(w, inner, cmd)
+    yield* compound(w, inner, cmd)
   } else if (own.length > 0) {
     const call = callOf(
       inner,
@@ -187,14 +192,14 @@ function stmt(w: W, ctx: Ctx, s: Node): Call | undefined {
   return
 }
 
-const pipeline = (w: W, ctx: Ctx, cmd: Node) => {
+function* pipeline(w: W, ctx: Ctx, cmd: Node): Walking {
   const id = w.out.pipes
   w.out.pipes += 1
   let feed: Piece | undefined
   for (const [stage, s] of pipelineStages(cmd).entries()) {
     const pipes = [...ctx.pipes, { id, stage }]
     const before = w.out.calls.length
-    const call = stmt(w, { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed }, s)
+    const call = yield* stmt(w, { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed }, s)
     // A compound stage (`(echo x) | sh`) returns no call: its last call's output is what it writes on.
     const last = before < w.out.calls.length ? w.out.calls.at(-1) : undefined
     feed = feedOf(call ?? last)
@@ -259,17 +264,17 @@ const condition = (w: W, ctx: Ctx, stmts: Node[]) => {
   }
   return op === '!=' ? value !== target : value === target
 }
-const ifClause = (w: W, ctx: Ctx, n: Node | undefined) => {
+function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
   if (n) {
     const cond = many(n, 'Cond')
     const result = cond.length ? condition(w, ctx, cond) : true
-    stmtsIn(w, ctx, cond)
-    const branch = (run: () => void) => (result === undefined ? maybe(ctx, run) : run())
+    yield* stmtsIn(w, ctx, cond)
+    const branch = (run: () => Walking) => (result === undefined ? maybe(ctx, run) : run())
     if (result !== false) {
-      branch(() => stmtsIn(w, ctx, many(n, 'Then')))
+      yield* branch(() => stmtsIn(w, ctx, many(n, 'Then')))
     }
     if (result !== true) {
-      branch(() => ifClause(w, ctx, one(n, 'Else')))
+      yield* branch(() => ifClause(w, ctx, one(n, 'Else')))
     }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
@@ -281,7 +286,7 @@ const braced = (item: Word): Word[] => {
     ? out.map((v) => ({ ...item, raw: v, text: v, value: v, script: { text: v, base: undefined } }))
     : [item]
 }
-const forClause = (w: W, ctx: Ctx, cmd: Node) => {
+function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   const loop = one(cmd, 'Loop')
   const body = many(cmd, 'Do')
   const name = str(one(loop, 'Name'), 'Value')
@@ -295,50 +300,50 @@ const forClause = (w: W, ctx: Ctx, cmd: Node) => {
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
   if (loop?.Type !== 'WordIter' || name === undefined) {
     anyIn(w, ctx, loop)
-    maybe(ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
+    yield* maybe(ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
     return
   }
-  const unrolled = (c: Ctx) => {
+  const unrolled = function* (c: Ctx): Walking {
     for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
       c.scope.env.set(name, value)
-      stmtsIn(w, { ...bodyCtx, scope: c.scope, dry: c.dry }, body)
+      yield* stmtsIn(w, { ...bodyCtx, scope: c.scope, dry: c.dry }, body)
     }
   }
   // A for over written-out words runs at least once; any other may run no pass.
   if (literal) {
-    unrolled(ctx)
+    yield* unrolled(ctx)
   } else {
-    maybe(ctx, () => loopPass(w, ctx, unrolled))
+    yield* maybe(ctx, () => loopPass(w, ctx, unrolled))
   }
 }
-const compound = (w: W, ctx: Ctx, cmd: Node) => {
+function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
   switch (cmd.Type) {
     case 'BinaryCmd':
       if (opName(cmd) === '|') {
-        pipeline(w, ctx, cmd)
+        yield* pipeline(w, ctx, cmd)
       } else {
         // The first command always ran; a later one may not have.
-        forgetChanged(ctx.scope, andOr(w, ctx, cmd), true)
+        forgetChanged(ctx.scope, yield* andOr(w, ctx, cmd), true)
       }
       break
     case 'Subshell':
-      stmtsIn(w, { ...ctx, scope: cloneScope(ctx.scope) }, many(cmd, 'Stmts'))
+      yield* stmtsIn(w, { ...ctx, scope: cloneScope(ctx.scope) }, many(cmd, 'Stmts'))
       break
     case 'Block':
-      stmtsIn(w, ctx, many(cmd, 'Stmts'))
+      yield* stmtsIn(w, ctx, many(cmd, 'Stmts'))
       break
     case 'IfClause':
-      ifClause(w, ctx, cmd)
+      yield* ifClause(w, ctx, cmd)
       break
     case 'WhileClause':
-      maybe(ctx, () =>
+      yield* maybe(ctx, () =>
         loopPass(w, { ...ctx, loop: true, bounded: false }, (c) =>
           stmtsIn(w, c, [...many(cmd, 'Cond'), ...many(cmd, 'Do')]),
         ),
       )
       break
     case 'ForClause':
-      forClause(w, ctx, cmd)
+      yield* forClause(w, ctx, cmd)
       break
     case 'CaseClause': {
       anyIn(w, ctx, one(cmd, 'Word'))
@@ -358,9 +363,9 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
         if (!decidable || patterns[i]?.includes(value)) {
           const run = () => stmtsIn(w, ctx, many(item, 'Stmts'))
           if (decidable) {
-            run()
+            yield* run()
           } else {
-            maybe(ctx, run)
+            yield* maybe(ctx, run)
           }
         }
       }
@@ -371,7 +376,7 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       break
     case 'TimeClause':
     case 'CoprocClause':
-      stmtsIn(
+      yield* stmtsIn(
         w,
         ctx,
         [one(cmd, 'Stmt')].filter((s) => s !== undefined),
@@ -386,7 +391,7 @@ const compound = (w: W, ctx: Ctx, cmd: Node) => {
       // A compound shape not named above still runs the statement lists it holds.
       const bodies = BODY_LISTS.flatMap((key) => many(cmd, key))
       if (bodies.length > 0) {
-        stmtsIn(w, ctx, bodies)
+        yield* stmtsIn(w, ctx, bodies)
       } else {
         anyIn(w, ctx, cmd)
       }
@@ -426,7 +431,7 @@ const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
 // `[` alone is the test program.
 const unquotedGlob = (wd: Word) => wd.raw !== '[' && UNQUOTED_GLOB.test(wd.raw)
 const runOnly = (wd: Word): Word => ({ ...wd, text: DYN, value: undefined })
-const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
+function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | undefined> {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
   if (words.length === 0) {
@@ -456,7 +461,7 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
     script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, own))
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
-    nest(w, ctx, script, {
+    yield* nest(w, ctx, script, {
       sameShell: call.name === 'eval',
       via: ctx.via,
       outer,
@@ -472,10 +477,10 @@ const callExpr = (w: W, ctx: Ctx, cmd: Node, own: Redirect[]) => {
   for (const piece of runnerPieces(call)) {
     // The handler only runs at the signal: clone so its cd and assignments do not reach later calls.
     const inner = call.name === 'trap' ? { ...ctx, scope: cloneScope(ctx.scope) } : ctx
-    nest(w, inner, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
+    yield* nest(w, inner, piece, { sameShell, via: call.name, outer, cwd: call.cwd })
   }
-  expand(w, ctx, call, words[0])
-  gitAlias(w, ctx, call)
+  yield* expand(w, ctx, call, words[0])
+  yield* gitAlias(w, ctx, call)
   return call
 }
 
@@ -590,7 +595,7 @@ const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefin
   // A lone `-` reads the script from stdin, like -s.
   return dashS || i >= args.length || args[i]?.value === '-' ? stdinBody() : undefined
 }
-const nest = (
+function* nest(
   w: W,
   ctx: Ctx,
   piece: Piece,
@@ -613,7 +618,7 @@ const nest = (
     assigns?: Map<string, string>
     cwd?: string | undefined
   },
-) => {
+): Walking {
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const key = nestedKey(piece.text, dialect)
@@ -663,16 +668,16 @@ const nest = (
     background: ctx.background || piece.background === true,
   }
   const run = { ...inner, nested: true, stdin: undefined, redirects: [] }
-  const walk = () => {
+  const walk = function* (): Walking {
     w.chain.push(key)
     try {
-      stmtsIn(w, run, many(file, 'Stmts'))
+      yield* stmtsIn(w, run, many(file, 'Stmts'))
     } finally {
       w.chain.pop()
     }
   }
   if (sourced) {
-    walk()
+    yield* walk()
     ctx.scope.cwd = scope.cwd
     ctx.scope.allexport = scope.allexport
     ctx.scope.positional = scope.positional
@@ -683,10 +688,10 @@ const nest = (
     }
     return
   }
-  return piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)
+  return yield* piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)
 }
 // A call to an alias or a function runs what it stands for: a function's body, an alias's words.
-const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
+function* expand(w: W, ctx: Ctx, call: Call, first: Word | undefined): Walking {
   const name = first?.value
   if (call.wrappers.length > 0 || name === undefined || expandingHas(ctx.expanding, name)) {
     return
@@ -701,7 +706,7 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
   w.out.expanded += fn || shared ? 1 : 0
   expansionRuns += fn || shared ? 1 : 0
   if (alias !== undefined) {
-    nest(
+    yield* nest(
       w,
       deeper,
       { text: aliasText(w, ctx, alias, call.argv.slice(1)), base: undefined },
@@ -717,13 +722,13 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
     } else if (w.out.expanded > MAX_EXPANSIONS) {
       return
     } else if (fn) {
-      callFunction(
+      yield* callFunction(
         w,
         { ...deeper, src: { ...fn.src, base: undefined } },
         { body: fn.body, name, argv: call.argv },
       )
     } else if (shared) {
-      callFunction(
+      yield* callFunction(
         w,
         { ...deeper, src: srcOf(shared.text, undefined) },
         { body: shared.body, name, argv: call.argv },
@@ -734,7 +739,7 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
 
 // A git alias runs its expansion: git with the alias's words, or a shell (`!`) with its script.
 export const SHELL_ALIAS = 'git !'
-const gitAlias = (w: W, ctx: Ctx, call: Call) => {
+function* gitAlias(w: W, ctx: Ctx, call: Call): Walking {
   const verb = gitVerb(call)
   const name = verb?.verb?.toLowerCase()
   if (
@@ -759,7 +764,7 @@ const gitAlias = (w: W, ctx: Ctx, call: Call) => {
     ? [value.slice(1), ...rest].join(' ')
     : [...globals.map((g) => g.raw), value, ...rest].join(' ')
   const via = shell ? `${SHELL_ALIAS}${name}` : `git ${name}`
-  nest(w, deeper, { text, base: undefined }, { sameShell: !shell, via })
+  yield* nest(w, deeper, { text, base: undefined }, { sameShell: !shell, via })
 }
 
 // A walk stopped at the call cap holds its final result: nothing read or parsed afterwards is walked.
@@ -769,23 +774,28 @@ const cutAt = new WeakMap<Script, boolean>()
 /** Whether the walk that last completed `script` was cut at the call cap (no new walk to tell). */
 export const completionCut = (script: Script) => cutAt.get(script) === true
 
-const walkFresh = (script: Script, opts: WalkOptions) => {
+function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
   const w: W = {
     script,
     opts,
     out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
-    stmts: (ctx, stmts) => stmtsIn(w, ctx, stmts),
-    stmt: (ctx, s) => stmt(w, ctx, s),
+    steps: 0,
+    // A substitution or eval inside a word is walked to its end: only the statements around it yield.
+    stmts: (ctx, stmts) => drain(stmtsIn(w, ctx, stmts)),
+    stmt: (ctx, s) => drain(stmt(w, ctx, s)),
+    walkStmt: (ctx, s) => stmt(w, ctx, s),
     nest: (ctx, text) =>
-      nest(w, ctx, { text: `: ${text}`, base: undefined }, { sameShell: false, via: ctx.via }),
+      drain(
+        nest(w, ctx, { text: `: ${text}`, base: undefined }, { sameShell: false, via: ctx.via }),
+      ),
   }
   const env = trackedMap('env', Object.entries(opts.vars ?? {}))
   if (opts.home !== undefined && !env.has('HOME')) {
     env.set('HOME', opts.home)
   }
   const exported = trackedSet(env.keys())
-  stmtsIn(
+  yield* stmtsIn(
     w,
     {
       src: srcOf(script.text, 0),
@@ -824,33 +834,43 @@ let expansionRuns = 0
 export const expansionsRun = () => expansionRuns
 // How many walks ran for real (a memo hit is not one): the test seam that pins a command's walks.
 export const walksRun = () => walkRuns
-const walkScript = memoWalk((script: Script, opts: WalkOptions) => {
+const walking = memoWalk(function* (script: Script, opts: WalkOptions) {
   walkRuns += 1
-  return walkFresh(script, opts)
+  return yield* walkFresh(script, opts)
 })
+const walkScript = (script: Script, opts: WalkOptions) => drain(walking(script, opts))
 
 // Every call the command would run, in order: inside substitutions, subshells, loops, conditionals,
 // functions, pipelines and the scripts it hands a shell.
 export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
   ...walkScript(script, opts).calls,
 ]
+/** `commandsOf` for a caller that must stay responsive: the walk hands the event loop back every `YIELD_EVERY` statements. */
+export const commandsOfAsync = async (script: Script, opts: WalkOptions = {}) => [
+  ...(await driveAsync(walking(script, opts))).calls,
+]
 
 // A script text parsed under a dialect; the caller picks the grammar (`shfmt -ln zsh` for 'zsh').
 export type Parse = (text: string, dialect?: Dialect) => Node | undefined
 export type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
 // The walk that finds the texts left to parse reads with the consumer's own options, so it derives the same texts.
-const missingWith = (opts?: WalkOptions) => (script: Script) => {
-  const out = walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd })
-  const cut = cutWalk(script, out.calls)
-  cutAt.set(script, cut)
-  return { missing: out.missing, cut }
-}
+const missingWith = (opts?: WalkOptions) =>
+  function* (script: Script) {
+    const out = yield* walking(script, { ...opts, cwd: opts?.cwd ?? script.cwd })
+    const cut = cutWalk(script, out.calls)
+    cutAt.set(script, cut)
+    return { missing: out.missing, cut }
+  }
 // A bash text of plain words needs no parser.
 const parsed = (text: string, dialect: Dialect) => (dialect === 'zsh' ? undefined : plainTree(text))
 const complete = (script: Script, parse: Parse, opts?: WalkOptions) => {
   const run = completing(script, missingWith(opts))
   let step = run.next()
   while (!step.done) {
+    if (step.value === undefined) {
+      step = run.next()
+      continue
+    }
     const { text, dialect } = fromNestedKey(step.value)
     step = run.next(known(parsed(text, dialect) ?? parse(text, dialect), dialect))
   }
@@ -860,6 +880,11 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
   const run = completing(script, missingWith(opts))
   let step = run.next()
   while (!step.done) {
+    if (step.value === undefined) {
+      await tick()
+      step = run.next()
+      continue
+    }
     const { text, dialect } = fromNestedKey(step.value)
     step = run.next(known(parsed(text, dialect) ?? (await parse(text, dialect)), dialect))
   }

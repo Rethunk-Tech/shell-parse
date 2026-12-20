@@ -2,6 +2,7 @@ import { markOpaque } from './scopeReads.ts'
 import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
 import type { Call, Pipe, Script, ShellEnv, WalkOptions } from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
+import type { Walking } from './walkSteps.ts'
 
 // A walk depends only on its script and options, and a consumer walks one command many times (each check,
 // each completion pass); a long script costs a tenth of a second a walk, so a repeat is served from here.
@@ -116,7 +117,7 @@ const replay = (s: Script, r: Recorded) => {
 }
 
 export const memoWalk = <T extends { calls: Call[] }>(
-  walk: (script: Script, opts: WalkOptions) => T,
+  walk: (script: Script, opts: WalkOptions) => Walking<T>,
 ) => {
   type Walked = {
     seen: Seen
@@ -125,7 +126,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
   }
   const recent = new Map<string, { out: T; added: Recorded }>()
   const walked = new WeakMap<Script, Map<WalkOptions['known'], Map<string, Walked>>>()
-  return (script: Script, opts: WalkOptions) => {
+  return function* (script: Script, opts: WalkOptions): Walking<T> {
     const byKnown = walked.get(script) ?? new Map<WalkOptions['known'], Map<string, Walked>>()
     walked.set(script, byKnown)
     const byPlace = byKnown.get(opts.known) ?? new Map<string, Walked>()
@@ -145,7 +146,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
       return seen.out
     }
     const before = sizes(script)
-    const out = walk(script, opts)
+    const out = yield* walk(script, opts)
     if (kept !== undefined && bytesOf(out.calls) <= FILE_BYTES) {
       recent.set(kept, { out, added: recorded(script, before) })
       if (recent.size > KEPT) {
@@ -320,7 +321,7 @@ export const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
   redeclare(w, hit.declared, calls)
 }
 // Walks a script file's text under `ctx` (`walk` does it), or replays the kept walk of the same run.
-export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
+export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): Walking {
   const { script, out } = w
   // A child shell reads the whole scope, which a function frame does not key on.
   markOpaque()
@@ -346,7 +347,7 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
   const reads: Reads = new Map()
   reading.push(reads)
   try {
-    walk()
+    yield* walk()
   } finally {
     reading.pop()
   }

@@ -33,6 +33,7 @@ import {
   within,
   worldOf,
 } from './walkMemo.ts'
+import type { Walking } from './walkSteps.ts'
 
 // A function call's walk, kept: a body called again from the same state replays what the first call produced.
 // The state is the key (the body and the name it was called by, its arguments, the exported environment each
@@ -167,7 +168,12 @@ const replayable = (f: Frame, scope: Scope) =>
   )
 
 type Called = { body: Node; name: string; positional: string[] }
-const walkedCall = (w: W, ctx: Ctx, { body, name, positional }: Called, run: () => void) => {
+function* walkedCall(
+  w: W,
+  ctx: Ctx,
+  { body, name, positional }: Called,
+  run: () => Walking,
+): Walking {
   const { script, out } = w
   const key = keyOf(w, ctx, { body, name, positional })
   const store = kept.get(w) ?? { byKey: new Map<string, Entry[]>(), count: 0 }
@@ -180,7 +186,7 @@ const walkedCall = (w: W, ctx: Ctx, { body, name, positional }: Called, run: () 
   const { scope } = ctx
   const frame = openFrame(scope, ctx.expanding, ctx.fdepth, ctx.depth)
   if (!frame) {
-    run()
+    yield* run()
     return
   }
   const world = worldOf(script)
@@ -193,7 +199,7 @@ const walkedCall = (w: W, ctx: Ctx, { body, name, positional }: Called, run: () 
   const files: Reads = new Map()
   reading.push(files)
   try {
-    run()
+    yield* run()
   } finally {
     reading.pop()
     closeFrame(frame)
@@ -279,14 +285,18 @@ const walkedCall = (w: W, ctx: Ctx, { body, name, positional }: Called, run: () 
 
 // A function runs in its caller's shell: what the call walks is kept (but not when the call takes redirects or
 // stdin, which the body's calls would carry), then its definition calls retire.
-export const callFunction = (w: W, ctx: Ctx, call: { body: Node; name: string; argv: Word[] }) => {
+export function* callFunction(
+  w: W,
+  ctx: Ctx,
+  call: { body: Node; name: string; argv: Word[] },
+): Walking {
   const { body, name } = call
   const positional = positionalOf(call.argv)
   const run = () => runFunction(w, ctx, body, positional)
   if (ctx.stdin !== undefined || ctx.redirects.length > 0) {
-    run()
+    yield* run()
   } else {
-    walkedCall(w, ctx, { body, name, positional }, run)
+    yield* walkedCall(w, ctx, { body, name, positional }, run)
   }
   retireDefinition(w, body)
 }

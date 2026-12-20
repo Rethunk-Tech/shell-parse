@@ -3,6 +3,7 @@
 
 import { type Call, DYN, many, type Node, one, str, type Word } from './shellNodes.ts'
 import { type Ctx, cloneScope, type Scope, type W, word } from './shellWords.ts'
+import type { Walking } from './walkSteps.ts'
 
 const EXPORT_FLAG = /^-\w*x/u
 const ALLEXPORT_FLAG = /^-\w*a/u
@@ -210,14 +211,14 @@ export const retireDefinition = (w: W, body: Node) => {
 }
 export const positionalOf = (argv: Word[]) => argv.slice(1).map((a) => a.value ?? DYN)
 // A function runs in its caller's shell, and the names its locals shadow come back when it returns.
-export const runFunction = (w: W, ctx: Ctx, body: Node, positional: string[]) => {
+export function* runFunction(w: W, ctx: Ctx, body: Node, positional: string[]): Walking {
   const { scope } = ctx
   const outer = frames.get(scope)
   const saved: Saved = new Map()
   frames.set(scope, saved)
   const callerArgs = scope.positional
   scope.positional = positional
-  w.stmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
+  yield* w.walkStmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
   scope.positional = callerArgs
   for (const [local, { value, exported }] of saved) {
     if (value === undefined) {

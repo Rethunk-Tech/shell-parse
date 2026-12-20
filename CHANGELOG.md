@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
+
 ### Fixed
 
 - A function's definition walk no longer binds the enclosing script's arguments as its `$1`, `$2`: a helper like `pinned()` in a script run with `-x -S style` wrote to `<computed>/-x/-S` instead of an unknown path.

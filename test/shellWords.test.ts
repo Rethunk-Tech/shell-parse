@@ -20,6 +20,7 @@ import {
   type W,
   word,
 } from '../src/shellWords.ts'
+import type { Walking } from '../src/walkSteps.ts'
 import { parse, TOOLS } from './parse.ts'
 
 const wd = (text: string, value = text): Word => ({
@@ -90,8 +91,13 @@ const walk = (text: string, env?: Map<string, string>) => {
     opts: { cwd: '/s', home: '/h', known: (c) => (c.name === 'printf' ? 'out' : undefined) },
     out: { calls: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
+    steps: 0,
     stmts: () => undefined,
     nest: () => undefined,
+    *walkStmt(): Walking<undefined> {
+      yield
+      return undefined
+    },
     stmt: (c, s) => {
       const cmd = one(s, 'Cmd')
       if (cmd?.Type !== 'CallExpr') {

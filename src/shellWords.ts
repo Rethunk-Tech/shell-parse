@@ -1,5 +1,6 @@
 // What a shell makes of the words of a command: quotes, escapes, variables, substitutions, redirects
 // and the wrappers that run another command.
+
 import { ansiC } from './ansi.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
@@ -27,6 +28,7 @@ import {
   walkNodes,
 } from './shellNodes.ts'
 import { isCdFlag, joinPath } from './shellPath.ts'
+import type { Walking } from './walkSteps.ts'
 import { ASSIGN_WORD, commandAt, envSplitAt } from './wrapperOptions.ts'
 import { WRAPPERS } from './wrappers.ts'
 
@@ -81,8 +83,12 @@ export type W = {
   out: { calls: Call[]; missing: Set<string>; pipes: number; expanded: number }
   // The nested texts being walked, outermost first.
   chain: string[]
+  // Statements walked so far: where a walk yields.
+  steps: number
   stmts: (ctx: Ctx, stmts: Node[]) => void
   stmt: (ctx: Ctx, s: Node) => Call | undefined
+  // `stmt` as steps: the walk of a function body, which yields.
+  walkStmt: (ctx: Ctx, s: Node) => Walking<Call | undefined>
   // Walks text a shell would evaluate as code.
   nest: (ctx: Ctx, text: string) => void
 }

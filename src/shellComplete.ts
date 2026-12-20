@@ -1,18 +1,19 @@
 // Completes a parsed command: parses every script it runs that the first parse did not reach.
 
 import type { Node, Script } from './shellNodes.ts'
+import type { Walking } from './walkSteps.ts'
 
 const MAX_PASSES = 6
 
 // The loop yields each script text it needs parsed and takes its parse back, so one loop serves a sync and an
 // async parser. `missingOf` is the walk that reports the texts not parsed yet, and whether it was cut at the
-// call cap: a cut walk's result is final, so the texts it found are parsed and no walk follows.
+
 export function* completing(
   script: Script,
-  missingOf: (script: Script) => { missing: Set<string>; cut: boolean },
-): Generator<string, Script, Node | undefined> {
+  missingOf: (script: Script) => Walking<{ missing: Set<string>; cut: boolean }>,
+): Generator<string | undefined, Script, Node | undefined> {
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const { missing, cut } = missingOf(script)
+    const { missing, cut } = yield* missingOf(script)
     // A text already asked for stays as its parse left it (undefined when it did not parse).
     const fresh = [...missing].filter((t) => !script.nested.has(t))
     for (const t of fresh) {
@@ -27,7 +28,7 @@ export function* completing(
   }
   // What the walk still wants is unreadable (it did not parse, or the walk cut it at its depth cap), which a
   // consumer should treat as unparsed rather than clean.
-  for (const t of missingOf(script).missing) {
+  for (const t of (yield* missingOf(script)).missing) {
     script.nested.set(t, undefined)
   }
   return script
