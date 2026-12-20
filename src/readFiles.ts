@@ -23,11 +23,19 @@ import {
   scriptOfAsync,
 } from './shell.ts'
 import { scriptFileOf } from './shellCall.ts'
-import { CALLS_CUT, MAX_CALLS, type Script, type ShellEnv, type WalkOptions } from './shellNodes.ts'
+import {
+  CALLS_CUT,
+  type Call,
+  MAX_CALLS,
+  type Script,
+  type ShellEnv,
+  type WalkOptions,
+} from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { joinPath } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
 import { isString, readJson } from './util.ts'
+import { tick } from './walkSteps.ts'
 import { namedWrittenBy, type WriteOptions, writtenBy, writtenDirs } from './writes.ts'
 
 /** The reads the loop makes; a rejected promise means the path is unreadable. */
@@ -191,7 +199,38 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
       : text
   return recipeBody(r.runner, source, r.target, r.vars) ?? ''
 }
-function unreadFiles(script: Script, opts: WalkOptions) {
+// The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.
+function interpretedFiles(
+  runs: Call[],
+  unread: (p: string | undefined) => p is string,
+  source: (p: string) => string,
+) {
+  const interpreted = new Set<string>()
+  const inModules = new Set<string>()
+  const recipes = new Map<string, Recipe>()
+  for (const c of runs) {
+    const operands = [scriptOperand(c)?.value, ...launcherScripts(c, runs)]
+    for (const o of operands) {
+      const p = o === undefined ? undefined : (joinPath(c.cwd, o) ?? o)
+      if (unread(p)) {
+        interpreted.add(source(p))
+      }
+    }
+    for (const m of pythonModuleFiles(c)) {
+      const p = joinPath(c.cwd, m) ?? m
+      if (unread(p)) {
+        inModules.add(source(p))
+      }
+    }
+    for (const r of recipesOf(c, undefined)) {
+      if (unread(r.key)) {
+        recipes.set(r.key, r)
+      }
+    }
+  }
+  return { interpreted, inModules, recipes }
+}
+async function unreadFiles(script: Script, opts: WalkOptions) {
   const runs = commandsOf(script, opts)
   const source = (p: string) => {
     let at = p
@@ -204,44 +243,30 @@ function unreadFiles(script: Script, opts: WalkOptions) {
     p?.startsWith('/') === true && !script.files?.has(source(p))
   // A call's own cwd is the directory the walk tracked (literal `cd`s followed); after a cd to a computed dir it
   // is unknown, and its relative paths must not be read against the starting directory.
-  const ran = runs.flatMap((c) => [scriptFileOf(c, undefined), execFileOf(c, undefined)])
-  const wanted = new Set(
-    runs
-      .map((c) => scriptFileOf(c, undefined))
-      .filter(unread)
-      .map(source),
-  )
-  const named = new Set(
-    runs
-      .map((c) => execFileOf(c, undefined))
-      .filter(unread)
-      .map(source),
-  )
-  const interpreted = new Set(
-    runs
-      .flatMap((c) => {
-        const operands = [scriptOperand(c)?.value, ...launcherScripts(c, runs)]
-        return operands.flatMap((p) => (p === undefined ? [] : [joinPath(c.cwd, p) ?? p]))
-      })
-      .filter(unread)
-      .map(source),
-  )
-  const modules = new Set(
-    runs
-      .flatMap((c) => pythonModuleFiles(c).map((p) => joinPath(c.cwd, p) ?? p))
-      .filter(unread)
-      .map(source)
-      .filter((p) => !interpreted.has(p)),
-  )
-  const recipes = new Map(
-    runs
-      .flatMap((c) => recipesOf(c, undefined))
-      .filter((r) => unread(r.key))
-      .map((r) => [r.key, r]),
-  )
-  const hidden = [...new Set(ran)].filter(
-    (p): p is string =>
-      p !== undefined && (script.unknown?.has(p) === true || source(p).startsWith('/dev/')),
+  const ran = new Set<string>()
+  const wanted = new Set<string>()
+  const named = new Set<string>()
+  for (const c of runs) {
+    const scriptFile = scriptFileOf(c, undefined)
+    const exec = execFileOf(c, undefined)
+    for (const p of [scriptFile, exec]) {
+      if (p !== undefined) {
+        ran.add(p)
+      }
+    }
+    if (unread(scriptFile)) {
+      wanted.add(source(scriptFile))
+    }
+    if (unread(exec)) {
+      named.add(source(exec))
+    }
+  }
+  // Each pass over every call runs for a long time on a long script; the loop gets the event loop back between.
+  await tick()
+  const { interpreted, inModules, recipes } = interpretedFiles(runs, unread, source)
+  const modules = new Set([...inModules].filter((p) => !interpreted.has(p)))
+  const hidden = [...ran].filter(
+    (p) => script.unknown?.has(p) === true || source(p).startsWith('/dev/'),
   )
   return {
     source,
@@ -347,7 +372,7 @@ export async function readScriptFiles(
     }
     // The walk runs here, yielding; the sync readers below then find it memoized.
     await commandsOfAsync(script, walk)
-    const found = unreadFiles(script, walk)
+    const found = await unreadFiles(script, walk)
     const { recipes, modules, hidden } = found
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined

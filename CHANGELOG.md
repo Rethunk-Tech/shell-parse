@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- File discovery computes each call's script and executable file once, in two passes over the calls with the event loop handed back between them, not eight passes with two computations each; identical results.
 - A walk cut at the call cap is final in the walk memo: a later read after the completion parsed its texts is served from it, not walked again (100k calls); a cut script's tail calls can differ from the old re-walk's, which saw the parsed texts.
 - A function's definition walk no longer binds the enclosing script's arguments as its `$1`, `$2`: a helper like `pinned()` in a script run with `-x -S style` wrote to `<computed>/-x/-S` instead of an unknown path.
 - A walk cut at the call cap ends file discovery: its texts are parsed, but no further round reads files or walks again, so a command past the cap no longer pays the remaining rounds, with identical calls and nested entries.
