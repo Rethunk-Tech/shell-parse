@@ -8,6 +8,7 @@ import type { Call, Dialect, Piece } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { baseName, joinPath, type W } from './shellWords.ts'
 import { isString, readJson } from './util.ts'
+import { noteRead } from './walkMemo.ts'
 
 const SH_SHEBANG = new RegExp(
   `^#![ \\t]*(?:\\S*\\/)?(?:env[ \\t]+(?:-\\S+[ \\t]+)*)?(?:busybox[ \\t]+)?(?:${[...SHELLS].filter((name) => name !== 'fish').join('|')})(?:[ \\t].*)?$`,
@@ -442,6 +443,7 @@ export const recipesOf = (call: Call, cwd: string | undefined): Recipe[] => {
 const readOf = (w: W, file: string) => {
   let at = file
   for (let hops = 0; hops < 8; hops++) {
+    noteRead(w.script, at)
     const text = w.script.files?.get(at)
     const next = w.script.copies?.get(at)
     if (text !== undefined || next === undefined) {
@@ -465,13 +467,19 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
     return { text: read, base: undefined, file, ...dialectOf(call, file, read) }
   }
   const exec = execFileOf(call, w.opts.cwd)
+  if (exec !== undefined) {
+    noteRead(w.script, exec)
+  }
   const body = exec === undefined ? undefined : w.script.files?.get(exec)
   if (body !== undefined && isShScript(body)) {
     return { text: body, base: undefined, file: exec, ...dialectOf(call, exec ?? '', body) }
   }
   const found = recipesOf(call, w.opts.cwd)
   const texts = found
-    .map((r) => w.script.files?.get(r.key))
+    .map((r) => {
+      noteRead(w.script, r.key)
+      return w.script.files?.get(r.key)
+    })
     .filter((t) => t !== undefined && t !== '')
   return texts.length > 0
     ? { text: texts.join('\n'), base: undefined, file: found[0]?.file }

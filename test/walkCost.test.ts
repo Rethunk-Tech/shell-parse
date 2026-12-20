@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
-import { commandsOf, scriptOfAsync, walksRun } from '../src/shell.ts'
+import { commandsOf, expansionsRun, scriptOfAsync, walksRun } from '../src/shell.ts'
 import { parse, TOOLS } from './parse.ts'
 
 // The guard's flow over a command that calls the 1450-line harness script once and four times. The walk
@@ -40,4 +40,30 @@ test('the harness walk cost for one call and for four', async () => {
   const one = await measure(ONE)
   const four = await measure(FOUR)
   expect(one.walks).toBeLessThanOrEqual(four.walks)
+})
+
+test('a kept file walk survives an unrelated file the command records after it', async () => {
+  const disk: Record<string, string> = { '/R/a.sh': 'f() { :; }\nf; f; f\n' }
+  const reader: FileReader = {
+    exists: async (p) => p in disk,
+    stat: async (p) => ({ kind: 'file', size: disk[p]?.length ?? 0 }),
+    read: async (p) => disk[p] ?? '',
+    readHead: async (p, n) => new TextEncoder().encode(disk[p]).slice(0, n),
+    list: async () => [],
+  }
+  const asyncParse = async (text: string) => parse(text)
+  const opts = { cwd: '/R', home: '/h', vars: { PATH: '/bin' } }
+  const before = expansionsRun()
+  const script = await scriptOfAsync(
+    'bash a.sh; echo x > /R/other; bash a.sh',
+    asyncParse,
+    undefined,
+    {
+      tools: TOOLS,
+    },
+  )
+  await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
+  commandsOf(script as NonNullable<typeof script>, opts)
+  // The second run of a.sh replays the first: the file written between them is not one a.sh read.
+  expect(expansionsRun() - before).toBe(3)
 })

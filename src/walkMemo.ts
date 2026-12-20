@@ -174,6 +174,7 @@ const callBytes = (c: Call) =>
 export const bytesOf = (calls: Call[]) => calls.reduce((n, c) => n + callBytes(c), 0)
 type FileWalk = {
   world: Recorded
+  reads: Reads
   added: Recorded
   calls: Call[]
   bytes: number
@@ -236,14 +237,32 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
     ],
   ])
 }
+// What a kept walk read of the script's files, as each path stood the first time the walk looked: a kept walk
+// holds while those paths still stand so, whatever else the script has recorded since.
+type Reads = Map<string, string>
+const reading: Reads[] = []
+const standing = (s: Script, path: string) =>
+  JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path)])
+export const noteRead = (s: Script, path: string) => {
+  const top = reading.at(-1)
+  if (top && !top.has(path)) {
+    top.set(path, standing(s, path))
+  }
+}
+const readsHold = (s: Script, reads: Reads) => [...reads].every(([p, v]) => standing(s, p) === v)
+const alsoRead = (reads: Reads) => {
+  const top = reading.at(-1)
+  for (const [p, v] of reads) {
+    if (top && !top.has(p)) {
+      top.set(p, v)
+    }
+  }
+}
 const worldOf = (s: Script): Recorded => recorded(s, [0, 0, 0])
 const within = (s: Script, world: Recorded) =>
   world.files.every(([k, v]) => s.files?.get(k) === v) &&
   world.unknown.every((k) => s.unknown?.has(k) === true) &&
   world.copies.every(([k, v]) => s.copies?.get(k) === v)
-const holds = (s: Script, world: Recorded) =>
-  sizes(s).join() === [world.files.length, world.unknown.length, world.copies.length].join() &&
-  within(s, world)
 // What the script holds now that `world` did not.
 const addedTo = (s: Script, world: Recorded): Recorded => {
   const files = new Set(world.files.map(([k]) => k))
@@ -287,6 +306,7 @@ const replayed = (w: W, ctx: Ctx, hit: FileWalk) => {
   }
   w.out.pipes += hit.pipes
   w.out.expanded += hit.expanded
+  alsoRead(hit.reads)
   replay(w.script, hit.added)
   redeclare(w, hit.declared, calls)
 }
@@ -297,7 +317,7 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
   const hit = fileWalks.get(key)
   if (
     hit &&
-    holds(script, hit.world) &&
+    readsHold(script, hit.reads) &&
     hit.missing.every((k) => !script.nested.get(k)) &&
     out.expanded + hit.expanded <= MAX_EXPANSIONS
   ) {
@@ -312,7 +332,14 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
   const open = inherited.map(isOpen)
   const declaredBefore = declaredCount(w)
   out.missing = new Set()
-  walk()
+  const reads: Reads = new Map()
+  reading.push(reads)
+  try {
+    walk()
+  } finally {
+    reading.pop()
+  }
+  alsoRead(reads)
   const own = [...out.missing]
   out.missing = missing
   for (const k of own) {
@@ -331,6 +358,7 @@ export const walkedFile = (w: W, ctx: Ctx, text: string, walk: () => void) => {
   ) {
     keep(key, {
       world,
+      reads,
       added: addedTo(script, world),
       calls,
       bytes,

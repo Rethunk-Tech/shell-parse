@@ -679,6 +679,7 @@ const expand = (w: W, ctx: Ctx, call: Call, first: Word | undefined) => {
   const fn = ctx.scope.funcs.get(name)
   const shared = w.script.env?.functions.get(name)
   w.out.expanded += fn || shared ? 1 : 0
+  expansionRuns += fn || shared ? 1 : 0
   if (alias !== undefined) {
     nest(
       w,
@@ -770,6 +771,9 @@ const walkFresh = (script: Script, opts: WalkOptions) => {
 }
 
 let walkRuns = 0
+// Function bodies expanded (a call walks its body again): the test seam that pins a command's expansion cost.
+let expansionRuns = 0
+export const expansionsRun = () => expansionRuns
 // How many walks ran for real (a memo hit is not one): the test seam that pins a command's walks.
 export const walksRun = () => walkRuns
 const walkScript = memoWalk((script: Script, opts: WalkOptions) => {

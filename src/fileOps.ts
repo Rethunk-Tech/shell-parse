@@ -3,6 +3,7 @@
 import { type Call, DYN, type Piece, type Redirect, type Script, type Word } from './shellNodes.ts'
 import { output } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
+import { noteRead } from './walkMemo.ts'
 
 export const COPIERS = new Set(['cp', 'mv', 'ln'])
 const DECODE = new Set(['-d', '-D', '--decode'])
@@ -66,6 +67,7 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     if (path === undefined) {
       return
     }
+    noteRead(script, path)
     copies.delete(path)
     const before = files.get(path)
     // A body only the run knows leaves the file unknown.
@@ -91,6 +93,9 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     unknown.delete(path)
   }
   const copy = (from: string | undefined, to: string) => {
+    if (from !== undefined) {
+      noteRead(script, from)
+    }
     if (from !== undefined && files.has(from)) {
       set(to, files.get(from))
     } else if (from === undefined || unknown.has(from)) {
