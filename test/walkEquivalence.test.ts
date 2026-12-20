@@ -21,8 +21,8 @@ const walk = (text: string, files?: Map<string, string>) => {
 // The expected digests are what the walk produced before the walk-cost change: a faster walk gives the same calls.
 test('the walk of the harness fixture and a snippet corpus is unchanged', async () => {
   const files = new Map([
-    [`${R}/vm/harness`, await Bun.file(`${FIXTURES}/harness.sh`).text()],
-    [`${R}/worktree-seed`, await Bun.file(`${FIXTURES}/worktree-seed.sh`).text()],
+    [`${R}/vm/harness`, await Bun.file(`${FIXTURES}/harness`).text()],
+    [`${R}/worktree-seed`, await Bun.file(`${FIXTURES}/worktree-seed`).text()],
   ])
   const cmd = [1, 2, 3, 4].map((i) => `scripts/vm/harness a${i} b${i}`).join('; ')
   const harness = walk(cmd, files)
@@ -40,8 +40,8 @@ test('the walk of the harness fixture and a snippet corpus is unchanged', async 
 // options the final walk uses, so each state of the script is walked once, not once per option set.
 test('reading the harness walks each state of the script once', async () => {
   const disk: Record<string, string> = {
-    [`${R}/vm/harness`]: await Bun.file(`${FIXTURES}/harness.sh`).text(),
-    [`${R}/worktree-seed`]: await Bun.file(`${FIXTURES}/worktree-seed.sh`).text(),
+    [`${R}/vm/harness`]: await Bun.file(`${FIXTURES}/harness`).text(),
+    [`${R}/worktree-seed`]: await Bun.file(`${FIXTURES}/worktree-seed`).text(),
   }
   const bytes = (p: string) => new TextEncoder().encode(disk[p])
   const reader: FileReader = {
