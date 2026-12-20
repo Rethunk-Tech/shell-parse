@@ -14,9 +14,9 @@ import {
   selectsWorkspace,
   workspacePatterns,
 } from './scriptFile.ts'
-import { type AsyncParse, completeAsync, type Read, scriptOfAsync } from './shell.ts'
+import { type AsyncParse, completeAsync, completionCut, type Read, scriptOfAsync } from './shell.ts'
 import { scriptFileOf } from './shellCall.ts'
-import type { Script, ShellEnv, WalkOptions } from './shellNodes.ts'
+import { CALLS_CUT, MAX_CALLS, type Script, type ShellEnv, type WalkOptions } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { joinPath } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
@@ -335,11 +335,20 @@ export async function readScriptFiles(
   unwritten.delete(script)
   let completed = 0
   for (let pass = 0; pass <= passes; pass++) {
+    if (completionCut(script)) {
+      return
+    }
     const found = unreadFiles(script, walk)
     const { recipes, modules, hidden } = found
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
     const calls = commandsOf(script, walk)
+    if (calls.length >= MAX_CALLS && script.nested.has(CALLS_CUT)) {
+      // Already cut: its texts are parsed, but nothing more is read or walked.
+      script.cwd = walk.cwd
+      await completeAsync(script, parse, walk)
+      return
+    }
     const built = await buildFiles(
       calls,
       [...hidden, ...found.wanted, ...found.named, ...found.interpreted],

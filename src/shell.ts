@@ -762,6 +762,13 @@ const gitAlias = (w: W, ctx: Ctx, call: Call) => {
   nest(w, deeper, { text, base: undefined }, { sameShell: !shell, via })
 }
 
+// A walk stopped at the call cap holds its final result: nothing read or parsed afterwards is walked.
+const cutWalk = (script: Script, calls: readonly unknown[]) =>
+  calls.length >= MAX_CALLS && script.nested.has(CALLS_CUT)
+const cutAt = new WeakMap<Script, boolean>()
+/** Whether the walk that last completed `script` was cut at the call cap (no new walk to tell). */
+export const completionCut = (script: Script) => cutAt.get(script) === true
+
 const walkFresh = (script: Script, opts: WalkOptions) => {
   const w: W = {
     script,
@@ -832,8 +839,12 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => [
 export type Parse = (text: string, dialect?: Dialect) => Node | undefined
 export type AsyncParse = (text: string, dialect?: Dialect) => Promise<Node | undefined>
 // The walk that finds the texts left to parse reads with the consumer's own options, so it derives the same texts.
-const missingWith = (opts?: WalkOptions) => (script: Script) =>
-  walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd }).missing
+const missingWith = (opts?: WalkOptions) => (script: Script) => {
+  const out = walkScript(script, { ...opts, cwd: opts?.cwd ?? script.cwd })
+  const cut = cutWalk(script, out.calls)
+  cutAt.set(script, cut)
+  return { missing: out.missing, cut }
+}
 // A bash text of plain words needs no parser.
 const parsed = (text: string, dialect: Dialect) => (dialect === 'zsh' ? undefined : plainTree(text))
 const complete = (script: Script, parse: Parse, opts?: WalkOptions) => {

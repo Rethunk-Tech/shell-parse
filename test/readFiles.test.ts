@@ -8,8 +8,8 @@ import {
   unwrittenScripts,
 } from '../src/readFiles.ts'
 import { isShShebang } from '../src/scriptFile.ts'
-import { commandsOf, scriptOfAsync } from '../src/shell.ts'
-import type { Script } from '../src/shellNodes.ts'
+import { commandsOf, scriptOfAsync, walksRun } from '../src/shell.ts'
+import { CALLS_CUT, type Script } from '../src/shellNodes.ts'
 import { writeTexts } from '../src/writes.ts'
 import { parse } from './parse.ts'
 
@@ -219,4 +219,40 @@ test('a function defined in a script run with flags builds no path from them', a
   const written = commandsOf(script, WALK).flatMap((c) => writeTexts(c))
   expect(written.filter((t) => /-[xS]\b/u.test(t))).toEqual([])
   expect(written.some((t) => t.endsWith('/x') && t.includes('\u0000'))).toBe(true)
+})
+
+// Each file sources the next, so every round discovers one more file. The walk count is pinned, never the time.
+test('a chain of sourced scripts is found a round at a time', async () => {
+  const chain = {
+    '/w/a.sh': 'source ./b.sh\n',
+    '/w/b.sh': 'source ./c.sh\n',
+    '/w/c.sh': 'source ./d.sh\n',
+    '/w/d.sh': 'git push\n',
+  }
+  const before = walksRun()
+  const script = await readWith('source ./a.sh', chain, {})
+  const walks = walksRun() - before
+  expect(pushes(script)).toBe(true)
+  expect([...(script.files?.keys() ?? [])]).toEqual(['/w/a.sh', '/w/b.sh', '/w/c.sh', '/w/d.sh'])
+  expect(walks).toBe(10)
+})
+
+test('no walk follows one cut at the call cap', async () => {
+  // 100,006 calls from nested functions (a replay each), and a chain of files the cut walk would still find.
+  const cut = [
+    'source ./next.sh\n',
+    'f() { echo a; echo b; echo c; echo d; echo e; echo f; echo g; echo h; echo i; echo j; }\n',
+    `g() { ${'f; '.repeat(10)}}\n`,
+    `h() { ${'g; '.repeat(10)}}\n`,
+    `i() { ${'h; '.repeat(10)}}\n`,
+    `j() { ${'i; '.repeat(10)}}\n`,
+    'j; j\n',
+  ].join('')
+  const files = { '/w/cut.sh': cut, '/w/next.sh': 'source ./last.sh\n', '/w/last.sh': 'git push\n' }
+  const before = walksRun()
+  const script = await readWith('source ./cut.sh', files, {})
+  const walks = walksRun() - before
+  expect(script.nested.has(CALLS_CUT)).toBe(true)
+  expect([script.files?.has('/w/next.sh'), script.files?.has('/w/last.sh')]).toEqual([false, false])
+  expect(walks).toBe(4)
 })
