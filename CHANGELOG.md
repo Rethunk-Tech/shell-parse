@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A kept script-file walk is replayed while the files it read stand as they did, not only while the whole recorded file map is unchanged, so later discovery rounds stop re-walking every file.
 - `readScriptFiles` completes with the walk options it walks with, so each state of a script is walked once, not once per option set (a long harness script's guard CPU falls by about a quarter).
 - `flock --command=SCRIPT` carries its script name like `flock -c SCRIPT`.
 - Bun's `-F` names the workspace for package scripts, and its value-taking options are consistent across readers.
