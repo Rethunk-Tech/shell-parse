@@ -8,6 +8,7 @@ import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
 import {
   CURL_OUT,
   CURL_REMOTE_NAME,
+  CURL_VALUE_FLAGS,
   downloaded,
   flagValues,
   GH_DIR,
@@ -50,14 +51,35 @@ const IN_PLACE_EDITORS = new Set(['sed', 'perl', 'ruby', 'awk', 'gawk', 'mawk', 
 const IN_PLACE = /^(?:-[a-zA-Z]*i|--in-place)/u
 const INPLACE_AWK = /^inplace$/u
 const DOWNLOADERS = new Set(['aria2c', 'curl', 'wget'])
-const URL_OPERAND = /^[a-z][a-z0-9+.-]*:\/\//iu
-// curl -o/--output names the file it writes, so its URL operands are only fetched; -O/--remote-name makes them files.
-const withoutFetchedUrls = (c: Call, args: Word[]) =>
-  c.name === 'curl' &&
-  flagValues(args, CURL_OUT).length > 0 &&
-  !args.some((a) => CURL_REMOTE_NAME.test(a.value ?? ''))
-    ? args.filter((a) => !URL_OPERAND.test(a.value ?? ''))
-    : args
+const ATTACHED_OUT = /^(?:-o.+|--output=.*)$/u
+// curl's positional operands are URLs: with -o/--output naming the file (and no -O), none of them is a write.
+const withoutFetchedUrls = (c: Call, args: Word[]) => {
+  const named = args.some((a) => CURL_OUT.has(a.value ?? '') || ATTACHED_OUT.test(a.value ?? ''))
+  if (c.name !== 'curl' || !named || args.some((a) => CURL_REMOTE_NAME.test(a.value ?? ''))) {
+    return args
+  }
+  const kept: Word[] = []
+  let valued = false
+  let url = false
+  let ended = false
+  for (const a of args) {
+    const v = a.value ?? ''
+    if (valued) {
+      valued = false
+      if (!url) {
+        kept.push(a)
+      }
+    } else if (!ended && v === '--') {
+      ended = true
+      kept.push(a)
+    } else if (!ended && v.startsWith('-') && v !== '-') {
+      kept.push(a)
+      valued = CURL_VALUE_FLAGS.has(v)
+      url = v === '--url'
+    }
+  }
+  return kept
+}
 const FIND_WRITE = /^-(?:fprint0?|fprintf|fls)$/u
 const withoutReadOnlyOpens = (a: Word) => {
   const text = a.text.replace(READ_ONLY_OPEN, 'open()')

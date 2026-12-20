@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { buildFiles } from '../src/boundedFiles.ts'
-import type { Script } from '../src/shellNodes.ts'
+import { DYN, type Script } from '../src/shellNodes.ts'
 import {
   argWriteWords,
   namedWrittenBy,
@@ -40,7 +40,16 @@ test('writeTexts names the files a call writes through its words', () => {
     ['curl --output out http://h/x', ['--output', 'out', 'out']],
     ['curl -D h -c j -o out http://h/x', ['-D', 'h', '-c', 'j', '-o', 'out', 'out']],
     ['curl -O http://h/x', ['-O', 'http://h/x', 'x']],
+    ['curl -o out example.com', ['-o', 'out', 'out']],
+    ['curl -D h -o out example.com', ['-D', 'h', '-o', 'out', 'out']],
+    ['curl -ofile http://h/x', ['-ofile', 'file']],
+    ['curl --output=file http://h/x', ['--output=file', 'file']],
+    ['curl -H a:b -o out http://h/x', ['-H', 'a:b', '-o', 'out', 'out']],
     ['curl http://h/x', ['http://h/x']],
+    [
+      'curl -fsSL --max-time 60 --retry 5 --retry-all-errors -o "$tmp" "$url"',
+      ['-fsSL', '--max-time', '60', '--retry', '5', '--retry-all-errors', '-o', DYN, DYN],
+    ],
     ['git apply --directory=r p', ['r/x']],
     ['python3 - <<EOF\nopen("/h/f", "w")\nEOF', ['open("/h/f""w")', '/h/f']],
     ['python3 - <<EOF\nprint(open("/h/f"))\nEOF', []],

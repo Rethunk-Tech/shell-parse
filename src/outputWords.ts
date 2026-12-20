@@ -66,6 +66,38 @@ export const ghDefaultDir = (c: Call, args: Words) =>
     ? []
     : [withText(args[0] as Word, `${c.cwd}/x`)]
 export const CURL_OUT = new Set(['-o', '--output'])
+// The options of curl 8.18.0 (`curl --help all`) that take the next word as a value, short and long forms.
+export const CURL_VALUE_FLAGS: ReadonlySet<string> = new Set(
+  [
+    '--abstract-unix-socket --alt-svc --aws-sigv4 --cacert --capath -E --cert --cert-type',
+    '--ciphers -K --config --connect-timeout --connect-to -C --continue-at -b --cookie -c',
+    '--cookie-jar --create-file-mode --crlfile --curves -d --data --data-ascii --data-binary',
+    '--data-raw --data-urlencode --delegation --dns-interface --dns-ipv4-addr --dns-ipv6-addr',
+    '--dns-servers --doh-url -D --dump-header --ech --egd-file --engine --etag-compare',
+    '--etag-save --expect100-timeout -F --form --form-string --ftp-account',
+    '--ftp-alternative-to-user --ftp-method -P --ftp-port --ftp-ssl-ccc-mode',
+    '--happy-eyeballs-timeout-ms --haproxy-clientip -H --header --hostpubmd5 --hostpubsha256',
+    '--hsts --interface --ip-tos --ipfs-gateway --json --keepalive-cnt --keepalive-time --key',
+    '--key-type --knownhosts --krb --libcurl --limit-rate --local-port --login-options',
+    '--mail-auth --mail-from --mail-rcpt --max-filesize --max-redirs -m --max-time --netrc-file',
+    '--noproxy --oauth2-bearer -o --output --output-dir --parallel-max --parallel-max-host',
+    '--pass --pinnedpubkey --preproxy --proto --proto-default --proto-redir -x --proxy',
+    '--proxy-cacert --proxy-capath --proxy-cert --proxy-cert-type --proxy-ciphers',
+    '--proxy-crlfile --proxy-header --proxy-key --proxy-key-type --proxy-pass',
+    '--proxy-pinnedpubkey --proxy-service-name --proxy-tls13-ciphers --proxy-tlsauthtype',
+    '--proxy-tlspassword --proxy-tlsuser -U --proxy-user --pubkey -Q --quote --random-file -r',
+    '--range --rate -e --referer -X --request --request-target --resolve --retry --retry-delay',
+    '--retry-max-time --sasl-authzid --service-name --sigalgs --socks4 --socks4a --socks5',
+    '--socks5-gssapi-service --socks5-hostname -Y --speed-limit -y --speed-time --ssl-sessions',
+    '--stderr -t --telnet-option --tftp-blksize -z --time-cond --tls-max --tls13-ciphers',
+    '--tlsauthtype --tlspassword --tlsuser --trace --trace-ascii --trace-config --unix-socket',
+    '-T --upload-file --upload-flags --url --url-query -u --user -A --user-agent --variable',
+    '--vlan-priority -w --write-out',
+  ]
+    .join(' ')
+    .split(' '),
+)
+const ATTACHED_O = /^-o.+/u
 const URL_TAIL = /[?#].*$/u
 const ATTACHED_P = /^-P.+/u
 // What a downloader names its file after: the URL's last path segment, query and fragment dropped.
@@ -88,7 +120,14 @@ export const downloaded = (c: Call, args: Words) => {
     ...flagValues(args, DOWNLOAD_DIR[c.name] ?? new Set<string>()),
     ...attached.map((a) => withText(a, a.text.slice(2))),
   ]
-  const named = flagValues(args, DOWNLOAD_OUT[c.name] ?? new Set<string>()).map((a) => a.text)
+  const attachedOut =
+    c.name === 'curl'
+      ? args.filter((a) => ATTACHED_O.test(a.value ?? '')).map((a) => a.text.slice(2))
+      : []
+  const named = [
+    ...flagValues(args, DOWNLOAD_OUT[c.name] ?? new Set<string>()).map((a) => a.text),
+    ...attachedOut,
+  ]
   const remote =
     c.name === 'wget' ||
     (c.name === 'aria2c' && named.length === 0) ||
