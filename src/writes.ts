@@ -23,6 +23,7 @@ import {
 import { gitVerb } from './shellCall.ts'
 import { type Call, DYN, type Word, writesRedirect } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
+import { baseName } from './shellWords.ts'
 import { WRAPPERS } from './wrappers.ts'
 
 // Commands that write every path they name.
@@ -227,6 +228,42 @@ const OUTPUT_FLAGS: Record<string, { flags: ReadonlySet<string>; takes?: string 
   shuf: { flags: new Set(['-o', '--output']), takes: 'in' },
   sort: { flags: new Set(['-o', '--output']), takes: 'kStT' },
 }
+const flagSet = (flags: string) => new Set(flags.split(' '))
+// The flags of each copier, and of ln, whose next word is a value and so no operand.
+const COPY_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  cp: flagSet('-S --suffix -t --target-directory'),
+  install: flagSet(
+    '-g --group -m --mode -o --owner -S --suffix -t --target-directory --strip-program',
+  ),
+  ln: flagSet('-S --suffix -t --target-directory'),
+  rsync: flagSet(
+    '-@ -B --block-size -e --rsh -f --filter -M --remote-option -T --temp-dir --exclude --include --exclude-from --include-from --files-from --log-file --log-file-format --backup-dir --suffix --chmod --chown --usermap --groupmap --bwlimit --timeout --port --rsync-path --password-file --partial-dir --compare-dest --copy-dest --link-dest --max-size --min-size --max-delete --out-format --modify-window --skip-compress --compress-level',
+  ),
+  scp: flagSet('-c -D -F -i -J -l -o -P -S -X'),
+}
+const INSTALL_DIRS = /^(?:-[a-zA-Z]*d[a-zA-Z]*|--directory)$/u
+const copyWords = (c: Call, args: Words) => {
+  const target = targetWord(c)
+  if (target !== undefined) {
+    return [target]
+  }
+  const operands = operandWords(args, COPY_VALUE_FLAGS[c.name])
+  // `install -d` makes every directory it names.
+  const dirs = c.name === 'install' && args.some((a) => INSTALL_DIRS.test(a.value ?? ''))
+  return dirs ? operands : operands.slice(-1)
+}
+const TRAILING_SLASHES = /(?<=.)\/+$/u
+// ln with one operand and no -t links it under its own name in the call's directory.
+const linkWords = (c: Call, args: Words) => {
+  const operands = operandWords(args, COPY_VALUE_FLAGS.ln)
+  const target = targetWord(c)
+  const [only] = operands
+  if (target === undefined && operands.length === 1 && only !== undefined) {
+    return [withText(only, baseName(only.text.replace(TRAILING_SLASHES, '')))]
+  }
+  const named = args.filter((a) => !a.text.startsWith('-'))
+  return target === undefined || args.includes(target) ? named : [...named, target]
+}
 const PATCH_OUT = new Set(['-o', '--output', '-r', '--reject-file'])
 const PATCH_TAKES = 'BdDFgipVYz'
 const GH_OUT = new Set(['-O', '--output'])
@@ -353,8 +390,7 @@ export const argWriteWords = (c: Call): Words => {
     return editedFiles(c.argv)
   }
   if (DEST_COPIERS.has(c.name)) {
-    const word = targetWord(c)
-    return word === undefined ? args.slice(-1) : [word]
+    return copyWords(c, args)
   }
   if (c.name === 'dd') {
     return args.filter((a) => a.text.startsWith('of='))
@@ -363,7 +399,7 @@ export const argWriteWords = (c: Call): Words => {
     return [...withoutFetchedUrls(c, args), ...downloaded(c, args)]
   }
   if (c.name === 'ln') {
-    return args.filter((a) => !a.text.startsWith('-'))
+    return linkWords(c, args)
   }
   if (c.name === 'gh' && args.some((a) => a.value === 'download')) {
     return flagValues(args, GH_DIR, GH_TAKES)

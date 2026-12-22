@@ -23,17 +23,20 @@ export const valueAt = (v: string, letters: string) => {
 }
 // The flags whose next word is a value, not an operand; `--` ends the flags.
 export const operandWords = (args: Words, valueFlags?: ReadonlySet<string>) => {
+  const letters = [...(valueFlags ?? [])].flatMap((f) => (SHORT.test(f) ? [f.slice(1)] : []))
+  const takesNext = (v: string) =>
+    valueFlags?.has(v) === true || valueAt(v, letters.join(''))?.rest === ''
   const out: Words = []
   let flagsEnded = false
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as Word
-    const v = a.value ?? ''
+    const v = a.value ?? a.text
     if (flagsEnded) {
       out.push(a)
     } else if (v === '--') {
       flagsEnded = true
     } else if (v.startsWith('-') && v !== '-') {
-      i += !v.includes('=') && (valueFlags?.has(v.split('=')[0] ?? v) ?? false) ? 1 : 0
+      i += takesNext(v) ? 1 : 0
     } else {
       out.push(a)
     }

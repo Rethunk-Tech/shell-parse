@@ -43,3 +43,18 @@ test('an output flag value is read attached, clustered and shortened', () => {
   ]
   expect(wrong(rows)).toEqual([])
 })
+
+test('a copier writes its last operand', () => {
+  const rows: Row[] = [
+    ['cp a F -v', ['F'], ['-v']],
+    ['rsync -a a/ F --delete', ['F'], ['--delete']],
+    ['rsync -a a/ F --exclude x', ['F'], ['x']],
+    ['rsync -aT /tmp a F', ['F'], ['/tmp']],
+    ['install a F -m 644', ['F'], ['644']],
+    ['scp -i ident h:a F', ['F']],
+    ['install -d D E', ['D', 'E']],
+    ['ln -s ../x/F', ['F'], ['../x/F']],
+    ['ln -sfn a F', ['F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})
