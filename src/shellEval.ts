@@ -102,9 +102,7 @@ export const evaluatedArithm = (w: W, ctx: Ctx, n: Node) => {
 }
 // Arithmetic, `let` or `[[ ]]`: the code it evaluates.
 export const evaluatedClause = (w: W, ctx: Ctx, node: Node) =>
-  node.Type === 'TestClause'
-    ? evaluatedTest(w, ctx, one(node, 'X'))
-    : evaluatedArithm(w, ctx, node)
+  node.Type === 'TestClause' ? evaluatedTest(w, ctx, one(node, 'X')) : evaluatedArithm(w, ctx, node)
 
 export const READS = new Set(['read', 'mapfile', 'readarray'])
 export const READ_VALUES = new Set(['-C', '-c', '-d', '-i', '-n', '-N', '-p', '-t', '-u'])
