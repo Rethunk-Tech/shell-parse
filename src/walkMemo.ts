@@ -162,7 +162,8 @@ export const memoWalk = <T extends { calls: Call[] }>(
     const before = sizes(script)
     const out = yield* walk(script, opts)
     const size = kept === undefined ? 0 : bytesOf(out.calls)
-    if (kept !== undefined && size <= FILE_BYTES) {
+    // A replay elsewhere would not carry the cut mark, so a cut walk is not kept.
+    if (kept !== undefined && size <= FILE_BYTES && !script.nested.has(CALLS_CUT)) {
       if (size > FIRST_BYTES) {
         recent.delete(heavy.recent as string)
         heavy.recent = kept
@@ -573,6 +574,8 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
     inherited.every((body, i) => isOpen(body) === open[i]) &&
     within(script, world) &&
     out.expanded <= MAX_EXPANSIONS &&
+    // At the call cap the walk may be cut, and a replay would not carry the mark.
+    out.calls.length < MAX_CALLS &&
     bytes <= FILE_BYTES
   ) {
     if (bytes > FIRST_BYTES) {

@@ -43,6 +43,19 @@ test('a walk stopped at the expansion cap is marked cut', async () => {
   expect(s.nested.has(CALLS_CUT)).toBe(true)
 })
 
+// A second Script of the same command must say it was cut, as the first did: with no file recorded the file walk
+// is what could be replayed, with one the whole script's walk too.
+test('a cut walk is not kept', async () => {
+  const files = { 'big.sh': `${':\n'.repeat(100_000)}git push\n` }
+  for (const command of ['bash big.sh', 'echo x > log; bash big.sh']) {
+    for (const run of [1, 2]) {
+      const s = await read(command, files)
+      walk(s)
+      expect([command, run, s.nested.has(CALLS_CUT)]).toEqual([command, run, true])
+    }
+  }
+}, 60_000)
+
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {
     'outer.sh': 'bash inner.sh\necho y > log\n',
