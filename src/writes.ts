@@ -442,6 +442,20 @@ const targetWord = (c: Call) => {
   return flagValues(c.argv.slice(1), flags, c.name === 'install' ? 'Sgmo' : 'S')[0]
 }
 
+const MAGIC_FLAGS = new Set(['-m', '--magic-file'])
+// `file -C` compiles its magic file, named by -m, into the call's directory.
+const compiledMagic = (args: Words) => {
+  const flag = args.find(
+    (a) => a.value === '--compile' || valueAt(a.value ?? '', 'CmefFP')?.letter === 'C',
+  )
+  if (flag === undefined) {
+    return []
+  }
+  const sources = flagValues(args, MAGIC_FLAGS, 'efFP')
+  return sources.length === 0
+    ? [withText(flag, 'magic.mgc')]
+    : sources.map((w) => withText(w, `${baseName(w.text)}.mgc`))
+}
 // The word a command writes as an operand: split's PREFIX (its last), zip's archive (its first), uniq's
 // second (its output), and the file xxd -r decodes into.
 const operandWrite = (c: Call, args: Words) => {
@@ -450,6 +464,8 @@ const operandWrite = (c: Call, args: Words) => {
   const words = operandWords(read, OPERAND_VALUE_FLAGS[c.name])
   const last = words.at(-1)
   switch (c.name) {
+    case 'file':
+      return compiledMagic(args)
     case 'magick':
     case 'convert':
       return magickWrites(args, words)

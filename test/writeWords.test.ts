@@ -125,6 +125,17 @@ test('archivers and other output programs name what they write', () => {
   expect(wrong(rows)).toEqual([])
 })
 
+test('a read-only program writes through its writing option or operand', () => {
+  const rows: Row[] = [
+    ['uniq -cw 5 a F', ['F'], ['5']],
+    ['uniq -cw 5 a', [], ['a']],
+    ['file -C -m d/F', ['F.mgc']],
+    ['file -C', ['magic.mgc']],
+    ['file -c a', [], ['magic.mgc']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})
+
 test('a writer fed its paths by xargs or find writes an unknown file', () => {
   const rows: [string, boolean][] = [
     ['rg -l x | xargs sed -i s/a/b/', true],
