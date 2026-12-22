@@ -154,6 +154,33 @@ test('a glob include and a just alias are followed', async () => {
   expect(just.files?.get('/w/justfile#p')).toBe('git push')
 })
 
+test('a run-time word keeps the known targets; an unknown target is unread', async () => {
+  const files = {
+    '/w/Makefile': 'ship:\n\tgit push\n',
+    '/w/justfile': 'ship x:\n  git push\n',
+    '/w/package.json': '{"scripts":{"ship":"git push"}}',
+  }
+  for (const [command, key] of [
+    ['make ship TAG=$TAG', '/w/Makefile#ship#TAG'],
+    ['just ship $X', '/w/justfile#ship'],
+    ['npm run ship -- $X', '/w/package.json#ship'],
+  ] as const) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, []])
+    expect(script.files?.get(key)).toBe('git push')
+  }
+  for (const [command, name] of [
+    ['make $T', 'Makefile'],
+    ['make -C $D ship', 'Makefile'],
+    ['just $T', 'justfile'],
+    ['npm run $T', 'package.json'],
+    ['pnpm $T', 'package.json'],
+  ] as const) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, [`/w/${name}`]])
+  }
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

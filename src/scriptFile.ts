@@ -4,7 +4,7 @@
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
-import type { Call, Dialect, Piece } from './shellNodes.ts'
+import { type Call, type Dialect, DYN, type Piece } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { baseName, joinPath, type W } from './shellWords.ts'
 import { isString, readJson } from './util.ts'
@@ -403,6 +403,9 @@ const npmTargets = (name: string, [head, ...rest]: string[]) => {
     return lifecycle
   }
   if (name === 'npm') {
+    if (head === DYN) {
+      return [DYN]
+    }
     return NPM_LIFECYCLE.has(head) ? [head === 't' || head === 'tst' ? 'test' : head] : []
   }
   return name === 'bun' && (BUN_COMMANDS.has(head) || head.includes('/') || head.includes('.'))
@@ -430,21 +433,42 @@ const npmRecipes = (name: string, words: string[], dir: string): Recipe[] => {
         ),
       )
 }
-// The recipes a task runner call runs, by the target words it names; none when a word is only known at run time.
+const ASSIGNED = /^[A-Za-z_][\w.-]*=/u
+// A word only the run knows reads as DYN; a variable assignment keeps its name.
+const runWord = ({ value, text }: { value?: string | undefined; text: string }) =>
+  value ?? `${ASSIGNED.exec(text)?.[0] ?? ''}${DYN}`
+const RUNNER_FILES: Record<Runner, string> = {
+  make: 'Makefile',
+  just: 'justfile',
+  npm: 'package.json',
+}
+const runnerRecipes = (name: string, words: string[], dir: string): Recipe[] => {
+  if (MAKES.has(name)) {
+    return makeRecipes(words, dir)
+  }
+  if (name === 'just') {
+    return justRecipes(words, dir)
+  }
+  return NPMS.has(name) ? npmRecipes(name, words, dir) : []
+}
+// The recipes a task runner call runs, by the target words it names. A DYN target stands for one only the run
+// knows: its file cannot be read for it. Known targets beside it are kept.
 export const recipesOf = (call: Call, cwd: string | undefined): Recipe[] => {
   const dir = call.cwd ?? cwd
-  const words = call.argv.slice(1).map((a) => a.value)
-  if (dir === undefined || words.some((v) => v === undefined)) {
+  if (dir === undefined) {
     return []
   }
-  const known = words as string[]
-  if (MAKES.has(call.name)) {
-    return makeRecipes(known, dir)
-  }
-  if (call.name === 'just') {
-    return justRecipes(known, dir)
-  }
-  return NPMS.has(call.name) ? npmRecipes(call.name, known, dir) : []
+  const found = runnerRecipes(call.name, call.argv.slice(1).map(runWord), dir)
+  // A directory or file only the run knows: the one here stands for it.
+  const placed = found.map((r) => {
+    if (!r.file.includes(DYN)) {
+      return r
+    }
+    const file = joinPath(dir, RUNNER_FILES[r.runner]) as string
+    return recipe(r.runner, file, DYN)
+  })
+  const known = placed.filter((r) => r.target !== DYN)
+  return known.length > 0 && !found.some((r) => r.file.includes(DYN)) ? known : placed
 }
 
 // A file's text: what was read or written, or the source a copy or link of it names.

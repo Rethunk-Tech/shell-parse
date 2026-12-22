@@ -26,6 +26,7 @@ import { scriptFileOf } from './shellCall.ts'
 import {
   CALLS_CUT,
   type Call,
+  DYN,
   MAX_CALLS,
   type Script,
   type ShellEnv,
@@ -259,7 +260,7 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   // No file at all leaves make's builtin and file targets alone; a selected workspace not found has its root.
   const found = file !== undefined && (await reader.exists(file))
   const onDisk = found || (r.workspace !== undefined && (await reader.exists(r.file)))
-  if (found && partial(r.runner, text)) {
+  if (onDisk && (r.target === DYN || partial(r.runner, text))) {
     return null
   }
   const source =
