@@ -20,6 +20,21 @@ test('quoted, computed and builtin declarations bind', () => {
   expect(calls("builtin export A=2; bash -c 'probe $A'").at(-1)?.argv[1]?.value).toBe('2')
 })
 
+test('a word that expands to nothing unquoted is dropped', () => {
+  for (const command of [
+    'E=; ${E:-} probe x',
+    'E=; ${E-} probe x',
+    'E=; probe ${E:-} x',
+    'a=(""); probe ${a[@]} x',
+    'set -- ""; probe $@ x',
+    'e=; a=($e x); probe "${a[@]}"',
+  ]) {
+    expect(one(command), command).toEqual(['x'])
+  }
+  expect(one('E=; probe "${E:-}" ${E:-\'\'} "" x')).toEqual(['', '', '', 'x'])
+  expect(one('a=("" x); probe "${a[@]}"')).toEqual(['', 'x'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

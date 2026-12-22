@@ -19,7 +19,8 @@ export const positionalAll = (given: string[], star: boolean, quoted: boolean) =
   if (!quoted && given.some((g) => g.includes(DYN) || splits(g, undefined))) {
     return
   }
-  const fields = star && quoted ? [given.join(' ')] : given
+  const kept = quoted ? given : given.filter(Boolean)
+  const fields = star && quoted ? [given.join(' ')] : kept
   return { text: given.join(' '), expands: true, subst: false, splits: fields.length !== 1, fields }
 }
 // A variable of known value that splits (`P='git status'; $P`) is the words it holds: the walk reads them as

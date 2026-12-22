@@ -242,7 +242,7 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   const dflt = withDefault(w, ctx, p, pname)
   if (dflt !== undefined) {
-    return dflt
+    return { ...dflt, empty: !quoted && dflt.empty }
   }
   // A default withDefault could not settle still runs any command it holds, so walk it.
   if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
@@ -294,10 +294,15 @@ const withDefault = (w: W, ctx: Ctx, p: Node, name: string): Val | undefined => 
   }
   const colon = rawOp(exp) === ':-'
   if (known !== '' || !colon) {
-    return known.length > 0 && splits(known, ctx.scope.env.get('IFS')) ? undefined : lit(known)
+    return known.length > 0 && splits(known, ctx.scope.env.get('IFS'))
+      ? undefined
+      : { ...lit(known), empty: known === '' }
   }
   const d = word(w, ctx, one(exp, 'Word') ?? {})
-  return { text: d.text, expands: true, subst: d.subst, splits: d.splits, fields: d.fields }
+  const { text, subst, fields } = d
+  // No default at all, or one that itself vanishes; `''` keeps an empty word.
+  const empty = d.empty === true || d.raw === ''
+  return { text, expands: true, subst, splits: d.splits, fields, empty }
 }
 const GLOB = /[*?[{]/u
 export const literalOf = (n: Node | undefined) => {
@@ -519,7 +524,7 @@ const literalItems = (w: W, ctx: Ctx, a: Node) => {
     return v && !indexed ? word(w, ctx, v) : undefined
   })
   return words.every((x) => x?.value !== undefined && !x.splits && !GLOB.test(x.raw))
-    ? words.map((x) => x?.value ?? '')
+    ? words.flatMap((x) => (x?.empty ? [] : [x?.value ?? '']))
     : undefined
 }
 const DECLARED_NAME = /^[A-Za-z_]\w*$/u
