@@ -60,6 +60,8 @@ export interface ReadFilesOptions extends WalkOptions {
   writes?: WriteOptions
 }
 
+// Writers of a file's mode, owner or times, which leave its text.
+const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch'])
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
@@ -365,7 +367,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   const named = new Set<string>()
   const firstWrite = new Map<string, number>()
   for (const [i, c] of runs.entries()) {
-    for (const p of namedWrittenBy([c], writes)) {
+    for (const p of KEEPS_TEXT.has(c.name) ? [] : namedWrittenBy([c], writes)) {
       if (!firstWrite.has(p)) {
         firstWrite.set(p, i)
       }

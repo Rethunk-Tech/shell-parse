@@ -55,6 +55,8 @@ test('a script an earlier call rewrites is unread, one written only later is rea
       expect([command, unreadScripts(script)]).toEqual([command, ['/w/x.sh']])
     }
   }
+  const mode = await runWith('chmod +x x.sh && touch x.sh && ./x.sh', memory(files))
+  expect(unreadScripts(mode)).toEqual([])
   const later = await runWith('bash x.sh; sed -i s/status/push/ x.sh', memory(files))
   expect(unreadScripts(later)).toEqual([])
   expect(later.files?.get('/w/x.sh')).toBe('git status\n')
