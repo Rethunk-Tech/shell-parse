@@ -78,6 +78,10 @@ async function readCapped(
   if (stat === undefined) {
     return (await reader.exists(path)) ? undefined : ''
   }
+  // Reading a FIFO, socket or device can block for good.
+  if (stat.kind !== 'file') {
+    return
+  }
   try {
     if (stat.size > cap) {
       // A compiled program past the cap holds no shell, as a small one does not.
