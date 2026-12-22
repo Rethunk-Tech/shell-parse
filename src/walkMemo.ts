@@ -307,7 +307,9 @@ const addRepeat = (w: W, first: Call, last: Call, cut: Call) => {
 const previousRun = (w: W, ctx: Ctx, hit: FileWalk, upto = w.out.calls.length) => {
   const all = w.out.calls
   const n = hit.calls.length
-  for (let end = upto - 1; n > 0 && end >= n - 1 && end >= upto - GAP; end--) {
+  const top = reading.at(-1)
+  const floor = (top && startAt.get(top)) ?? 0
+  for (let end = upto - 1; n > 0 && end >= floor + n - 1 && end >= upto - GAP; end--) {
     if (lastOf.get(all[end] as Call) !== hit.calls) {
       continue
     }
@@ -402,6 +404,13 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
 // holds while those paths still stand so, whatever else the script has recorded since.
 export type Reads = Map<string, string>
 export const reading: Reads[] = []
+// Where in the calls each recorded walk began: its calls are kept from there, so no repeat may reach before it.
+const startAt = new WeakMap<Reads, number>()
+export const readsFrom = (at: number): Reads => {
+  const reads: Reads = new Map()
+  startAt.set(reads, at)
+  return reads
+}
 const standing = (s: Script, path: string) =>
   JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path)])
 export const noteRead = (s: Script, path: string) => {
@@ -530,7 +539,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   const open = inherited.map(isOpen)
   const declaredBefore = declaredCount(w)
   out.missing = new Set()
-  const reads: Reads = new Map()
+  const reads = readsFrom(before.at)
   reading.push(reads)
   try {
     yield* walk()

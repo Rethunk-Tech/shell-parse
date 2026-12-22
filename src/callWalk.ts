@@ -26,8 +26,8 @@ import {
   type FileWalk,
   idOf,
   MAX_EXPANSIONS,
-  type Reads,
   reading,
+  readsFrom,
   readsHold,
   replayed,
   spansIn,
@@ -208,7 +208,7 @@ function* walkedCall(
   const open = inherited.map(isOpen)
   const declaredBefore = declaredCount(w)
   out.missing = new Set()
-  const files: Reads = new Map()
+  const files = readsFrom(before.at)
   reading.push(files)
   try {
     yield* run()
