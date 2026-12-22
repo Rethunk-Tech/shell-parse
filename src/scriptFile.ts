@@ -59,6 +59,8 @@ export type Recipe = {
   evals: string[]
   // The workspace a package manager's -w / --filter names (a package name or path), whose package.json holds the script.
   workspace?: string
+  // Every makefile of a command giving several -f, read as one under the first.
+  makefiles?: string[]
   // The command asks for the target by name, so a file without it was not read whole.
   named: boolean
   key: string
@@ -73,7 +75,12 @@ const recipe = (
   where: Partial<Recipe> = {},
 ): Recipe => {
   const { vars = [], evals = [] } = where
-  const extra = [...vars, ...evals.map((e) => `--eval=${e}`)]
+  const { makefiles = [] } = where
+  const extra = [
+    ...vars,
+    ...evals.map((e) => `--eval=${e}`),
+    ...makefiles.filter((f) => f !== file).map((f) => `-f=${f}`),
+  ]
   const dir = where.dir ?? dirName(file)
   return {
     runner,
@@ -86,6 +93,7 @@ const recipe = (
     cwd: where.cwd ?? dir,
     evals,
     named: where.named ?? target !== '',
+    ...(makefiles.length > 1 ? { makefiles } : {}),
     ...(where.workspace === undefined ? {} : { workspace: where.workspace }),
     key: `${file}#${target}${extra.length > 0 ? `#${extra.join(',')}` : ''}${where.workspace === undefined ? '' : `@${where.workspace}`}`,
   }
@@ -236,6 +244,7 @@ const makeCommandLine = (words: string[], dir: string) => {
 }
 const makeRecipes = (words: string[], dir: string): Recipe[] => {
   const { where, files, evals, targets, vars } = makeCommandLine(words, dir)
+  const makefiles = files.filter((f) => f !== DYN).flatMap((f) => joinPath(where, f) ?? [])
   return (files.length > 0 ? files : [undefined]).flatMap((file) => {
     const source = joinPath(where, file ?? 'Makefile')
     const named = file === undefined ? undefined : source
@@ -248,6 +257,7 @@ const makeRecipes = (words: string[], dir: string): Recipe[] => {
             names: named === undefined ? MAKE_NAMES : [baseName(named)],
             dir: named === undefined ? where : dirName(named),
             cwd: where,
+            makefiles,
           }),
         )
   })

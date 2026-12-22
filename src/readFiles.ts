@@ -243,17 +243,38 @@ const JUST_IMPORT = /^import\??[ \t]/mu
 const partial = (runner: Recipe['runner'], text: string) =>
   (runner === 'just' && JUST_IMPORT.test(text)) ||
   (runner === 'npm' && readJson(text) === undefined)
+// The files' texts run together; undefined when one is unread.
+async function readAll(reader: FileReader, cap: number, files: string[]) {
+  const texts: string[] = []
+  for (const file of files) {
+    const text = await readCapped(reader, file, cap)
+    if (text === undefined) {
+      return
+    }
+    texts.push(text)
+  }
+  return texts.join('\n')
+}
+async function allExist(reader: FileReader, files: string[]) {
+  const found = await Promise.all(files.map((f) => reader.exists(f)))
+  return found.every(Boolean)
+}
 // The recipe text, null when the file is over the cap (unread), or undefined when it is not on disk yet and the
 // command has other calls that could write it (a one-call write-then-run).
 async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
+  // The first makefile's recipe holds what all of them say.
+  if (r.makefiles && r.file !== r.makefiles[0]) {
+    return ''
+  }
   const file =
     r.workspace === undefined
       ? await recipeFile(reader, r)
       : await workspaceFile(reader, cap, r, r.workspace)
-  if (!lone && (file === undefined || !(await reader.exists(file)))) {
+  const files = r.makefiles ?? (file === undefined ? [] : [file])
+  if (!lone && (file === undefined || !(await allExist(reader, files)))) {
     return
   }
-  const text = file === undefined ? '' : await readCapped(reader, file, cap)
+  const text = await readAll(reader, cap, files)
   if (text === undefined) {
     return null
   }

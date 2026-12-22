@@ -215,6 +215,15 @@ test('just runs the dependencies after && and the backticks of an assignment', a
   expect(script.files?.get('/w/justfile#ship')).toBe('echo v\necho a\necho b\necho ship')
 })
 
+test('several -f files are read as one makefile', async () => {
+  const script = await runWith(
+    'make -f a.mk -f b.mk ship',
+    memory({ '/w/a.mk': 'ship: dep\n\techo ship\n', '/w/b.mk': 'dep:\n\tgit push\n' }),
+  )
+  expect(unreadScripts(script)).toEqual([])
+  expect([...(script.files?.values() ?? [])].filter(Boolean)).toEqual(['git push\necho ship'])
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
