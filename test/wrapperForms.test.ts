@@ -75,6 +75,19 @@ test('tmux reads each command of its line, with that command own flags', () => {
   expect(argv('tmux new -d git push -f origin main')).toContain('git push -f origin main')
 })
 
+test('npm, pnpm and bun exec forms run their command', () => {
+  for (const c of [
+    "npm -w a exec -c 'git push'",
+    'npm --loglevel silent x -- git push',
+    "pnpm -rc exec 'git push'",
+    "pnpm -c exec 'git push'",
+    "bun exec 'git push'",
+    'bun x git push',
+  ]) {
+    expect([c, argv(c).includes('git push')]).toEqual([c, true])
+  }
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

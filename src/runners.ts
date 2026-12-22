@@ -45,6 +45,7 @@ const RUNNER_VALUE_FLAGS = new Set([
   '--cache',
   '--registry',
   '--userconfig',
+  '--loglevel',
 ])
 // The words a package runner runs: past its own options, from its first operand (the package) on.
 const runnerWords = (args: Word[], from: number) => {
@@ -369,7 +370,8 @@ const miseExecPieces = (args: Word[]): Piece[] => {
   return sub < 0 ? [] : optionValue(args.slice(sub + 1, end < 0 ? undefined : end), SHELL_FLAGS)
 }
 const PNPM_VALUE_FLAG = new Set(WRAPPERS.get('pnpm')?.values)
-const PNPM_SHELL_MODE = new Set(['-c', '--shell-mode'])
+// `-c` alone or in a cluster (`-rc`), on either side of exec.
+const PNPM_SHELL_MODE = /^(?:-[^-CF]*c[^-CF]*|--shell-mode)$/u
 // `pnpm [opts] exec -c CMD...` runs the command words through a shell; `words` is the wrapper's own, `command` what follows.
 const pnpmShellPieces = (words: Word[], command: Word[]): Piece[] => {
   const args = words.slice(1)
@@ -377,10 +379,7 @@ const pnpmShellPieces = (words: Word[], command: Word[]): Piece[] => {
   while (args[i]?.value?.startsWith('-')) {
     i += PNPM_VALUE_FLAG.has(args[i]?.value ?? '') ? 2 : 1
   }
-  if (
-    args[i]?.value !== 'exec' ||
-    !args.slice(i + 1).some((a) => PNPM_SHELL_MODE.has(a.value ?? ''))
-  ) {
+  if (args[i]?.value !== 'exec' || !args.some((a) => PNPM_SHELL_MODE.test(a.value ?? ''))) {
     return []
   }
   const [only] = command
@@ -398,8 +397,19 @@ const packageRunnerPieces = (call: Call, args: Word[]): Piece[] => {
   if (viaCall || hasShellFlag(args, 0)) {
     return pieces
   }
-  const verb = call.name === 'npm' ? args.findIndex((a) => NPM_EXEC.has(a.value ?? '')) : -1
+  const verb = call.name === 'npm' ? npmVerbAt(args) : -1
   return [...pieces, handedRaw(runnerWords(args, verb + 1))]
+}
+// npm's options that take the next word, ahead of its verb; its `-p` is a switch.
+const NPM_VALUE_FLAGS = new Set(
+  '-w --workspace --prefix -C --cache --registry --userconfig --loglevel'.split(' '),
+)
+const npmVerbAt = (args: Word[]) => {
+  let i = 0
+  while (args[i]?.value?.startsWith('-') === true) {
+    i += NPM_VALUE_FLAGS.has(args[i]?.value ?? '') ? 2 : 1
+  }
+  return i
 }
 const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
   if (w.name === 'watch' && !w.words.some((a) => a.value === '-x' || a.value === '--exec')) {
@@ -455,7 +465,16 @@ const pathCommandPieces = (call: Call): Piece[] => {
       : []
   }
   const run = call.name === 'bun' ? bunWordAt(call.argv, 1) : -1
-  if (run < 0 || call.argv[run]?.value !== 'run') {
+  const verb = call.argv[run]?.value
+  if (verb === 'x') {
+    return [handedRaw(runnerWords(call.argv, run + 1))]
+  }
+  if (verb === 'exec') {
+    // bun's own shell runs the words as a script.
+    const words = call.argv.slice(bunWordAt(call.argv, run + 1))
+    return [{ text: words.map((w) => w.value ?? w.raw).join(' '), base: undefined }]
+  }
+  if (run < 0 || verb !== 'run') {
     return []
   }
   const at = bunWordAt(call.argv, run + 1)
@@ -506,7 +525,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   } else if (
     call.name === 'npx' ||
     call.name === 'bunx' ||
-    (call.name === 'npm' && NPM_EXEC.has(values.find((v) => !v?.startsWith('-')) ?? ''))
+    (call.name === 'npm' && NPM_EXEC.has(values[npmVerbAt(args)] ?? ''))
   ) {
     pieces.push(...packageRunnerPieces(call, args))
   } else if (call.name === 'ssh') {
