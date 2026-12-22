@@ -44,6 +44,8 @@ export type WrapperSpec = {
   alias?: string
   // `-c CMD` / `--command CMD` runs CMD in a shell, so the wrapper has no command words.
   shell?: boolean
+  // A first word matching this comes before the options (`setarch x86_64 -R cmd`).
+  arch?: RegExp
   // An option among its own that makes it run nothing (`sudo -l`).
   idle?: RegExp
   // With `shell`, the -c may also be spelled as su spells it (`-lc`, `-cCMD`, `--session-command`).
@@ -458,6 +460,8 @@ const GETOPT_LONG = [
   'systemd-inhibit',
   'prlimit',
   'numactl',
+  'systemd-cat',
+  'xvfb-run',
 ]
 const FULL_LONGS = new Map([
   ['strace', STRACE_LONGS],

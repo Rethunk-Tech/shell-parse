@@ -114,6 +114,26 @@ test('sudo -l and -e run nothing, and -e writes its files', () => {
   expect(argv('sudo -E git push')).toEqual(['git push'])
 })
 
+test('launchers hand on the command past their own options', () => {
+  for (const c of [
+    'setarch x86_64 -R git push',
+    'setarch -R git push',
+    'linux32 git push',
+    'fakeroot -s f git push',
+    'dbus-run-session --config-file f -- git push',
+    'systemd-cat -t x git push',
+    'gamemoderun git push',
+    'mangohud --dlsym git push',
+    'gosu bob git push',
+    'xvfb-run -a -n 5 git push',
+    'torsocks -u bob git push',
+    'proxychains4 -q -f c git push',
+    'tini -g -e 143 -- git push',
+  ]) {
+    expect([c, argv(c)]).toEqual([c, ['git push']])
+  }
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

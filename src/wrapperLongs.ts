@@ -146,8 +146,38 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['eatmydata', { values: [] }],
 ]
 
+const ARCH =
+  /^(?:x86_64|i[3-6]86|athlon|uname26|linux(?:32|64)|(?:arm|aarch64|ppc|sparc|mips|s390|parisc|ia64|alpha|riscv|loongarch)\w*)$/u
 // Programs that start a command as another user, in another environment or under an agent.
 export const LAUNCHERS: [string, WrapperSpec][] = [
+  ['setarch', { values: ['-p', '--pid'], arch: ARCH }],
+  ['linux32', { values: ['-p', '--pid'] }],
+  ['linux64', { values: ['-p', '--pid'] }],
+  ['i386', { values: ['-p', '--pid'] }],
+  ['fakeroot', { values: ['-l', '--lib', '--faked', '-s', '-i', '-b'] }],
+  ['dbus-run-session', { values: ['--config-file', '--dbus-daemon'] }],
+  [
+    'systemd-cat',
+    {
+      values: words('-t --identifier -p --priority --stderr-priority --level-prefix --namespace'),
+    },
+  ],
+  ['gamemoderun', { values: [] }],
+  ['mangohud', { values: [] }],
+  // `gosu USER CMD` takes no options.
+  ['gosu', { values: [], lead: 1 }],
+  [
+    'xvfb-run',
+    {
+      values: words(
+        '-e --error-file -f --auth-file -n --server-num -p --xauth-protocol -s --server-args -w --wait',
+      ),
+    },
+  ],
+  ['torsocks', { values: words('-u --user -p --pass -a --address -P --port') }],
+  ['proxychains', { values: ['-f'] }],
+  ['proxychains4', { values: ['-f'] }],
+  ['tini', { values: ['-e', '-p'] }],
   [
     'run0',
     {

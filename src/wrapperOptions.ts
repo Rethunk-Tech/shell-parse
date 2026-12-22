@@ -248,7 +248,7 @@ export const commandAt = (
   spec: WrapperSpec,
   env?: Map<string, string>,
 ) => {
-  const start = at + 1
+  const start = at + 1 + Number(spec.arch?.test(words[at + 1]?.value ?? '') === true)
   // A wrapper whose -c hands its text to a shell runs no command of its own.
   if (spec.shell && (hasShellFlag(words, start) || (spec.su && suShell(words.slice(start))))) {
     return -1
