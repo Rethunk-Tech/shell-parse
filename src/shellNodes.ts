@@ -253,6 +253,8 @@ export type Call = {
   opaqueStdin: boolean
   // A shell whose written-out -c text was read whole: what it does is in the calls that follow.
   parsedScript?: boolean
+  // The script or program file this call runs, when its text was on record as the call ran.
+  readFile?: string
   // The text a pipe feeds this call when its producer is a written-out echo, printf or heredoc cat.
   fed?: Piece | undefined
   pipes: Pipe[]

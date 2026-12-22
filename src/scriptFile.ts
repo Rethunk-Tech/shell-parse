@@ -631,6 +631,7 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
   const file = scriptFileOf(call, w.opts.cwd)
   const read = file === undefined ? undefined : readOf(w, file)
   if (file !== undefined && read !== undefined) {
+    call.readFile = file
     return { text: read, base: undefined, file, ...dialectOf(call, file, read) }
   }
   const exec = execFileOf(call, w.opts.cwd)
@@ -638,6 +639,9 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
     noteRead(w.script, exec)
   }
   const body = exec === undefined ? undefined : w.script.files?.get(exec)
+  if (exec !== undefined && body !== undefined) {
+    call.readFile = exec
+  }
   if (body !== undefined && isShScript(body)) {
     return { text: body, base: undefined, file: exec, ...dialectOf(call, exec ?? '', body) }
   }

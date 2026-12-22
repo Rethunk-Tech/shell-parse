@@ -304,3 +304,21 @@ test('a script in a worktree the command adds is read from the checkout git runs
   }
   expect(pushes(await run('git worktree list && wt/s.sh', files))).toBe(false)
 })
+
+test('a script is judged by its text when it ran, not by what a later call may have written', async () => {
+  const anywhere = 'python3 -c "open(p, \'w\')"'
+  const run1 = 'printf "exec %s ar\\n" "$Z" >/t/a; /t/a'
+  for (const [command, unread] of [
+    [`${run1}; ${anywhere}`, []],
+    [`${run1}; ${anywhere}; ${run1}`, []],
+    [`echo ls >/t/a; sh /t/a; ${anywhere}`, []],
+    [`printf "#!/bin/sh\\nexec %s\\n" "$Z" >/t/a; /t/a; ${anywhere}`, []],
+    [`f(){ ${run1}; }; f; ${anywhere}; f; ${anywhere}`, []],
+    [`f(){ sh /t/a; }; echo ls >/t/a; ${anywhere}; f`, ['/t/a']],
+    [`echo ls >/t/a; ${anywhere}; sh /t/a`, ['/t/a']],
+    [`${run1}; ${anywhere}; /t/a`, ['/t/a']],
+    ['echo ls >/t/a; sh /t/a; curl x >/t/a; sh /t/a', ['/t/a']],
+  ] as const) {
+    expect([command, unreadScripts(await run(command, {}))]).toEqual([command, [...unread]])
+  }
+})

@@ -26,6 +26,7 @@ import {
   scriptOfAsync,
 } from './shell.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
+import { isDefinitionCall } from './shellExport.ts'
 import {
   CALLS_CUT,
   type Call,
@@ -466,6 +467,10 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     }
   }
   const searched = new Set<string>()
+  // A definition lists a function's runs without its writes: where a call of it read the text, that run decides.
+  const readByRuns = new Set(runs.map((c) => c.readFile))
+  const read = (c: Call, p: string | undefined) =>
+    p !== undefined && (p === c.readFile || (isDefinitionCall(c) && readByRuns.has(p)))
   for (const [i, c] of runs.entries()) {
     const scriptFile = scriptFileOf(c, undefined)
     if (scriptFile !== undefined && lookedUp(c, scriptFile)) {
@@ -473,15 +478,15 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     }
     const exec = execFileOf(c, undefined)
     for (const p of [scriptFile, exec, ...maybeWritten(script, c, opts.cwd)]) {
-      if (p !== undefined) {
+      if (p !== undefined && !read(c, p)) {
         ran.add(p)
       }
     }
-    if (unread(scriptFile)) {
+    if (!read(c, scriptFile) && unread(scriptFile)) {
       wanted.add(source(scriptFile))
       runsAt(source(scriptFile), i)
     }
-    if (unread(exec)) {
+    if (!read(c, exec) && unread(exec)) {
       named.add(source(exec))
       runsAt(source(exec), i)
     }

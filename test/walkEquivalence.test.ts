@@ -12,7 +12,8 @@ const SNIPPETS = [
   'X=1; true && X=2; false || X=3; for i in a b; do rm $X$i; done',
   'a=(x y); [ -n "$a" ] && a=(z); echo "$a" | cat; cd d && Q=/q; rm $Q',
 ]
-const digest = (calls: unknown) => Bun.hash(JSON.stringify(calls)).toString()
+const digest = (calls: unknown) =>
+  Bun.hash(JSON.stringify(calls, (k, v) => (k === 'readFile' ? undefined : v))).toString()
 const walk = (text: string, files?: Map<string, string>) => {
   const s = scriptOf(text, parse, undefined, { files, cwd: '/R', tools: TOOLS })
   return commandsOf(s as NonNullable<typeof s>, { cwd: '/R', home: '/h' })
