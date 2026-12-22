@@ -1,7 +1,17 @@
 // Text a shell evaluates as code: arithmetic, a test, a declared name and `${x@P}` run the `$(...)` they hold,
 // even when it sits in single quotes or in a variable.
 
-import { type Call, type Node, one, rawOp, str, type Word, walkNodes } from './shellNodes.ts'
+import {
+  type Call,
+  DYN,
+  many,
+  type Node,
+  one,
+  rawOp,
+  str,
+  type Word,
+  walkNodes,
+} from './shellNodes.ts'
 import type { Ctx, W } from './shellWords.ts'
 
 export const EVALED = /\$\(|`/u
@@ -18,9 +28,49 @@ const evalTexts = (ctx: Ctx, node: Node): string[] => {
     ? (value.match(IDENT) ?? []).map((x) => ctx.scope.env.get(x) ?? '')
     : []
 }
+// The variable's value is unknown from here on.
+export const forget = (ctx: Ctx, name: string) => {
+  ctx.scope.env.set(name, DYN)
+  ctx.scope.arrays?.delete(name)
+}
+const ASSIGNS = /^(?:[-+*/%&|^]|<<|>>|&&|\|\||\^\^|\*\*)?=$/u
+// An assignment written in text: `A=1`, `a[0]+=1`, `A++`, `--A`.
+const TEXT_ASSIGN =
+  /(?:\+\+|--)\s*([A-Za-z_]\w*)|([A-Za-z_]\w*)(?:\[[^\]]*\])?\s*(?:\+\+|--|(?:[-+*/%&|^]|<<|>>)?=(?!=))/gu
+const nameIn = (word: Node | undefined) => {
+  const [part] = many(word, 'Parts')
+  const node = part?.Type === 'ParamExp' ? one(part, 'Param') : part
+  return str(node, 'Value')?.match(LEADING_NAME)?.[0]
+}
+const LEADING_NAME = /^[A-Za-z_]\w*/u
+// Forgets the variable one node of arithmetic, or a `:=` or `=` expansion, assigns.
+export const noteAssigned = (ctx: Ctx, node: Node) => {
+  const { Type: type, Op: op } = node
+  let name: string | undefined
+  if (type === 'BinaryArithm' && ASSIGNS.test(String(op))) {
+    name = nameIn(one(node, 'X'))
+  } else if (type === 'UnaryArithm' && (op === '++' || op === '--')) {
+    name = nameIn(one(node, 'X'))
+  } else if (type === 'ParamExp') {
+    const assign = one(node, 'Exp')?.Op
+    name = assign === ':=' || assign === '=' ? str(one(node, 'Param'), 'Value') : undefined
+  }
+  if (name !== undefined) {
+    forget(ctx, name)
+  }
+}
 export const evaluated = (w: W, ctx: Ctx, n: unknown) =>
   walkNodes(n, (node) => {
-    for (const t of evalTexts(ctx, node)) {
+    noteAssigned(ctx, node)
+    const texts = evalTexts(ctx, node)
+    // A quoted expression (`let "A=2"`) assigns as an unquoted one does.
+    const quoted = node.Type === 'DblQuoted' ? many(node, 'Parts') : []
+    for (const t of [...texts, ...quoted.map((p) => str(p, 'Value') ?? '')]) {
+      for (const [, prefixed, name] of t.matchAll(TEXT_ASSIGN)) {
+        forget(ctx, prefixed ?? name ?? '')
+      }
+    }
+    for (const t of texts) {
       if (EVALED.test(t)) {
         w.nest(ctx, t)
       }

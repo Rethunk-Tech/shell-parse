@@ -4,7 +4,7 @@
 import { ansiC } from './ansi.ts'
 import { nthArg } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
-import { evaluated, evaluatedClause } from './shellEval.ts'
+import { evaluated, evaluatedClause, noteAssigned } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
@@ -123,7 +123,7 @@ const BARE_ESC = /\\(.)/gsu
 const QUOTED_ESC = /\\([$`"\\])/gu
 // An unquoted brace list or range expands to several words before the command runs.
 const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
-const EVALUATING = new Set(['ArithmCmd', 'LetClause', 'TestClause'])
+const EVALUATING = new Set(['ArithmCmd', 'CStyleLoop', 'LetClause', 'TestClause'])
 const COMPLEX_PARAM = ['Exp', 'Index', 'Length', 'Excl', 'Repl', 'Slice', 'Names', 'Width']
 const LOOKUP = /^-[A-Za-z]*[vV]/u
 // `command`'s own options end at `--` or the first other word; any of them holding v or V only looks the name up.
@@ -204,6 +204,7 @@ export const anyIn = (w: W, ctx: Ctx, n: unknown) =>
     if (EVALUATING.has(String(node.Type))) {
       evaluatedClause(w, ctx, node)
     }
+    noteAssigned(ctx, node)
     const subst = node.Type === 'CmdSubst' || node.Type === 'ProcSubst'
     if (subst) {
       w.stmts(substCtx(ctx), many(node, 'Stmts'))
@@ -234,10 +235,7 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   const pname = str(one(p, 'Param'), 'Value') ?? ''
   // `${x:=d}` and `${x=d}` may assign x.
-  if (exp?.Op === ':=' || exp?.Op === '=') {
-    ctx.scope.env.set(pname, DYN)
-    ctx.scope.arrays?.delete(pname)
-  }
+  noteAssigned(ctx, p)
   const all = arrayAll(ctx, p, pname)
   if (all) {
     return positionalAll(all, rawOp(p) === '*', quoted) ?? { ...dyn(false), splits: true }

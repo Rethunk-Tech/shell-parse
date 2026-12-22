@@ -29,7 +29,7 @@ import {
   shellFlags,
 } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
-import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
+import { evaluated, evaluatedNames, forget, READ_VALUES, READS } from './shellEval.ts'
 import {
   bindNames,
   declareFunction,
@@ -632,10 +632,6 @@ const keptPrefix = (cmd: Node, prefix: Map<string, string>) => {
   })
 }
 const NAMEREF_FLAG = /^-[a-zA-Z]*n/u
-const forget = (ctx: Ctx, name: string) => {
-  ctx.scope.env.set(name, DYN)
-  ctx.scope.arrays?.delete(name)
-}
 // `declare -n r=x`: an assignment to r later sets x, so neither name keeps a known value.
 const forgetNamerefs = (ctx: Ctx, cmd: Node) => {
   const args = many(cmd, 'Args')
