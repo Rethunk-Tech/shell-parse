@@ -5,7 +5,14 @@ import { ansiC } from './ansi.ts'
 import { digitsOf, paramValue } from './paramValue.ts'
 import { nthArg, splitAt } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
-import { evaluated, evaluatedArithm, evaluatedClause, forget, noteAssigned } from './shellEval.ts'
+import {
+  evaluated,
+  evaluatedArithm,
+  evaluatedClause,
+  forget,
+  noteAssigned,
+  UNREAD,
+} from './shellEval.ts'
 import { globs, knownFields, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
@@ -432,6 +439,7 @@ export const shadowedPrinters = (w: W) => PRINTERS.filter((name) => w.declared?.
 // A function or alias of the name runs instead of the program.
 const shadows = (w: W, ctx: Ctx) => (name: string) =>
   w.declared?.has(name) === true ||
+  ctx.scope.env.has(UNREAD) ||
   ctx.scope.funcs.has(name) ||
   ctx.scope.aliases.has(name) ||
   w.script.env?.functions.has(name) === true ||

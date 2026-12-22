@@ -34,6 +34,7 @@ import {
   evaluatedDecl,
   evaluatedNames,
   forget,
+  forgetAll,
   printfTarget,
   READS,
   readTargets,
@@ -693,7 +694,10 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     Args: [...bare, ...[...assigns.keys()].map((k) => ({ Name: { Value: k } }))],
   }
   bindNames(w, ctx, node, assigns)
-  declaredAttributes(ctx, flags, [...assigns, ...bare.map((b) => bareTarget(b))])
+  declaredAttributes(ctx, readonlyFlags(variant, flags), [
+    ...assigns,
+    ...bare.map((b) => bareTarget(b)),
+  ])
   rewritten(ctx, assigns.keys())
   const marks = flags.some((f) => f.startsWith('-') && f.includes('x'))
   const unmarks = flags.some(
@@ -707,6 +711,8 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     }
   }
 }
+const readonlyFlags = (variant: string | undefined, flags: string[]) =>
+  variant === 'readonly' ? [...flags, '-r'] : flags
 const declareAttributes = (ctx: Ctx, cmd: Node) => {
   const flags: string[] = []
   const targets: [string, string | undefined][] = []
@@ -720,7 +726,8 @@ const declareAttributes = (ctx: Ctx, cmd: Node) => {
       flags.push(range(ctx, value).raw)
     }
   }
-  declaredAttributes(ctx, flags, targets)
+  const variant = str(one(cmd, 'Variant'), 'Value')
+  declaredAttributes(ctx, readonlyFlags(variant, flags), targets)
 }
 const SUBSCRIPT = /\[.*$/u
 const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
@@ -824,6 +831,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       }),
     )
   }
+  forgetUnread(ctx, call)
   // A trap handler and a mapfile callback run in this shell and see its unexported names.
   const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
   for (const piece of runnerPieces(call)) {
@@ -976,7 +984,22 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   } else if (call.name === 'unset') {
     unsetNames(ctx, args)
   }
-} // The script a shell call runs: its -c string, a script file, else its stdin; eval's arguments.
+}
+// `. "$LIB"` and `eval "$X"`: code of this shell that only the run knows. A source of a known path is read, or
+// reported unread.
+const forgetUnread = (ctx: Ctx, call: Call) => {
+  if (runsUnread(call)) {
+    forgetAll(ctx)
+  }
+}
+const runsUnread = (call: Call) => {
+  const args = call.argv.slice(call.argv[1]?.value === '--' ? 2 : 1)
+  if (call.name === 'eval') {
+    return args.some((a) => a.value === undefined)
+  }
+  return scriptRuns(call) === 'source' && args[0] !== undefined && args[0].value === undefined
+}
+// The script a shell call runs: its -c string, a script file, else its stdin; eval's arguments.
 const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefined => {
   const input = stdinOf(own, ctx)
   // A heredoc or here-string that wins stdin beats any file an earlier redirect names.

@@ -81,6 +81,13 @@ const UNKNOWN = [
   'echo "$(cat <<<x >f)"',
   // `<<-` drops the tabs that start a line.
   'echo "$(cat <<-\'EOF\'\n\tx\n\tEOF\n)"',
+  // Code only the run knows may have set or redefined it.
+  'A=/a; . "$LIB"; echo "$A"',
+  'A=/a; eval "$X"; echo "$A"',
+  'A=/a; eval "B=$X"; echo "$A"',
+  'a=(x); source "$LIB"; echo "${a[@]}"',
+  'f(){ . "$LIB"; echo "$1"; }; f x',
+  '. "$LIB"; echo "$(dirname /a/b)"',
   // Positions only the run knows.
   'b(){ echo "${@:2}"; }; b $L git push',
   'b(){ echo "${@:$n}"; }; b git push',
@@ -101,6 +108,18 @@ test.each([
 ])('names git: %s', (command) => {
   const git = calls(command).find((c) => c.name === 'git')
   expect(git?.argv.at(-1)?.value).toBe('push')
+})
+
+test('what unread code cannot change, or runs before a value is given, stays known', () => {
+  const echoed = (c: string) =>
+    calls(c, { cwd: '/w', home: '/h' }).findLast((k) => k.name === 'echo')?.argv[1]?.value
+  expect(echoed('. "$LIB"; A=/a; echo "$A"')).toBe('/a')
+  expect(echoed('readonly A=/a; . "$LIB"; echo "$A"')).toBe('/a')
+  expect(echoed('declare -r A=/a; eval "$X"; echo "$A"')).toBe('/a')
+  expect(echoed('A=/a; ( . "$LIB" ); echo "$A"')).toBe('/a')
+  expect(echoed('A=/a; bash "$LIB"; echo "$A"')).toBe('/a')
+  expect(echoed('A=/a; eval "B=1"; echo "$A"')).toBe('/a')
+  expect(echoed('. "$LIB"; echo ~/x')).toBe('/h/x')
 })
 
 test('a function a sourced file defines stands for the program it is named after', () => {

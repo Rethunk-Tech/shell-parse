@@ -37,8 +37,29 @@ export const forget = (ctx: Ctx, name: string) => {
     ctx.scope.arrays?.delete(n)
   }
 }
+// Text the walk could not read ran in this shell: it may have set any variable, function or alias. HOME and PATH
+// are kept, since nearly every command depends on them and code that is sourced seldom replaces them.
+const OUTLIVES = new Set(['HOME', 'PATH', '0', 'BASH_SOURCE'])
+export const UNREAD = '\0unread'
+export const forgetAll = (ctx: Ctx) => {
+  const { env, arrays } = ctx.scope
+  const fixed = (name: string) =>
+    name.startsWith('\0') || OUTLIVES.has(name) || env.get(ATTR + name)?.includes('r') === true
+  for (const name of [...env.keys()]) {
+    if (!fixed(name)) {
+      env.set(name, DYN)
+    }
+  }
+  for (const name of [...(arrays?.keys() ?? [])]) {
+    if (!fixed(name)) {
+      arrays?.delete(name)
+    }
+  }
+  ctx.scope.positional = undefined
+  env.set(UNREAD, '1')
+}
 // Env keys no shell name can spell, so namerefs and attributes are cloned and keyed with the values: what a
-// nameref points to, and the -i, -l or -u a name was given.
+// nameref points to, and the -i, -l, -r or -u a name was given.
 const REF = '\0ref:'
 const ATTR = '\0attr:'
 const INTEGER = /^\d+$/u
@@ -65,7 +86,7 @@ export const declaredAttributes = (
   targets: [string, string | undefined][],
 ) => {
   const letters = flags.filter((f) => f.startsWith('-')).join('')
-  const attr = letters.replace(/[^ilu]/gu, '')
+  const attr = letters.replace(/[^ilru]/gu, '')
   for (const [name, target] of targets) {
     if (letters.includes('n') && target !== undefined) {
       ctx.scope.env.set(REF + name, target.replace(SUBSCRIPT, ''))

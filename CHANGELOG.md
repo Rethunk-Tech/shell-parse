@@ -20,6 +20,8 @@
 ### Fixed
 
 - `$0` and `$BASH_SOURCE` hold a script's name as its call writes it, so after a `cd` a relative one points where bash looks.
+- `cargo watch -- CMD`, `cargo watch -x CMD` and the `cargo-watch` spelling run their command.
+- Code sourced or evaluated from a word only the run knows leaves every variable but HOME, PATH and readonly ones unknown.
 - `parallel` runs its command once per written-out input, and with an unknown word for any other; `cage` and `gamescope` run their command.
 - A command that runs many script files is read in fewer walks: a script text is parsed where the walk meets it, and a function's walk is kept between walks of one script.
 - A child shell (`bash -c`, a script run by path) no longer sees its caller's arrays.
