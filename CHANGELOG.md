@@ -6,9 +6,30 @@
 
 - `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
 - `setYielder`: a host with no global timer (a sandboxed hooks worker) passes the sleep an async walk waits on when it hands the event loop back.
+- `Call.parsedScript` marks a shell whose written-out `-c` text was read whole, so a guard can judge the calls in it and not the shell.
+- `writeTexts` names what archivers, unpackers and other output programs write (`tar`, `unzip`, `tree -o`, `file -C` and their like), and what a piped script, a heredoc, or a sed or awk program writes.
+
+### Changed
+
+- `recipeBody` takes `{ overrides, ruleless }` as its fourth argument, not a list of overrides, and returns `null` for a target the file lacks.
+- A file is read only when the reader's `stat` gives `kind: 'file'`; any other is reported unread. `exists` should be false only for a missing path.
+- shfmt 3.13 or newer is required: older releases decode only some operators.
 
 ### Fixed
 
+- A script an earlier call in the command rewrites is reported unread, not read as it stood; one reached through a link the command makes is read.
+- Text on stdin is followed as bash follows it: the last redirect wins, a compound's reaches the shells inside it, `-s` and `-c` scripts take the words after them, and `su`, `sudo -i`, `chroot`, `script` and `at` read theirs. `cat FILE | at` reads FILE.
+- A write that may not run, or by a program the file records do not model, leaves the file unknown; `cp`, `mv`, `ln`, appends, `set -C`, `printf` and `echo` record what bash leaves in the file.
+- Unquoted heredoc bodies, brace ranges and `printf` escapes expand as bash expands them.
+- Makefiles, justfiles and package scripts: globs and skipped includes, several `-f` files, conditional lines, order-only prerequisites, `.DEFAULT_GOAL`, just `&&` dependencies and aliases are read, a recipe runs in the directory its runner uses, and what cannot be read is reported unread.
+- npm, pnpm, yarn and bun value options, `exec` forms, `restart` and multi-package selectors are read.
+- Wrapper options are read as the programs read them (`env`, `sudo`, `su`, `runuser`, `script`, `fd`, `tmux`, `ssh`, `perf`, `hyperfine`, `gate`), more launchers are known (`setarch`, `fakeroot`, `xvfb-run`), and `command -v` in a cluster runs nothing.
+- `rg --pre`, `rg --hostname-bin` and `bat --pager` run their value.
+- `find -execdir` runs in an unknown directory; `find -delete` and an `-exec` that writes `{}` write under the starting points.
+- Output flags are read attached, clustered and shortened, `git -C` joins to a git output path, a dry run writes nothing, and a writer fed its paths by `xargs` writes an unknown file.
+- `git config alias.NAME.command` binds the alias.
+- A sourced path comes only from a value the script surely holds, so a second or conditional assignment no longer picks the wrong file.
+- Kept walks no longer replay a cut walk, a run outside the walk, or a walk of other texts.
 - Assignments before a declaration (`A=$(git push) export B`), which shfmt 3.15.0 lists apart, are walked: their substitutions are listed as calls and the values are in the declaration's `assigns`.
 - A redirect on a compound that no call carries (`[[ -n a ]] > x`, `(( 1 )) > x`, an `if` or `case` whose branch is decided against) is listed as a call with no words, as `> x` alone is, and `>`, `>|` and `&>` record the file as emptied.
 - Defining a function records no file writes (a call to it does), and a compound with no call under a descriptor's redirect (`{ echo x; [[ -n a ]] 2>/dev/null; } > f`) no longer empties the outer redirect's file.
