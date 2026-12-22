@@ -42,11 +42,18 @@ const printfText = (format: string, args: string[]) => {
   }
   return out
 }
+// echo reads flags only from its leading words.
+const split = (call: Call) => {
+  const args = call.argv.slice(1)
+  let n = 0
+  while (call.name === 'echo' && ECHO_FLAG.test(args[n]?.value ?? '')) {
+    n += 1
+  }
+  return { flags: args.slice(0, n), words: args.slice(n) }
+}
 // What an echo or printf with written-out words prints, escapes decoded as the shell would.
 const literalOutput = (call: Call): Piece | undefined => {
-  const args = call.argv.slice(1)
-  const flags = args.filter((a) => call.name === 'echo' && ECHO_FLAG.test(a.value ?? ''))
-  const words = args.filter((a) => !flags.includes(a))
+  const { flags, words } = split(call)
   const values = words.map((a) => a.value)
   if (!values.every((v) => v !== undefined) || values[0]?.startsWith('-') === true) {
     return
@@ -65,9 +72,7 @@ export const output = (call: Call): Piece | undefined => {
       ? call.redirects.find((r) => r.body)?.body
       : undefined
   }
-  const args = call.argv
-    .slice(1)
-    .filter((a) => !(call.name === 'echo' && ECHO_FLAG.test(a.value ?? '')))
+  const { flags, words: args } = split(call)
   const [only] = args
   const raw =
     args.length === 1 && only
@@ -75,7 +80,10 @@ export const output = (call: Call): Piece | undefined => {
       : { text: args.map((a) => a.script.text).join(' '), base: undefined }
   // Keep the command's own bytes (and their positions) when decoding changes nothing.
   const literal = literalOutput(call)
-  return literal && literal.text !== raw.text ? literal : raw
+  const piece = literal && literal.text !== raw.text ? literal : raw
+  return call.name === 'printf' || flags.some((a) => a.value?.includes('n') === true)
+    ? piece
+    : { ...piece, text: `${piece.text}\n` }
 }
 // A shell that takes its script from a pipe (`cmd | sh`, `| bash -s`) whose producer is no echo, printf or heredoc cat.
 export const shellFromPipe = (call: Call, own: Redirect[], ctx: Ctx) => {

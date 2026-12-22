@@ -19,6 +19,13 @@ const after = (command: string, path = '/s/f') => {
   return first?.[path]
 }
 
+test('echo ends its text with a newline unless a leading flag holds n', () => {
+  expect(after('echo a > f; echo b >> f')).toBe('a\nb\n')
+  expect(after("echo -n 'git ' > f; echo push >> f")).toBe('git push\n')
+  expect(after('echo -e -n x > f')).toBe('x')
+  expect(after('echo a -n > f')).toBe('a -n\n')
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',

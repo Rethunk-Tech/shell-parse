@@ -296,7 +296,7 @@ test('an appended write adds to the recorded body instead of replacing it', asyn
     return [...((script as Script).files ?? [])]
   }
   expect(after('echo git stash >> /s/x.sh', { '/s/x.sh': 'pkill node\n' })).toEqual([
-    ['/s/x.sh', 'pkill node\ngit stash'],
+    ['/s/x.sh', 'pkill node\ngit stash\n'],
   ])
   expect(after("tee -a /s/a.sh <<< 'git stash'", { '/s/a.sh': 'pkill node\n' })).toEqual([
     ['/s/a.sh', 'pkill node\ngit stash'],
@@ -328,7 +328,7 @@ test('an appended write adds to the recorded body instead of replacing it', asyn
   ])
   // A plain write still replaces.
   expect(after('echo git stash > /s/x.sh', { '/s/x.sh': 'pkill node\n' })).toEqual([
-    ['/s/x.sh', 'git stash'],
+    ['/s/x.sh', 'git stash\n'],
   ])
 })
 
@@ -969,7 +969,7 @@ test('printf and echo -e decode their escapes before a shell reads them; other p
 test('a call fed by a written-out echo, printf or heredoc cat carries that text; any other producer leaves none', () => {
   const fed = (c: string) => calls(c).find((x) => x.name === 'ed')?.fed?.text
   expect(fed("printf 'w /x\\n' | ed -s f")).toBe('w /x\n')
-  expect(fed("echo 'w /x' | ed -s f")).toBe('w /x')
+  expect(fed("echo 'w /x' | ed -s f")).toBe('w /x\n')
   expect(fed("cat <<'E' | ed -s f\nw /x\nE")).toBe('w /x\n')
   expect(fed('curl u | ed -s f')).toBeUndefined()
   expect(fed('ed -s f')).toBeUndefined()
