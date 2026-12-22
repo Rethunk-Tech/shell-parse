@@ -197,9 +197,49 @@ function* loopPass(w: W, ctx: Ctx, run: (c: Ctx) => Walking): Walking {
   }
   yield* run(ctx)
 }
+const LOOPS = new Set(['ForClause', 'WhileClause'])
+// Whether a call `return`s, or `break`s or `continue`s past the `loops` loops inside the statement holding it.
+const jumpCall = (args: Node[], loops: number) => {
+  const [name, level] = args.map((a) => literalOf(a))
+  if (name === 'return') {
+    return true
+  }
+  const count = args.length > 1 ? Number(level) || Number.POSITIVE_INFINITY : 1
+  return (name === 'break' || name === 'continue') && count > loops
+}
+// Whether running `n` can skip what follows it in its list. A subshell, pipeline or declaration keeps its own.
+const mayJump = (n: Node | undefined, loops = 0): boolean => {
+  if (!n || n.Background === true) {
+    return false
+  }
+  const cmd = one(n, 'Cmd') ?? n
+  const inside = LOOPS.has(String(cmd.Type)) ? loops + 1 : loops
+  const any = (nodes: (Node | undefined)[]) => nodes.some((x) => mayJump(x, inside))
+  switch (cmd.Type) {
+    case 'CallExpr':
+      return jumpCall(many(cmd, 'Args'), loops)
+    case 'BinaryCmd':
+      return opName(cmd) !== '|' && any([one(cmd, 'X'), one(cmd, 'Y')])
+    case 'CaseClause':
+      return any(many(cmd, 'Items').flatMap((i) => many(i, 'Stmts')))
+    case 'TimeClause':
+      return any([one(cmd, 'Stmt')])
+    case 'Subshell':
+    case 'FuncDecl':
+    case 'CoprocClause':
+      return false
+    default:
+      // A block, loop, if, or an else node, which carries no type.
+      return any(BODY_LISTS.flatMap((key) => many(cmd, key))) || mayJump(one(cmd, 'Else'), inside)
+  }
+}
 function* stmtsIn(w: W, ctx: Ctx, stmts: Node[]): Walking {
-  for (const s of stmts) {
+  for (const [i, s] of stmts.entries()) {
     yield* stmt(w, ctx, s)
+    if (i + 1 < stmts.length && mayJump(s)) {
+      yield* maybe(w, ctx, () => stmtsIn(w, ctx, stmts.slice(i + 1)))
+      return
+    }
   }
 }
 // Whether a call listed after `last` carries the redirect. Read back to `last` itself, not to an index: a function

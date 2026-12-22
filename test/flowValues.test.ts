@@ -1,0 +1,25 @@
+import { expect, test } from 'bun:test'
+import { commandsOf, scriptOf } from '../src/shell.ts'
+import { DYN, type Script } from '../src/shellNodes.ts'
+import { parse } from './parse.ts'
+
+// Every call as text, `?` for what only the run knows, with the directory it runs in.
+const run = (command: string, files: Record<string, string> = {}) =>
+  commandsOf(
+    scriptOf(command, parse, undefined, {
+      files: new Map(Object.entries(files)),
+      cwd: '/s',
+    }) as Script,
+    { cwd: '/s', home: '/h' },
+  ).map((c) => ({ text: c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '), cwd: c.cwd }))
+const texts = (command: string, files?: Record<string, string>) =>
+  run(command, files).map((c) => c.text)
+
+test('what follows a conditional return, break or continue may not run', () => {
+  expect(texts('f() { [ -n "$1" ] || return; A=2; }; A=1; f; echo $A')).toContain('echo ?')
+  expect(texts('A=1; for i in 1; do [ -z "" ] && continue; A=2; done; echo $A')).toContain('echo ?')
+  expect(texts('f() { if x; then return; fi; A=2; }; A=1; f; echo $A')).toContain('echo ?')
+  // An inner loop keeps its own break, and nothing runs after exit anyway.
+  expect(texts('for i in 1; do for j in 1; do break; done; B=2; done; echo $B')).toContain('echo 2')
+  expect(texts('A=1; [ -n "$x" ] || exit; A=2; echo $A')).toContain('echo 2')
+})
