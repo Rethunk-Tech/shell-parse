@@ -517,9 +517,11 @@ const SUDO_EDIT = /^(?:-[ABEHKNPSbiknsv]*e[A-Za-z]*|--edit)$/u
 // find's options that come before its starting points; -D takes the next word.
 const FIND_GLOBAL = /^(?:-[HLP]|-O\d*|-D|--)$/u
 const FIND_EXPRESSION = /^(?:-.|[(!,)])/u
-// What -delete removes lies under the starting points (`.` with none). -files0-from reads them from a file.
-const findDeletes = (args: Words): Words => {
-  const action = args.find((a) => a.value === '-delete')
+// What -delete removes and an -exec writer of `{}` writes lies under the starting points (`.` with none).
+// -files0-from reads them from a file.
+const findStarts = (c: Call, args: Words): Words => {
+  const action =
+    args.find((a) => a.value === '-delete') ?? (findExecWrites(c) ? c.argv[0] : undefined)
   if (action === undefined) {
     return []
   }
@@ -574,7 +576,7 @@ export const argWriteWords = (c: Call): Words => {
       .flatMap((a, i) =>
         FIND_WRITE.test(a.value ?? '') && args[i + 1] ? [args[i + 1] as Word] : [],
       )
-      .concat(findDeletes(args))
+      .concat(findStarts(c, args))
   }
   // An interpreter's inline code can write any file it names, so its own words count.
   if (runsInline(c)) {

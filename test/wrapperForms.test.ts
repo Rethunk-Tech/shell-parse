@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { DYN } from '../src/shellNodes.ts'
-import { writeTexts } from '../src/writes.ts'
+import { argWriteWords, writeTexts } from '../src/writes.ts'
 import { calls } from './parse.ts'
 
 const argv = (command: string) =>
@@ -19,6 +19,17 @@ test('find -delete writes under its starting points', () => {
   expect(written('find -delete')).toEqual(['.'])
   expect(written('find -H -L -P a -delete')).toEqual(['a'])
   expect(written('find -files0-from f -delete')).toEqual([DYN])
+})
+
+test('find -exec of a writer of {} writes under its starting points', () => {
+  const written = (cmd: string) =>
+    calls(cmd)
+      .filter((c) => c.name === 'find')
+      .flatMap((c) => argWriteWords(c).map((w) => w.text))
+  expect(written('find a /b -name x -exec rm {} +')).toEqual(['a', '/b'])
+  expect(written('find -execdir sed -i s/a/b/ {} \\;')).toEqual(['.'])
+  expect(written('find -files0-from f -exec rm {} +')).toEqual([DYN])
+  expect(written('find a -exec grep x {} +')).toEqual([])
   expect(written('find a -print')).toEqual([])
 })
 
