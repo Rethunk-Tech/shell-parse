@@ -66,10 +66,11 @@ const literalOutput = (call: Call): Piece | undefined => {
   }
   return { text, base: undefined }
 }
+export const onStdin = (r: Redirect) => r.op.startsWith('<') && (r.fd ?? '0') === '0'
 export const output = (call: Call): Piece | undefined => {
   if (call.name !== 'echo' && call.name !== 'printf') {
     return call.name === 'cat' && call.argv.length === 1
-      ? call.redirects.find((r) => r.body)?.body
+      ? call.redirects.findLast(onStdin)?.body
       : undefined
   }
   const { flags, words: args } = split(call)

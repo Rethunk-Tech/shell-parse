@@ -52,6 +52,25 @@ test('a redirect on a compound is one opening: every call writes through it', ()
   }
 })
 
+test('the last redirect of a descriptor is the one that counts', () => {
+  expect(after('echo x > a > f', '/s/a')).toBe('')
+  expect(after('echo x > a > f')).toBe('x\n')
+  expect(after('cat <<A <<B > f\nok\nA\necho two\nB')).toBe('echo two\n')
+  expect(after('echo old > f; echo ok <> f')).toBe('old\n')
+  expect(after('echo old > f; echo ok | tee -ai f')).toBe('old\nok\n')
+  expect(after('echo old > f; echo ok | tee --app f')).toBe('old\nok\n')
+  expect(after('echo a | tee g > f')).toBe('a\n')
+  for (const c of [
+    'echo old > f; echo ok 1<> f',
+    'echo old > f; echo ok 2> f',
+    'echo a | xargs echo git > f',
+    'cat <<A > f < disk\nok\nA',
+    '{ echo a >&2; } > f',
+  ]) {
+    expect([c, after(c)]).toEqual([c, '?'])
+  }
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',

@@ -12,7 +12,7 @@ import {
   type Word,
   walkNodes,
 } from './shellNodes.ts'
-import { output } from './shellPieces.ts'
+import { onStdin, output } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
 
@@ -32,11 +32,15 @@ const decode64 = (text: string) => {
 const DESCRIPTOR = /^(?:\d+-?|-)$/u
 export const writesRedirect = (r: Redirect) =>
   r.op.includes('>') && !(r.op === '>&' && DESCRIPTOR.test(r.target?.value ?? ''))
-const stdoutRedirect = (r: Redirect) => writesRedirect(r) && (r.fd === undefined || r.fd === '1')
+const onStdout = (r: Redirect) =>
+  r.op.includes('>') && (r.fd ?? (r.op === '<>' ? '0' : '1')) === '1'
+const stdoutRedirect = (r: Redirect) => onStdout(r) && writesRedirect(r)
 // `>>` and `&>>` add to what the file holds.
 const appending = (r: Redirect) => r.op === '>>' || r.op === '&>>'
 // `tee -a` adds to each file rather than replacing it.
-const TEE_APPEND = new Set(['-a', '--append'])
+const TEE_APPEND_CLUSTER = /^-[a-zA-Z]*a[a-zA-Z]*$/u
+const teeAppends = (flag: string) =>
+  TEE_APPEND_CLUSTER.test(flag) || (flag.length > 2 && '--append'.startsWith(flag))
 // A script is walked more than once (as the texts it runs are parsed, then by the caller), so an append is
 // recorded once per call site: the same body a re-walk reaches again is already in the file.
 const APPENDED = new WeakMap<Script, Set<string>>()
@@ -77,11 +81,30 @@ const branches = (script: Script) => {
   }
   return known.found
 }
+// The files this call's view of the redirects opens without writing: each is left empty.
+const emptied = (reach: Redirect[], own: Redirect[], into: Redirect | undefined) => {
+  const opened = reach.filter(
+    (r) => stdoutRedirect(r) && r !== into && (own.includes(r) || !OPENINGS.has(r)),
+  )
+  for (const r of opened) {
+    OPENINGS.set(r, 1)
+  }
+  return opened.filter((r) => !appending(r))
+}
+// Whether what the call writes through `into` cannot be told from its words.
+const unsure = (script: Script, call: Call, own: Redirect[], into: Redirect) =>
+  into.op === '<>' ||
+  call.stdinArgs ||
+  (!own.includes(into) && ((call.loop && call.bounded !== true) || branches(script)))
+const otherWrite = (r: Redirect) => writesRedirect(r) && !onStdout(r) && r.op !== '<>'
 // What a call's `> file` leaves in the file, when the call is one whose output is written out.
-const redirected = (call: Call, args: Word[], fed: Piece | undefined) => {
+const redirected = (call: Call, args: Word[], fed: Piece | undefined, ownInput: boolean) => {
   // A redirect with no command (`> file`) writes nothing, so the file is empty.
   if (call.argv.length === 0) {
     return ''
+  }
+  if (call.name === 'cat' && call.argv.length === 1 && ownInput) {
+    return fed?.text
   }
   const decoding = call.name === 'base64' && call.argv.some((a) => DECODE.has(a.value ?? ''))
   if (!decoding) {
@@ -155,34 +178,38 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
       copies.set(to, from)
     }
   }
-  // The call's write through its stdout redirect, after the compounds around it have opened theirs.
-  const writeOut = (into: Redirect | undefined, text: () => string | undefined) => {
-    for (const r of call.redirects) {
-      if (r !== into &&!own.includes(r) && stdoutRedirect(r) && !OPENINGS.has(r)) {
-        OPENINGS.set(r, 1)
-        if (!appending(r)) {
-          set(abs(r.target), '')
-        }
+  // What the call's redirects leave behind. Its stdout goes to its own last stdout redirect, else to the one a
+  // compound around it opened; every other file a redirect opened is emptied or holds what only the run knows.
+  const writeOut = (text: () => string | undefined) => {
+    // A call with no words has no output for an enclosing compound's redirect: only its own empties a file.
+    const reach = call.argv.length === 0 ? own : call.redirects
+    const last = own.findLast(onStdout)
+    const outer = reach.filter((r) => !own.includes(r) && stdoutRedirect(r))
+    // Two around it cannot be told apart from here: which is nearer is not on record.
+    const into = last ?? (outer.length === 1 ? outer[0] : undefined)
+    for (const r of emptied(reach, own, into)) {
+      set(abs(r.target), '')
+    }
+    if (into !== undefined && stdoutRedirect(into)) {
+      const nth = OPENINGS.get(into) ?? 0
+      OPENINGS.set(into, nth + 1)
+      const body = unsure(script, call, own, into) ? undefined : text()
+      set(abs(into.target), body, appending(into) || nth > 0, nth)
+    } else {
+      // A copy of another descriptor, or two compounds around the call: where it goes is not known.
+      for (const r of outer) {
+        set(abs(r.target), undefined)
       }
     }
-    if (into === undefined) {
-      return
+    for (const r of reach.filter(otherWrite)) {
+      const path = abs(r.target)
+      set(path?.startsWith('/dev/') === true ? undefined : path, undefined)
     }
-    const nth = OPENINGS.get(into) ?? 0
-    OPENINGS.set(into, nth + 1)
-    const unsure = !own.includes(into) && ((call.loop && call.bounded !== true) || branches(script))
-    set(abs(into.target), unsure ? undefined : text(), appending(into) || nth > 0, nth)
   }
-  const fed = own.find((r) => r.body && (r.fd === undefined || r.fd === '0'))?.body ?? ctx.stdin
+  const input = own.findLast(onStdin)
+  const fed = input ? input.body : ctx.stdin
   const args = call.argv.slice(1).filter((a) => !(a.value ?? '').startsWith('-'))
-  // A call with no words has no output for an enclosing compound's redirect: only its own empties a file.
-  const target = (call.argv.length === 0 ? own : call.redirects).find(stdoutRedirect)
-  if (call.name === 'tee') {
-    const append = call.argv.some((a) => TEE_APPEND.has(a.value ?? ''))
-    for (const a of args) {
-      set(abs(a), fed?.text, append)
-    }
-  } else if (COPIERS.has(call.name) && args.length >= 2) {
+  if (COPIERS.has(call.name) && args.length >= 2) {
     // With more than two operands the last is a directory, and each source lands in it under its own name.
     const dir = abs(args.at(-1))
     for (const a of args.slice(0, -1)) {
@@ -191,7 +218,13 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
         copy(abs(a), to)
       }
     }
+  } else if (call.name === 'tee') {
+    const append = call.argv.some((a) => teeAppends(a.value ?? ''))
+    for (const a of args) {
+      set(abs(a), fed?.text, append)
+    }
+    writeOut(() => fed?.text)
   } else {
-    writeOut(target, () => redirected(call, args, fed))
+    writeOut(() => redirected(call, args, fed, input !== undefined))
   }
 }
