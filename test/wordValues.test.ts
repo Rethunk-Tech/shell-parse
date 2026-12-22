@@ -55,6 +55,21 @@ test('an array forgets elements the shell replaces', () => {
   expect(one('t=x; mapfile -t a; probe "$t"')).toEqual(['x'])
 })
 
+test('single-quoted values, prompts and ${#x} run nothing', () => {
+  for (const command of [
+    "export M='$(probe)'",
+    "declare -r M='$(probe)'",
+    "export 'M=$(probe)'",
+    "read -rp '$(probe)' v",
+    "M='$(probe)'; : ${#M}",
+  ]) {
+    expect(probed(command), command).toEqual([])
+  }
+  for (const command of ["declare -i n='a[$(probe)]'", "declare 'a[$(probe)]=1'"]) {
+    expect(probed(command).length, command).toBeGreaterThan(0)
+  }
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

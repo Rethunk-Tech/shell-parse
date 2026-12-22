@@ -21,7 +21,8 @@ const evalTexts = (ctx: Ctx, node: Node): string[] => {
   if (node.Type === 'SglQuoted') {
     return [value]
   }
-  if (node.Type === 'ParamExp') {
+  // `${#x}` is a length: nothing x holds runs.
+  if (node.Type === 'ParamExp' && !node.Length) {
     return [ctx.scope.env.get(str(one(node, 'Param'), 'Value') ?? '') ?? '']
   }
   return node.Type === 'Lit'
@@ -87,6 +88,25 @@ const evaluatedTest = (w: W, ctx: Ctx, t: Node | undefined) => {
   }
 }
 
+const INTEGER_FLAG = /^-\w*i/u
+const PLAIN_ASSIGN = /^[A-Za-z_]\w*\+?=/u
+const leadText = (word: Node | undefined): string => {
+  const [part] = many(word, 'Parts')
+  return part?.Type === 'DblQuoted' ? leadText(part) : (str(part, 'Value') ?? '')
+}
+// What a declaration evaluates: subscripts, words naming what they declare only once expanded, and under -i the
+// values. Any other value is stored as text.
+export const evaluatedDecl = (w: W, ctx: Ctx, args: Node[]) => {
+  const integer = args.some((a) => INTEGER_FLAG.test(leadText(one(a, 'Value'))) && a.Naked === true)
+  for (const a of args) {
+    evaluated(w, ctx, one(a, 'Index'))
+    const value = one(a, 'Value')
+    const word = a.Naked === true && !PLAIN_ASSIGN.test(leadText(value))
+    if (integer || word) {
+      evaluated(w, ctx, [value, a.Array])
+    }
+  }
+}
 // Arithmetic also assigns what is written in quotes (`let "A=2"`) or held in a variable (`e=A=2; ((e))`).
 export const evaluatedArithm = (w: W, ctx: Ctx, n: Node) => {
   walkNodes(n, (node) => {

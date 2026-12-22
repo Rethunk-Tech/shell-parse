@@ -29,7 +29,7 @@ import {
   shellFlags,
 } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
-import { evaluated, evaluatedNames, forget, READS, readTargets } from './shellEval.ts'
+import { evaluatedDecl, evaluatedNames, forget, READS, readTargets } from './shellEval.ts'
 import {
   bindNames,
   declareFunction,
@@ -604,7 +604,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
     }
     case 'DeclClause': {
       const prefix = assignsOf(w, ctx, many(cmd, 'Assigns'))
-      evaluated(w, ctx, many(cmd, 'Args'))
+      evaluatedDecl(w, ctx, many(cmd, 'Args'))
       const assigns = assignsOf(w, ctx, many(cmd, 'Args'))
       const node = { ...cmd, Args: [...many(cmd, 'Args'), ...namesOnly(cmd, assigns)] }
       bindNames(w, ctx, node, new Map([...keptPrefix(cmd, prefix), ...assigns]))
