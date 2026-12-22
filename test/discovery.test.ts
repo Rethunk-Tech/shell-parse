@@ -80,7 +80,7 @@ test('an included makefile is read once, and too many includes leave the recipe 
     ...Object.fromEntries(names.map((n) => [`/w/${n}`, ''])),
     '/w/Makefile': `include ${names.join(' ')}\npush:\n\tgit push\n`,
   })
-  expect(unreadScripts(await runWith('make push', many.reader))).toEqual(['/w/Makefile'])
+  expect(unreadScripts(await runWith('make nosuch', many.reader))).toEqual(['/w/Makefile'])
   expect(many.reads.length).toBe(1)
 })
 
@@ -107,12 +107,13 @@ test('each source takes the assignment made before it', async () => {
 test('a named recipe that is not found, or read without an include, is unread', async () => {
   const big = Array.from({ length: 6 }, (_, i) => [`/w/d${i}.mk`, `include d${i + 1}.mk\n`])
   const rows: [string, string, Record<string, string>][] = [
-    ['make ship', 'Makefile', { '/w/Makefile': 'include mk/[ab].mk\nship:\n\ttrue\n' }],
-    ['make ship', 'Makefile', { '/w/Makefile': '-include $(X)\nship:\n\ttrue\n' }],
+    ['make ship', 'Makefile', { '/w/Makefile': 'include mk/[ab].mk\nother:\n' }],
+    ['make ship', 'Makefile', { '/w/Makefile': '-include $(X)\nship: dep\n' }],
+    ['make', 'Makefile', { '/w/Makefile': 'include $(X)\n' }],
     [
       'make ship',
       'Makefile',
-      { '/w/Makefile': 'include d0.mk\nship:\n', ...Object.fromEntries(big) },
+      { '/w/Makefile': 'include d0.mk\nother:\n', ...Object.fromEntries(big) },
     ],
     ['just ship', 'justfile', { '/w/justfile': "import 'x.just'\nother:\n  true\n" }],
     ['just m ship', 'justfile', { '/w/justfile': 'mod m\n' }],
@@ -137,6 +138,9 @@ test('a named recipe that is not found, or read without an include, is unread', 
     ['just deploy prod', { '/w/justfile': 'deploy env:\n  true\n' }],
     ['just deploy prod', { '/w/justfile': "import 'x.just'\ndeploy env='a:b':\n  true\n" }],
     ['just ship', { '/w/justfile': "import 'x.just'\nship:\n  true\n" }],
+    ['make ship', { '/w/Makefile': 'include $(X)\nship: dep main.c\ndep:\n', '/w/main.c': '' }],
+    ['make ship', { '/w/Makefile': '-include $(X)\nship:\n\ttrue\n' }],
+    ['make', { '/w/Makefile': 'include mk/[ab].mk\nship:\n' }],
   ] as [string, Record<string, string>][]) {
     const script = await runWith(command, memory(files))
     expect([command, unreadScripts(script)]).toEqual([command, []])

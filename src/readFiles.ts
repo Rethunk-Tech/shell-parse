@@ -182,31 +182,31 @@ async function includeWord(reader: FileReader, cwd: string, word: string) {
     .sort()
     .map((e) => joinPath(base, e) ?? e)
 }
-// The files an include line names that are not in `seen` yet, adding them; undefined when only the run knows one.
+// The files an include line names that are not in `seen` yet, adding them; `skipped` when only the run knows one.
 async function includedPaths(reader: FileReader, words: string[], cwd: string, seen: Set<string>) {
   const found: string[] = []
+  let skipped = false
   for (const word of words) {
     if (word.startsWith('#')) {
       break
     }
     const paths = await includeWord(reader, cwd, word)
-    if (paths === undefined) {
-      return
-    }
-    for (const path of paths) {
+    skipped ||= paths === undefined
+    for (const path of paths ?? []) {
       if (!seen.has(path)) {
         seen.add(path)
         found.push(path)
       }
     }
   }
-  return found
+  return { found, skipped }
 }
 // A Makefile with each `include` of a literal path replaced by that file's text, as deep as the includes go
-// (to a cap), each path once. Undefined when an include cannot be read: a path only the run knows (a variable, a
+// (to a cap), each path once. `skipped` when an include is left out: a path only the run knows (a variable, a
 // wildcard), a file over the cap, or one past the depth or file caps.
 async function withIncludes(reader: FileReader, cap: number, text: string, cwd: string) {
   let current = text
+  let skipped = false
   const seen = new Set<string>()
   for (let depth = 0; ; depth++) {
     const out: string[] = []
@@ -219,24 +219,17 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
       }
       changed = true
       const files = await includedPaths(reader, paths, cwd, seen)
-      if (
-        files === undefined ||
-        (files.length > 0 && depth >= INCLUDE_DEPTH) ||
-        seen.size > INCLUDE_FILES
-      ) {
-        return
-      }
-      for (const path of files) {
+      const past = depth >= INCLUDE_DEPTH || seen.size > INCLUDE_FILES
+      skipped ||= files.skipped || (past && files.found.length > 0)
+      for (const path of past ? [] : files.found) {
         const included = await readCapped(reader, path, cap)
-        if (included === undefined) {
-          return
-        }
-        out.push(included)
+        skipped ||= included === undefined
+        out.push(included ?? '')
       }
     }
     current = out.join('\n')
     if (!changed) {
-      return current
+      return { text: current, skipped }
     }
   }
 }
@@ -274,6 +267,13 @@ async function allExist(reader: FileReader, files: string[]) {
   const found = await Promise.all(files.map((f) => reader.exists(f)))
   return found.every(Boolean)
 }
+// True when every name is a file there, so no rule is needed to make it.
+const areFiles = async (reader: FileReader, cwd: string, names: string[]) =>
+  names.length === 0 ||
+  (await allExist(
+    reader,
+    names.map((n) => (n === '' ? '' : (joinPath(cwd, n) ?? ''))),
+  ))
 // The recipe text, null when the file is over the cap (unread), or undefined when it is not on disk yet and the
 // command has other calls that could write it (a one-call write-then-run).
 async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
@@ -304,12 +304,13 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   const source =
     r.runner === 'make'
       ? await withIncludes(reader, cap, [...r.evals, text].join('\n'), r.cwd)
-      : text
-  if (source === undefined) {
-    return null
-  }
-  const body = recipeBody(r.runner, source, r.target, r.vars)
-  const hidden = body === null && r.named && onDisk && definedElsewhere(r, text, found)
+      : { text, skipped: false }
+  const ruleless: string[] = []
+  const body = recipeBody(r.runner, source.text, r.target, { overrides: r.vars, ruleless })
+  const hidden =
+    (body === null && r.named && onDisk && definedElsewhere(r, text, found)) ||
+    // What an include was left out of may make a name the rest does not.
+    (source.skipped && (body === null || !(await areFiles(reader, r.cwd, ruleless))))
   return body === false || hidden ? null : (body ?? '')
 }
 // The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.

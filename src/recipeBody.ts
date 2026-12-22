@@ -322,11 +322,14 @@ const rulesFor = ({ rules, named, patterns }: Index, target: string): Rule[] =>
         : [{ ...r, deps: r.deps.map(stemmed), orderOnly: r.orderOnly.map(stemmed) }]
     })
 
-type Walk = { index: Index; seen: Set<string>; cut: boolean }
+type Walk = { index: Index; seen: Set<string>; cut: boolean; ruleless: string[] }
 // The target's own lines after those of its prerequisites, each once; `cut` is set past the depth limit.
 const ruleBody = (walk: Walk, target: string, depth: number): string[] => {
   const found = walk.seen.has(target) ? [] : rulesFor(walk.index, target)
   if (found.length === 0) {
+    if (!walk.seen.has(target)) {
+      walk.ruleless.push(target)
+    }
     return []
   }
   if (depth > DEPTH) {
@@ -342,14 +345,19 @@ const ruleBody = (walk: Walk, target: string, depth: number): string[] => {
   ]
 }
 
-// `overrides` names the make variables the command line sets (`*` for -e), which beat the Makefile's own.
+type BodyOptions = {
+  // The make variables the command line sets (`*` for -e), which beat the Makefile's own.
+  overrides?: readonly string[] | undefined
+  // Collects the names the walk meets that no rule makes.
+  ruleless?: string[]
+}
 // Null when the source holds no script or rule for a target that is given, false when it could not be followed
 // to its end.
 export const recipeBody = (
   runner: Runner,
   source: string,
   target: string,
-  overrides: readonly string[] = [],
+  { overrides = [], ruleless = [] }: BodyOptions = {},
 ) => {
   if (runner === 'npm') {
     return npmBody(source, target)
@@ -367,7 +375,11 @@ export const recipeBody = (
   if (target === '' && goals.some((g) => rulesFor(index, g).length === 0)) {
     return false
   }
-  const walk: Walk = { index, seen: new Set(), cut: false }
+  const walk: Walk = { index, seen: new Set(), cut: false, ruleless }
+  // A bare run of a file with no rule to start from has one somewhere else, or nothing.
+  if (target === '' && bare.length === 0) {
+    ruleless.push('')
+  }
   const lines = (target === '' ? bare : [target]).flatMap((t) => ruleBody(walk, t, 0))
   if (walk.cut) {
     return false
