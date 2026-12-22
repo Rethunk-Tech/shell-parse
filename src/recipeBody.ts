@@ -22,7 +22,10 @@ const npmBody = (source: string, target: string) => {
     Object.entries(raw ?? {}).filter((kv): kv is [string, string] => isString(kv[1])),
   )
   const parts = [`pre${target}`, target, `post${target}`].flatMap((k) => scripts[k] ?? [])
-  return parts.length > 0 ? parts.join('\n') : undefined
+  if (!Object.hasOwn(scripts, target) && parts.length === 0) {
+    return null
+  }
+  return parts.join('\n')
 }
 
 // A recipe line as the shell sees it after make or just: escapes, prefixes and variables resolved to what the
@@ -306,6 +309,7 @@ const ruleBody = (index: Index, target: string, seen: Set<string>, depth: number
 }
 
 // `overrides` names the make variables the command line sets (`*` for -e), which beat the Makefile's own.
+// Null when the source holds no script or rule for a target that is given.
 export const recipeBody = (
   runner: Runner,
   source: string,
@@ -320,6 +324,10 @@ export const recipeBody = (
     (r) => !((r.names[0] ?? '.').startsWith('.') || r.names[0]?.includes('%')),
   )
   const wanted = target === '' ? first?.names[0] : target
-  const lines = wanted === undefined ? [] : ruleBody(indexRules(rules), wanted, new Set(), 0)
+  const index = indexRules(rules)
+  if (target !== '' && rulesFor(index, target).length === 0) {
+    return null
+  }
+  const lines = wanted === undefined ? [] : ruleBody(index, wanted, new Set(), 0)
   return lines.length > 0 ? [...pre, ...lines].join('\n') : undefined
 }

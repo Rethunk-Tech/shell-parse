@@ -158,13 +158,31 @@ const WORDS = /\s+/u
 const INCLUDE_DEPTH = 4
 const LITERAL_PATH = /^[^$*?[\]%]+$/u
 const INCLUDE_FILES = 100
+// The files an include line names that are not in `seen` yet, adding them; undefined when only the run knows one.
+function includedPaths(words: string[], cwd: string, seen: Set<string>) {
+  const found: string[] = []
+  for (const word of words) {
+    if (word.startsWith('#')) {
+      break
+    }
+    const path = LITERAL_PATH.test(word) ? joinPath(cwd, word) : undefined
+    if (path === undefined) {
+      return
+    }
+    if (!seen.has(path)) {
+      seen.add(path)
+      found.push(path)
+    }
+  }
+  return found
+}
 // A Makefile with each `include` of a literal path replaced by that file's text, as deep as the includes go
-// (to a cap), each path once. A path only the run knows (a variable, a wildcard) is left unread. Undefined when
-// there are more files than the cap.
+// (to a cap), each path once. Undefined when an include cannot be read: a path only the run knows (a variable, a
+// wildcard), a file over the cap, or one past the depth or file caps.
 async function withIncludes(reader: FileReader, cap: number, text: string, cwd: string) {
   let current = text
   const seen = new Set<string>()
-  for (let depth = 0; depth < INCLUDE_DEPTH; depth++) {
+  for (let depth = 0; ; depth++) {
     const out: string[] = []
     let changed = false
     for (const line of current.split('\n')) {
@@ -174,25 +192,33 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
         continue
       }
       changed = true
-      for (const p of paths.filter((w) => LITERAL_PATH.test(w))) {
-        const path = joinPath(cwd, p)
-        if (path === undefined || seen.has(path)) {
-          continue
-        }
-        if (seen.size >= INCLUDE_FILES) {
+      const files = includedPaths(paths, cwd, seen)
+      if (
+        files === undefined ||
+        (files.length > 0 && depth >= INCLUDE_DEPTH) ||
+        seen.size > INCLUDE_FILES
+      ) {
+        return
+      }
+      for (const path of files) {
+        const included = await readCapped(reader, path, cap)
+        if (included === undefined) {
           return
         }
-        seen.add(path)
-        out.push((await readCapped(reader, path, cap)) ?? '')
+        out.push(included)
       }
     }
     current = out.join('\n')
     if (!changed) {
-      break
+      return current
     }
   }
-  return current
 }
+const JUST_IMPORT = /^import\??[ \t]/mu
+// A file whose text is not the whole of what it runs: a justfile importing another, a broken package.json.
+const partial = (runner: Recipe['runner'], text: string) =>
+  (runner === 'just' && JUST_IMPORT.test(text)) ||
+  (runner === 'npm' && readJson(text) === undefined)
 // The recipe text, null when the file is over the cap (unread), or undefined when it is not on disk yet and the
 // command has other calls that could write it (a one-call write-then-run).
 async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
@@ -207,6 +233,12 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   if (text === undefined) {
     return null
   }
+  // No file at all leaves make's builtin and file targets alone; a selected workspace not found has its root.
+  const found = file !== undefined && (await reader.exists(file))
+  const onDisk = found || (r.workspace !== undefined && (await reader.exists(r.file)))
+  if (found && partial(r.runner, text)) {
+    return null
+  }
   const source =
     r.runner === 'make'
       ? await withIncludes(reader, cap, [...r.evals, text].join('\n'), r.cwd)
@@ -214,7 +246,8 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   if (source === undefined) {
     return null
   }
-  return recipeBody(r.runner, source, r.target, r.vars) ?? ''
+  const body = recipeBody(r.runner, source, r.target, r.vars)
+  return body === null && r.named && onDisk ? null : (body ?? '')
 }
 // The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.
 function interpretedFiles(
@@ -328,7 +361,9 @@ async function readRecipes(
     if (body === undefined) {
       out.missing.push(r.key)
     } else if (body === null) {
-      out.unread.push(r.file)
+      if (!out.unread.includes(r.file)) {
+        out.unread.push(r.file)
+      }
     } else {
       files.set(r.key, body)
     }

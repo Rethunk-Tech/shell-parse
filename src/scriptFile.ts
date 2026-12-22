@@ -59,6 +59,8 @@ export type Recipe = {
   evals: string[]
   // The workspace a package manager's -w / --filter names (a package name or path), whose package.json holds the script.
   workspace?: string
+  // The command asks for the target by name, so a file without it was not read whole.
+  named: boolean
   key: string
 }
 export const MAKES = new Set(['make', 'gmake'])
@@ -83,6 +85,7 @@ const recipe = (
     up: where.up ?? false,
     cwd: where.cwd ?? dir,
     evals,
+    named: where.named ?? target !== '',
     ...(where.workspace === undefined ? {} : { workspace: where.workspace }),
     key: `${file}#${target}${extra.length > 0 ? `#${extra.join(',')}` : ''}${where.workspace === undefined ? '' : `@${where.workspace}`}`,
   }
@@ -264,7 +267,7 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
       i += 1
     } else if (v === '-d' || v === '--working-directory') {
       i += 1
-    } else if (!v.startsWith('-')) {
+    } else if (!(v.startsWith('-') || v.includes('='))) {
       targets.push(v)
     }
   }
@@ -414,11 +417,16 @@ const npmRecipes = (name: string, words: string[], dir: string): Recipe[] => {
     opts.words = opts.words.slice(2)
   }
   const source = joinPath(opts.where, 'package.json')
+  // Only `run` names a script: a lifecycle verb or a bare word may have none. bun also runs a path.
+  const named = (t: string) =>
+    NPM_RUN.has(opts.words[0] ?? '') &&
+    !opts.words.includes('--if-present') &&
+    !(name === 'bun' && (t.includes('/') || t.includes('.')))
   return source === undefined
     ? []
     : [...new Set(npmTargets(name, opts.words))].flatMap((t) =>
         (opts.workspaces.length > 0 ? opts.workspaces : [undefined]).map((workspace) =>
-          recipe('npm', source, t, { up: true, workspace }),
+          recipe('npm', source, t, { up: true, workspace, named: named(t) }),
         ),
       )
 }

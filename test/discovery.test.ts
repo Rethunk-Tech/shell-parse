@@ -76,7 +76,7 @@ test('an included makefile is read once, and too many includes leave the recipe 
     '/w/Makefile': `include ${names.join(' ')}\npush:\n\tgit push\n`,
   })
   expect(unreadScripts(await runWith('make push', many.reader))).toEqual(['/w/Makefile'])
-  expect(many.reads.length).toBe(101)
+  expect(many.reads.length).toBe(1)
 })
 
 test('named, pattern and double-colon rules all make a target, in file order', async () => {
@@ -97,6 +97,41 @@ test('each source takes the assignment made before it', async () => {
   expect(script.files?.get('/w/x.sh')).toBe(
     "D=/w/a\nsource '/w/a/s.sh'\ncd \"$E\"\nE=/w/b\nsource '/w/b/s.sh'\n",
   )
+})
+
+test('a named recipe that is not found, or read without an include, is unread', async () => {
+  const big = Array.from({ length: 6 }, (_, i) => [`/w/d${i}.mk`, `include d${i + 1}.mk\n`])
+  const rows: [string, string, Record<string, string>][] = [
+    ['make ship', 'Makefile', { '/w/Makefile': 'other:\n\ttrue\n' }],
+    ['make ship', 'Makefile', { '/w/Makefile': 'include mk/*.mk\nship:\n\ttrue\n' }],
+    ['make ship', 'Makefile', { '/w/Makefile': '-include $(X)\nship:\n\ttrue\n' }],
+    [
+      'make ship',
+      'Makefile',
+      { '/w/Makefile': 'include d0.mk\nship:\n', ...Object.fromEntries(big) },
+    ],
+    ['just ship', 'justfile', { '/w/justfile': 'other:\n  true\n' }],
+    ['just ship', 'justfile', { '/w/justfile': "import 'x.just'\nship:\n  true\n" }],
+    ['just m ship', 'justfile', { '/w/justfile': 'mod m\n' }],
+    ['npm run ship', 'package.json', { '/w/package.json': '{"scripts":{}}' }],
+    ['npm test', 'package.json', { '/w/package.json': '{broken' }],
+    ['npm run -w pkg* ship', 'package.json', { '/w/package.json': '{"workspaces":["a"]}' }],
+  ]
+  for (const [command, name, files] of rows) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, [`/w/${name}`]])
+  }
+  for (const [command, files] of [
+    ['make ship', {}],
+    ['make ship', { '/w/Makefile': '-include .env\nship:\n' }],
+    ['just FOO=1 ship', { '/w/justfile': 'ship:\n' }],
+    ['npm test', { '/w/package.json': '{}' }],
+    ['npm run ship --if-present', { '/w/package.json': '{}' }],
+    ['yarn eslint', { '/w/package.json': '{}' }],
+  ] as [string, Record<string, string>][]) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, []])
+  }
 })
 
 test('a FIFO, socket or device is reported unread and never read', async () => {
