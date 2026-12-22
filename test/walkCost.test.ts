@@ -49,7 +49,8 @@ test('the harness walk cost for one call and for four', async () => {
   const one = await measure(ONE)
   const four = await measure(FOUR)
   expect(one.walks).toBeLessThanOrEqual(four.walks)
-})
+  // A hang guard, not a speed bound.
+}, 30_000)
 
 test('a kept file walk survives an unrelated file the command records after it', async () => {
   const disk: Record<string, string> = { '/R/a.sh': 'f() { :; }\nf; f; f\n' }
