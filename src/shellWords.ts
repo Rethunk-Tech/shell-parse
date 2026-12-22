@@ -441,9 +441,12 @@ export const word = (w: W, ctx: Ctx, n: Node): Word => {
   const braced = BRACE.test(
     parts.map((p) => (p.Type === 'Lit' ? (str(p, 'Value') ?? '') : 'x')).join(''),
   )
-  const v = braced
-    ? { ...joinedVal, text: DYN, expands: true, splits: true, fields: undefined }
+  const read = joinedVal.text.includes(UNKNOWN_MARK)
+    ? { ...joinedVal, text: unmarked(joinedVal.text), expands: true }
     : joinedVal
+  const v = braced
+    ? { ...read, text: DYN, expands: true, splits: true, fields: undefined }
+    : read
   const r = range(ctx, n)
   return {
     ...v,
@@ -456,6 +459,33 @@ export const word = (w: W, ctx: Ctx, n: Node): Word => {
   }
 }
 
+// Stands for an unknown value in a text handed to a parser, which would drop a NUL.
+export const UNKNOWN_MARK = '\uE000'
+const unmarked = (text: string) => text.replaceAll(UNKNOWN_MARK, DYN)
+// In an unquoted heredoc a backslash escapes only these; quotes are literal.
+const HEREDOC_ESC = /\\([$`\\\n])/gu
+const QUOTED_DELIMITER = /['"\\]/u
+const heredocText = (w: W, ctx: Ctx, hdoc: Node) => {
+  let text = ''
+  for (const p of many(hdoc, 'Parts')) {
+    text +=
+      p.Type === 'Lit'
+        ? (str(p, 'Value') ?? '').replace(HEREDOC_ESC, (_, c: string) => (c === '\n' ? '' : c))
+        : partValue(w, ctx, p, { quoted: true, lead: false }).text
+  }
+  return text
+}
+const heredocBody = (w: W, ctx: Ctx, hdoc: Node, delim: Word | undefined): Piece => {
+  const r = range(ctx, hdoc)
+  const end = delim?.text ?? ''
+  const raw = r.raw.endsWith(end) ? r.raw.slice(0, -end.length || undefined) : r.raw
+  if (QUOTED_DELIMITER.test(delim?.raw ?? '')) {
+    anyIn(w, ctx, hdoc)
+    return { text: unmarked(raw), base: r.start }
+  }
+  const text = unmarked(heredocText(w, ctx, hdoc))
+  return { text, base: text === raw ? r.start : undefined }
+}
 export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   const op = opName(n)
   const target = one(n, 'Word')
@@ -465,13 +495,7 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   if (op === '<<<') {
     body = word_?.script
   } else if (hdoc) {
-    anyIn(w, ctx, hdoc)
-    const r = range(ctx, hdoc)
-    const delim = word_?.text ?? ''
-    body = {
-      text: r.raw.endsWith(delim) ? r.raw.slice(0, -delim.length || undefined) : r.raw,
-      base: r.start,
-    }
+    body = heredocBody(w, ctx, hdoc, word_)
   } else if (op === '<<' || op === '<<-') {
     body = { text: '', base: undefined }
   }

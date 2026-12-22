@@ -67,6 +67,7 @@ import {
   redirect,
   type Scope,
   srcOf,
+  UNKNOWN_MARK,
   type W,
   word,
 } from './shellWords.ts'
@@ -667,7 +668,8 @@ function* nest(
 ): Walking {
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
-  const key = nestedKey(piece.text, dialect)
+  const text = piece.text.replaceAll(DYN, UNKNOWN_MARK)
+  const key = nestedKey(text, dialect)
   // A text that runs itself (a script file naming its own path) repeats what the walk is reading.
   if (w.chain.includes(key)) {
     return
@@ -704,7 +706,7 @@ function* nest(
   })
   const inner = {
     ...ctx,
-    src: srcOf(piece.text, piece.base),
+    src: srcOf(text, piece.base),
     depth: ctx.depth + 1,
     scope,
     via,
