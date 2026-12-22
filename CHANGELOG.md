@@ -27,6 +27,7 @@
 - npm, pnpm, yarn and bun value options, `exec` forms, `restart` and multi-package selectors are read.
 - Wrapper options are read as the programs read them (`env`, `sudo`, `su`, `runuser`, `script`, `fd`, `tmux`, `ssh`, `perf`, `hyperfine`, `gate`), more launchers are known (`setarch`, `fakeroot`, `xvfb-run`), and `command -v` in a cluster runs nothing.
 - `rg --pre`, `rg --hostname-bin` and `bat --pager` run their value.
+- The command behind more launchers is read (`watchexec`, `entr`, `sg`, `capsh`, and tool runners such as `conda run`, `uv tool run` and `aws-vault exec`), as are the command strings of `csh`, `tcsh`, `nu`, `pwsh` and `concurrently`; a tmux word ending in `;` ends that tmux command.
 - `find -execdir` runs in an unknown directory; `find -delete` and an `-exec` that writes `{}` write under the starting points.
 - Output flags are read attached, clustered and shortened, `git -C` joins to a git output path, a dry run writes nothing, and a writer fed its paths by `xargs` writes an unknown file.
 - `git config alias.NAME.command` binds the alias.
