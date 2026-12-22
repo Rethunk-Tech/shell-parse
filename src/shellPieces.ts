@@ -1,5 +1,5 @@
 // What a call feeds the next stage of a pipeline, and how a shell call reads its script.
-import { ansiC } from './ansi.ts'
+import { ansiC, beforeStop } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
 import { noteListed, peek, trackedMap } from './scopeReads.ts'
 import { SHELLS, shellFlags } from './shellCall.ts'
@@ -20,6 +20,14 @@ const ECHO_FLAG = /^-[neE]+$/u
 const PRINTF_DIRECTIVE = /%(?:%|[-+ #0]*\d*(?:\.\d+)?[a-zA-Z])/gu
 const printfText = (format: string, args: string[]) => {
   let used = 0
+  let stopped = false
+  const value = (directive: string, arg: string) => {
+    const cut = directive.endsWith('b') ? beforeStop(arg) : undefined
+    stopped = cut !== undefined
+    const text = directive.endsWith('b') ? ansiC(cut ?? arg, 'b') : arg
+    const precision = PRECISION.exec(directive)?.groups?.digits
+    return precision === undefined ? text : text.slice(0, Number(precision))
+  }
   const pass = () => {
     let out = ''
     let last = 0
@@ -29,18 +37,29 @@ const printfText = (format: string, args: string[]) => {
       if (m[0] === '%%') {
         out += '%'
       } else {
-        const arg = args[used] ?? ''
+        out += value(m[0], args[used] ?? '')
         used += 1
-        out += m[0].endsWith('b') ? ansiC(arg, 'b') : arg
+        if (stopped) {
+          return out
+        }
       }
     }
     return out + ansiC(format.slice(last))
   }
   let out = pass()
-  while (used > 0 && used < args.length) {
+  while (!stopped && used > 0 && used < args.length) {
     out += pass()
   }
   return out
+}
+// A precision counts bytes of a string; on any other conversion, or given as `*`, it is not worked out here.
+const PRECISION = /\.(?<digits>\d*)[sb]$/u
+const HARD_PRECISION = /%[-+ #0]*(?:\*|\d*\.(?:\*|\d*[ac-rt-zA-Z]))/u
+const NOT_ASCII = /[^\t\n -~]/u
+const unworked = (words: string[]) => {
+  const [format = ''] = words
+  const bare = format.replaceAll('%%', '')
+  return HARD_PRECISION.test(bare) || (bare.includes('.') && words.some((w) => NOT_ASCII.test(w)))
 }
 // echo reads flags only from its leading words.
 const split = (call: Call) => {
@@ -49,7 +68,8 @@ const split = (call: Call) => {
   while (call.name === 'echo' && ECHO_FLAG.test(args[n]?.value ?? '')) {
     n += 1
   }
-  return { flags: args.slice(0, n), words: args.slice(n) }
+  const ends = call.name === 'printf' && args[0]?.value === '--'
+  return { flags: args.slice(0, n), words: args.slice(ends ? 1 : n) }
 }
 // What an echo or printf with written-out words prints, escapes decoded as the shell would.
 const literalOutput = (call: Call): Piece | undefined => {
@@ -60,8 +80,11 @@ const literalOutput = (call: Call): Piece | undefined => {
   }
   const joined = values.join(' ')
   const decodes = flags.some((a) => (a.value ?? '').includes('e'))
-  let text = decodes ? ansiC(joined, 'echo') : joined
+  let text = decodes ? ansiC(beforeStop(joined) ?? joined, 'echo') : joined
   if (call.name === 'printf') {
+    if (unworked(values)) {
+      return
+    }
     text = printfText(values[0] ?? '', values.slice(1))
   }
   return { text, base: undefined }
@@ -81,8 +104,13 @@ export const output = (call: Call): Piece | undefined => {
       : { text: args.map((a) => a.script.text).join(' '), base: undefined }
   // Keep the command's own bytes (and their positions) when decoding changes nothing.
   const literal = literalOutput(call)
+  if (call.name === 'printf' && unworked(args.map((a) => a.value ?? DYN))) {
+    return { text: DYN, base: undefined }
+  }
   const piece = literal && literal.text !== raw.text ? literal : raw
-  return call.name === 'printf' || flags.some((a) => a.value?.includes('n') === true)
+  const stops =
+    flags.some((a) => a.value?.includes('e') === true) && beforeStop(raw.text) !== undefined
+  return call.name === 'printf' || stops || flags.some((a) => a.value?.includes('n') === true)
     ? piece
     : { ...piece, text: `${piece.text}\n` }
 }

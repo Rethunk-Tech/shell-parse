@@ -97,6 +97,21 @@ test('cp, mv and ln record the file where it lands', () => {
   expect(after('echo a > g; ln -s g f; echo b > f', '/s/g')).toBe('?')
 })
 
+test('escapes, precision and flags decode as bash does', () => {
+  for (const [c, body] of [
+    ["echo $'\\u0062ash' > f", 'bash\n'],
+    ["echo -e 'a\\cb' > f", 'a'],
+    ["printf '%b|%s' 'a\\cb' x > f", 'a'],
+    ["printf '%.3s' abcdef > f", 'abc'],
+    ['printf -- x > f', 'x'],
+    ["printf '%.2d' 1 > f", '?'],
+    ['echo a > f; rm f; echo ok >> f', 'ok\n'],
+    ['echo a > f; false && rm f; echo ok >> f', '?'],
+  ] as const) {
+    expect([c, after(c)]).toEqual([c, body])
+  }
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',

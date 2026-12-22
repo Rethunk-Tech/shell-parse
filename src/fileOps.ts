@@ -15,7 +15,6 @@ import {
 import { onStdin, output } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
-
 export const COPIERS = new Set(['cp', 'mv', 'ln'])
 const DECODE = new Set(['-d', '-D', '--decode'])
 const WHITESPACE = /\s+/gu
@@ -56,6 +55,31 @@ const firstAppend = (script: Script, key: string) => {
 // A redirect object is one opening of its file for one walk: the calls under a compound's redirect share it,
 // so this counts the writes through it, and only the first truncates.
 const OPENINGS = new WeakMap<Redirect, number>()
+// The paths the command itself wrote: `rm` empties only these, since a body read from disk was read for a run
+// that may come before it.
+const WROTE = new WeakMap<Script, Set<string>>()
+const isBranch = (n: Node) =>
+  BRANCHING.has(String(n.Type)) || (n.Type === 'BinaryCmd' && opName(n) !== '|')
+const anyBranch = (script: Script) => {
+  let found = false
+  for (const root of [script.file, ...script.nested.values()]) {
+    walkNodes(root, (n) => {
+      found ||= isBranch(n)
+      return found
+    })
+  }
+  return found
+}
+// `>>` after `rm` starts a new file, unless the `rm` may not run.
+const remove = ({ script, abs, set }: Table, call: Call) => {
+  const unsure = (call.loop && call.bounded !== true) || anyBranch(script)
+  for (const word of call.argv.slice(1)) {
+    const path = abs(word)
+    if (path !== undefined && WROTE.get(script)?.has(path) === true) {
+      set(path, unsure ? undefined : '')
+    }
+  }
+}
 // Whether a redirected compound or a function body holds a branch, so which calls write through it is not certain.
 const BRANCHES = new WeakMap<Script, { nested: number; found: boolean }>()
 const BRANCHING = new Set(['IfClause', 'WhileClause', 'CaseClause'])
@@ -64,7 +88,7 @@ const branches = (script: Script) => {
   if (known?.nested !== script.nested.size) {
     let found = false
     const inside = (n: Node) => {
-      found ||= BRANCHING.has(String(n.Type)) || (n.Type === 'BinaryCmd' && opName(n) !== '|')
+      found ||= isBranch(n)
       return found
     }
     for (const root of [script.file, ...script.nested.values()]) {
@@ -213,6 +237,7 @@ const tableOf = (w: W, call: Call) => {
       return
     }
     noteRead(script, path)
+    WROTE.set(script, (WROTE.get(script) ?? new Set()).add(path))
     copies.delete(path)
     for (const other of alsoHolding(script, copies, path)) {
       forget(other)
@@ -361,5 +386,8 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     writeOut(t, call, own, () => fed?.text)
   } else {
     writeOut(t, call, own, () => redirected(call, args, fed, input !== undefined))
+    if (call.name === 'rm') {
+      remove(t, call)
+    }
   }
 }
