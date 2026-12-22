@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { type FileReader, scriptOfFiles, unreadScripts } from '../src/readFiles.ts'
-import { commandsOf } from '../src/shell.ts'
+import { fileScriptOf, recipesOf } from '../src/scriptFile.ts'
+import { commandsOf, scriptOf } from '../src/shell.ts'
+import type { Script } from '../src/shellNodes.ts'
+import type { W } from '../src/shellWords.ts'
 import { parse } from './parse.ts'
 
 const WALK = { cwd: '/w', home: '/h' }
@@ -37,6 +40,33 @@ const run = async (command: string, files: Record<string, string>) => {
 const pkg = (scripts: Record<string, string>, more: object = {}) =>
   JSON.stringify({ ...more, scripts })
 const ship = pkg({ ship: 'git push' })
+
+test('a recipe runs in the directory its runner uses', async () => {
+  const call = (command: string) =>
+    commandsOf(scriptOf(command, parse, undefined, { cwd: '/w' }) as Script, WALK)[0] as never
+  for (const [command, dir] of [
+    ['make -C sub ship', '/w/sub'],
+    ['npm --prefix sub run ship', '/w/sub'],
+    ['just -f sub/justfile ship', '/w/sub'],
+    ['just -f sub/justfile -d other ship', '/w/other'],
+    ['just --justfile sub/justfile --working-directory=other ship', '/w/other'],
+  ] as const) {
+    const [r] = recipesOf(call(command), '/w')
+    expect([command, r?.cwd]).toEqual([command, dir])
+    const files = new Map([[r?.key ?? '', 'bash ./d.sh']])
+    const w = { script: { files }, opts: { cwd: '/w' } } as unknown as W
+    expect(fileScriptOf(w, call(command))?.dir?.value).toBe(dir)
+  }
+  // The packages of a selector run each in their own directory.
+  const root = pkg({}, { workspaces: ['p/*'] })
+  const own = pkg({ ship: 'bash ./d.sh' })
+  const files = {
+    '/w/package.json': root,
+    '/w/p/a/package.json': own,
+    '/w/p/a/d.sh': 'git push',
+  }
+  expect((await run('npm -ws run ship', files)).pushes).toBe(true)
+})
 
 test('a package manager option and its value are not the script', async () => {
   const files = { '/w/package.json': ship, '/w/sub/package.json': ship }

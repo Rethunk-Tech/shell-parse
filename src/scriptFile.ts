@@ -4,7 +4,7 @@
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
-import { type Call, type Dialect, DYN, type Piece } from './shellNodes.ts'
+import { type Call, type Dialect, DYN, type Piece, type Word } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { baseName, joinPath, type W } from './shellWords.ts'
 import { isString, readJson } from './util.ts'
@@ -269,8 +269,20 @@ const makeRecipes = (words: string[], dir: string): Recipe[] => {
   })
 }
 const JUST_NAMES = ['justfile', 'Justfile', '.justfile']
+const JUST_WORKING = /^(?:-d|--working-directory)(?:=(?<value>.*))?$/u
+// The directory -d / --working-directory names.
+const justWorking = (words: string[]) => {
+  for (const [i, word] of words.entries()) {
+    const found = JUST_WORKING.exec(word)
+    if (found) {
+      return found.groups?.value ?? words[i + 1]
+    }
+  }
+  return
+}
 const justRecipes = (words: string[], dir: string): Recipe[] => {
   let file: string | undefined
+  const working = justWorking(words)
   const targets: string[] = []
   for (let i = 0; i < words.length; i++) {
     const v = words[i] ?? ''
@@ -296,6 +308,8 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
           names: file === undefined ? JUST_NAMES : [baseName(file)],
           dir: file === undefined ? dir : dirName(source),
           up: file === undefined,
+          // just runs a recipe beside its justfile, unless told where.
+          ...(working === undefined ? {} : { cwd: joinPath(dir, working) ?? dir }),
         }),
       )
 }
@@ -627,16 +641,46 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
   if (body !== undefined && isShScript(body)) {
     return { text: body, base: undefined, file: exec, ...dialectOf(call, exec ?? '', body) }
   }
-  const found = recipesOf(call, w.opts.cwd)
-  const texts = found
-    .map((r) => {
-      noteRead(w.script, r.key)
-      return w.script.files?.get(r.key)
-    })
-    .filter((t) => t !== undefined && t !== '')
-  return texts.length > 0
-    ? { text: texts.join('\n'), base: undefined, file: found[0]?.file }
-    : undefined
+  return recipeScript(w, recipesOf(call, w.opts.cwd), call.cwd ?? w.opts.cwd)
+}
+// The directory of a recipe the reader found to run elsewhere than its `cwd`, by the files map holding its text.
+const foundDirs = new WeakMap<Map<string, string>, Map<string, string>>()
+export const noteRecipeDir = (files: Map<string, string>, r: Recipe, dir: string) => {
+  const dirs = foundDirs.get(files) ?? new Map<string, string>()
+  foundDirs.set(files, dirs.set(r.key, dir))
+}
+// Text run in a directory of its own.
+export const inDir = (dir: string, text: string) =>
+  `(cd -- '${dir.replaceAll("'", "'\\''")}'\n${text}\n)`
+const dirPiece = (dir: string): Word => ({
+  text: dir,
+  value: dir,
+  expands: false,
+  subst: false,
+  start: undefined,
+  end: undefined,
+  raw: dir,
+  script: { text: dir, base: undefined },
+})
+// The recipes' texts as one piece, run in the directory their runner uses.
+const recipeScript = (w: W, found: Recipe[], here: string | undefined): Piece | undefined => {
+  const runs = found.flatMap((r) => {
+    noteRead(w.script, r.key)
+    const text = w.script.files?.get(r.key)
+    const dir = (w.script.files && foundDirs.get(w.script.files)?.get(r.key)) ?? r.cwd
+    return text ? [{ text, dir }] : []
+  })
+  if (runs.length === 0) {
+    return
+  }
+  const [dir = ''] = runs.map((x) => x.dir)
+  const shared = runs.every((x) => x.dir === dir)
+  return {
+    text: runs.map((x) => (shared ? x.text : inDir(x.dir, x.text))).join('\n'),
+    base: undefined,
+    file: found[0]?.file,
+    ...(shared && dir !== here && !dir.includes(DYN) ? { dir: dirPiece(dir) } : {}),
+  }
 }
 // The patterns a workspace root lists: package.json `workspaces` (an array, or `{packages}`) and
 // pnpm-workspace.yaml `packages:`. `!` exclusions are dropped.

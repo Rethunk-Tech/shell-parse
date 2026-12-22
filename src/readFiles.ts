@@ -8,7 +8,9 @@ import { launcherScripts } from './launcherScripts.ts'
 import { recipeBody } from './recipeBody.ts'
 import {
   execFileOf,
+  inDir,
   isShScript,
+  noteRecipeDir,
   type Recipe,
   recipesOf,
   selectsWorkspace,
@@ -65,6 +67,9 @@ const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch'])
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
+type RecipeIo = { reader: FileReader; cap: number }
+// Whether the command is the recipe's alone, and the files map the recipe's text is kept in.
+type Reading = { lone: boolean; files: Map<string, string> }
 // A workspace pattern patternDirs cannot expand: any wildcard but a whole or last `*`.
 const PARTIAL_PATTERN = /[?[\]{}]|\*(?!\/*$)|[^/]\*/u
 const DOT_SLASH = /^\.\//u
@@ -188,7 +193,7 @@ async function workspacePackages(reader: FileReader, cap: number, r: Recipe) {
 }
 // The script of every selected package run together; null when one that must show it does not, or is unread,
 // undefined when that may only be because a sibling call has yet to write the workspaces.
-async function everyRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
+async function everyRecipe({ reader, cap }: RecipeIo, r: Recipe, { lone }: Reading) {
   const files = await workspacePackages(reader, cap, r)
   const bodies: string[] = []
   for (const file of files ?? []) {
@@ -197,7 +202,7 @@ async function everyRecipe(reader: FileReader, cap: number, r: Recipe, lone: boo
     if (body === false || (body === null && r.every === 'all')) {
       return null
     }
-    bodies.push(body ?? '')
+    bodies.push(body ? inDir(dirName(file), body) : '')
   }
   if (files?.length) {
     return bodies.filter(Boolean).join('\n')
@@ -322,9 +327,24 @@ const areFiles = async (reader: FileReader, cwd: string, names: string[]) =>
     reader,
     names.map((n) => (n === '' ? '' : (joinPath(cwd, n) ?? ''))),
   ))
+// Whether the file is there. npm and just run beside the one they found, up the tree or in a workspace.
+async function foundAt(
+  reader: FileReader,
+  files: Map<string, string>,
+  r: Recipe,
+  file: string | undefined,
+) {
+  if (file === undefined || !(await reader.exists(file))) {
+    return false
+  }
+  if (r.workspace !== undefined || (r.up && dirName(file) !== r.dir)) {
+    noteRecipeDir(files, r, dirName(file))
+  }
+  return true
+}
 // The recipe text, null when the file is over the cap (unread), or undefined when it is not on disk yet and the
 // command has other calls that could write it (a one-call write-then-run).
-async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
+async function readRecipe({ reader, cap }: RecipeIo, r: Recipe, { lone, files: kept }: Reading) {
   // The first makefile's recipe holds what all of them say.
   if (r.makefiles && r.file !== r.makefiles[0]) {
     return ''
@@ -343,7 +363,7 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   }
   const text = r.runner === 'npm' ? unbom(raw) : raw
   // No file at all leaves make's builtin and file targets alone; a selected workspace not found has its root.
-  const found = file !== undefined && (await reader.exists(file))
+  const found = await foundAt(reader, kept, r, file)
   const onDisk = found || (r.workspace !== undefined && (await reader.exists(r.file)))
   const broken = r.runner === 'npm' && found && readJson(text) === undefined
   if (onDisk && (r.target === DYN || broken)) {
@@ -475,14 +495,14 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
 }
 // Each recipe's body into files; a file not on disk yet goes to missing, one over the cap to unread.
 async function readRecipes(
-  io: { reader: FileReader; cap: number },
+  io: RecipeIo,
   recipes: Iterable<Recipe>,
   files: Map<string, string>,
   out: { lone: boolean; unread: string[]; missing: string[] },
 ) {
   for (const r of recipes) {
     const read = r.every ? everyRecipe : readRecipe
-    const body = await read(io.reader, io.cap, r, out.lone)
+    const body = await read(io, r, { lone: out.lone, files })
     if (body === undefined) {
       out.missing.push(r.key)
     } else if (body === null) {
