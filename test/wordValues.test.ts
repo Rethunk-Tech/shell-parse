@@ -91,6 +91,23 @@ test('"$*" at another IFS, "x$@" and a glob in a variable are unknown', () => {
   expect(one('G=\'*.ts b\'; probe $G "$G"')).toEqual(['?', 'b', '*.ts b'])
 })
 
+test('namerefs, attributes and names builtins write leave no stale value', () => {
+  for (const command of [
+    'declare -n r=x; x=status; r=push; probe $x',
+    'x=status; declare -n r=x; read r; probe $x',
+    'declare -l v=PUSH; probe $v',
+    'declare -u v; v=push; probe $v',
+    'O=1; getopts q O; probe $O',
+    'REPLY=1; read; probe $REPLY',
+    'REPLY=1; select x in a; do :; done; probe $REPLY',
+    'Z=1; printf -vZ hi; probe $Z',
+    'A=1; exec {A}>/dev/null; probe $A',
+  ]) {
+    expect(one(command), command).toEqual(['?'])
+  }
+  expect(one('declare -i n=5; declare -l v=ok; probe $n $v')).toEqual(['5', 'ok'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

@@ -523,6 +523,11 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   const op = opName(n)
   const target = one(n, 'Word')
   const word_ = target ? word(w, ctx, target) : undefined
+  const fd = str(one(n, 'N'), 'Value')
+  // `{A}>file` sets A to the descriptor the shell picks.
+  if (fd?.startsWith('{')) {
+    forget(ctx, fd.slice(1, -1))
+  }
   const hdoc = one(n, 'Hdoc')
   let body: Piece | undefined
   if (op === '<<<') {
@@ -532,7 +537,7 @@ export const redirect = (w: W, ctx: Ctx, n: Node): Redirect => {
   } else if (op === '<<' || op === '<<-') {
     body = { text: '', base: undefined }
   }
-  return { op, fd: str(one(n, 'N'), 'Value'), target: word_, body }
+  return { op, fd, target: word_, body }
 }
 // With no command word the assignments bind in order, each visible to the next: `A=1 B=$A` sets B to 1.
 // The elements of `a=(x y)` when every one is a plain written-out word.

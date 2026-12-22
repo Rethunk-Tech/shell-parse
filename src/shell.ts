@@ -29,7 +29,16 @@ import {
   shellFlags,
 } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
-import { evaluatedDecl, evaluatedNames, forget, READS, readTargets } from './shellEval.ts'
+import {
+  declaredAttributes,
+  evaluatedDecl,
+  evaluatedNames,
+  forget,
+  printfTarget,
+  READS,
+  readTargets,
+  rewritten,
+} from './shellEval.ts'
 import {
   bindNames,
   declareFunction,
@@ -510,6 +519,10 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
     items.every((i) => i.value !== undefined && !GLOB.test(i.raw) && !GLOB.test(i.value))
   // A for body runs again for every word, so a command in it repeats as a loop's does.
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
+  // `select` reads the chosen line into REPLY.
+  if (cmd.Select === true) {
+    forget(ctx, 'REPLY')
+  }
   if (loop?.Type !== 'WordIter' || name === undefined) {
     anyIn(w, ctx, loop)
     yield* maybe(w, ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
@@ -612,7 +625,8 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       bindNames(w, ctx, node, new Map([...keptPrefix(cmd, prefix), ...assigns]))
       listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
       noteExportedFunctions(w, ctx, cmd, w.out.calls.at(-1))
-      forgetNamerefs(ctx, cmd)
+      declareAttributes(ctx, cmd)
+      rewritten(ctx, assigns.keys())
       break
     }
     default: {
@@ -644,7 +658,8 @@ const namesOnly = (cmd: Node, assigns: Map<string, string>): Node[] => {
 const DECLARES = new Set(['export', 'declare', 'typeset', 'local', 'readonly'])
 const DECLARE_LOOKUP = /^-\w*[fFp]/u
 const DECLARE_GLOBAL = /^-\w*g/u
-// `builtin export A=2`, `command local "A=2"`: the shell parses these as plain calls.
+const bareTarget = (n: Node): [string, undefined] => [str(one(n, 'Name'), 'Value') ?? '', undefined]
+// `builtin export A=2`,`command local "A=2"`: the shell parses these as plain calls.
 const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
   const flags = args.map((a) => a.text).filter((t) => t.startsWith('-') || t.startsWith('+'))
   if (flags.some((f) => DECLARE_LOOKUP.test(f))) {
@@ -665,6 +680,8 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     Args: [...bare, ...[...assigns.keys()].map((k) => ({ Name: { Value: k } }))],
   }
   bindNames(w, ctx, node, assigns)
+  declaredAttributes(ctx, flags, [...assigns, ...bare.map((b) => bareTarget(b))])
+  rewritten(ctx, assigns.keys())
   const marks = flags.some((f) => f.startsWith('-') && f.includes('x'))
   const unmarks = flags.some(
     (f) => (f.startsWith('+') && f.includes('x')) || (variant === 'export' && f.includes('n')),
@@ -677,21 +694,20 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     }
   }
 }
-const NAMEREF_FLAG = /^-[a-zA-Z]*n/u
-// `declare -n r=x`: an assignment to r later sets x, so neither name keeps a known value.
-const forgetNamerefs = (ctx: Ctx, cmd: Node) => {
-  const args = many(cmd, 'Args')
-  if (!args.some((a) => a.Naked === true && NAMEREF_FLAG.test(range(ctx, a).raw))) {
-    return
-  }
-  for (const a of args) {
-    const target = one(a, 'Value')
-    const bare = (text: string) => text.replace(SUBSCRIPT, '')
-    if (a.Naked !== true && target) {
-      forget(ctx, bare(range(ctx, target).raw))
-      forget(ctx, str(one(a, 'Name'), 'Value') ?? '')
+const declareAttributes = (ctx: Ctx, cmd: Node) => {
+  const flags: string[] = []
+  const targets: [string, string | undefined][] = []
+  for (const a of many(cmd, 'Args')) {
+    const name = str(one(a, 'Name'), 'Value')
+    const value = one(a, 'Value')
+    if (name !== undefined) {
+      const given = a.Naked !== true && value ? range(ctx, value).raw : undefined
+      targets.push([name, given])
+    } else if (value) {
+      flags.push(range(ctx, value).raw)
     }
   }
+  declaredAttributes(ctx, flags, targets)
 }
 const SUBSCRIPT = /\[.*$/u
 const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
@@ -702,6 +718,7 @@ const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): und
 // An assignment with no command. HOME comes in exported, so a child shell reads what it is set to here.
 const bindBare = (w: W, ctx: Ctx, cmd: Node, assigns: Map<string, string>) => {
   bindNames(w, ctx, cmd, assigns)
+  rewritten(ctx, assigns.keys())
   if (assigns.has('HOME')) {
     ctx.scope.exported.add('HOME')
   }
@@ -836,14 +853,20 @@ const changesPositionals = (args: Word[]) => {
 // The names read, mapfile and printf -v assign are no longer known.
 const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
   if (call.name === 'printf') {
-    if (args[0]?.value === '-v') {
-      forget(ctx, (args[1]?.value ?? '').replace(SUBSCRIPT, ''))
+    for (const { value } of printfTarget(args)) {
+      forget(ctx, (value ?? '').replace(SUBSCRIPT, ''))
+    }
+    return
+  }
+  if (call.name === 'getopts') {
+    for (const name of [args[1]?.value ?? '', 'OPTARG', 'OPTIND']) {
+      forget(ctx, name)
     }
     return
   }
   const targets = readTargets(call.name, args)
-  if (targets.length === 0 && call.name !== 'read') {
-    forget(ctx, 'MAPFILE')
+  if (targets.length === 0) {
+    forget(ctx, call.name === 'read' ? 'REPLY' : 'MAPFILE')
   }
   for (const { value } of targets) {
     if (value !== undefined && NAME.test(value)) {
@@ -914,7 +937,7 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   }
   if (call.name === 'cd' || call.name === 'pushd' || call.name === 'popd') {
     changeDir(w, ctx, call, args)
-  } else if (READS.has(call.name) || call.name === 'printf') {
+  } else if (READS.has(call.name) || call.name === 'printf' || call.name === 'getopts') {
     forgetAssigned(ctx, call, args)
   } else if (DECLARES.has(call.name)) {
     declareCall(w, ctx, call.name, args)

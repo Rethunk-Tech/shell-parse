@@ -31,8 +31,64 @@ const evalTexts = (ctx: Ctx, node: Node): string[] => {
 }
 // The variable's value is unknown from here on.
 export const forget = (ctx: Ctx, name: string) => {
-  ctx.scope.env.set(name, DYN)
-  ctx.scope.arrays?.delete(name)
+  const target = ctx.scope.env.get(REF + name)
+  for (const n of target === undefined ? [name] : [name, target]) {
+    ctx.scope.env.set(n, DYN)
+    ctx.scope.arrays?.delete(n)
+  }
+}
+// Env keys no shell name can spell, so namerefs and attributes are cloned and keyed with the values: what a
+// nameref points to, and the -i, -l or -u a name was given.
+const REF = '\0ref:'
+const ATTR = '\0attr:'
+const INTEGER = /^\d+$/u
+const SUBSCRIPT = /\[.*$/u
+const unchanged = (attr: string, value: string) =>
+  !value.includes(DYN) &&
+  (!attr.includes('i') || INTEGER.test(value)) &&
+  (!attr.includes('l') || value === value.toLowerCase()) &&
+  (!attr.includes('u') || value === value.toUpperCase())
+// After an assignment: a nameref wrote its target, and an attribute may have changed the value.
+export const rewritten = (ctx: Ctx, names: Iterable<string>) => {
+  for (const name of names) {
+    const attr = ctx.scope.env.get(ATTR + name)
+    const changed = attr !== undefined && !unchanged(attr, ctx.scope.env.get(name) ?? DYN)
+    if (changed || ctx.scope.env.has(REF + name)) {
+      forget(ctx, name)
+    }
+  }
+}
+// What a declaration's -n, -i, -l and -u flags make of the names it declares; `targets` holds what each is given.
+export const declaredAttributes = (
+  ctx: Ctx,
+  flags: string[],
+  targets: [string, string | undefined][],
+) => {
+  const letters = flags.filter((f) => f.startsWith('-')).join('')
+  const attr = letters.replace(/[^ilu]/gu, '')
+  for (const [name, target] of targets) {
+    if (letters.includes('n') && target !== undefined) {
+      ctx.scope.env.set(REF + name, target.replace(SUBSCRIPT, ''))
+      forget(ctx, name)
+    } else if (attr) {
+      ctx.scope.env.set(ATTR + name, attr)
+      if (target !== undefined) {
+        rewritten(ctx, [name])
+      }
+    }
+  }
+}
+// The word naming what `printf -v NAME` or `-vNAME` writes.
+export const printfTarget = (args: Word[]): Word[] => {
+  const [first, second] = args
+  if (!first?.value?.startsWith('-v')) {
+    return []
+  }
+  const attached = first.value.slice(2)
+  if (attached) {
+    return [{ ...first, value: attached }]
+  }
+  return second ? [second] : []
 }
 const ASSIGNS = /^(?:[-+*/%&|^]|<<|>>|&&|\|\||\^\^|\*\*)?=$/u
 // An assignment written in text: `A=1`, `a[0]+=1`, `A++`, `--A`.
@@ -158,7 +214,7 @@ export const readTargets = (name: string, args: Word[]) => {
 }
 const nameOperands = (call: Call, args: Word[]) => {
   if (call.name === 'printf') {
-    return args[0]?.value === '-v' ? args.slice(1, 2) : []
+    return printfTarget(args)
   }
   if (call.name === 'unset') {
     return args
