@@ -334,15 +334,34 @@ test('an operand the runner finds somewhere else is unread when the path is miss
     ['node ship', '/w/ship'],
     ['node dir', '/w/dir'],
     ['python3 dir', '/w/dir'],
-    ['bash tool.sh', '/w/tool.sh'],
+    ['bash tool', '/w/tool'],
   ] as const) {
     const script = await runWith(command, reader)
     expect([command, unreadScripts(script)]).toEqual([command, [path]])
   }
   // A shell that sources a missing file reads nothing.
-  for (const command of ['bash ./tool.sh; node gone', 'source env.sh', '[ -f .env ] && . .env']) {
+  for (const command of [
+    'bash tool.sh',
+    'watchexec -w dir -- ls',
+    'bash ./tool.sh; node gone',
+    'source env.sh',
+    '[ -f .env ] && . .env',
+  ]) {
     expect([command, unreadScripts(await runWith(command, reader))]).toEqual([command, []])
   }
+})
+
+test('a linked script is read at its target', async () => {
+  const script = await runWith('ln -sf /w/a.sh l.sh; bash l.sh', memory({ '/w/a.sh': 'git push' }))
+  expect(unreadScripts(script)).toEqual([])
+  expect(script.files?.get('/w/a.sh')).toBe('git push')
+})
+
+test('a script that may have been written in a directory only the run knows is unread', async () => {
+  const unread = async (command: string) => unreadScripts(await runWith(command, memory({})))
+  expect(await unread('cd $X/t && [ -f s.sh ] || echo ok > s.sh; ./s.sh')).toEqual(['/w/s.sh'])
+  expect(await unread('cd $X; if a; then echo ok > s.sh; fi; bash s.sh')).toEqual(['/w/s.sh'])
+  expect(await unread('cd $X && echo ok > s.sh; ./s.sh')).toEqual([])
 })
 
 test('a FIFO, socket or device is reported unread and never read', async () => {

@@ -62,8 +62,9 @@ export interface ReadFilesOptions extends WalkOptions {
   writes?: WriteOptions
 }
 
-// Writers of a file's mode, owner or times, which leave its text.
-const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch'])
+// Writers of a file's mode, owner or times, which leave its text, and ln, whose target the walk follows.
+const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch', 'ln'])
+const BARE_NAME = /^[^/.]+$/u
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
@@ -207,7 +208,7 @@ async function everyRecipe({ reader, cap }: RecipeIo, r: Recipe, { lone }: Readi
   if (files?.length) {
     return bodies.filter(Boolean).join('\n')
   }
-  return !lone && !(await reader.exists(r.file)) ? undefined : null
+  return lone || (await reader.exists(r.file)) ? null : undefined
 }
 const MAKE_INCLUDE = /^[ \t]*(?:-include|sinclude|include)[ \t]+(?<paths>.+)$/u
 const WORDS = /\s+/u
@@ -391,8 +392,13 @@ function interpretedFiles(
   const interpreted = new Set<string>()
   const inModules = new Set<string>()
   const recipes = new Map<string, Recipe>()
+  const programs = new Set<string>()
   for (const [i, c] of runs.entries()) {
-    const operands = [scriptOperand(c)?.value, ...launcherScripts(c, runs)]
+    const program = scriptOperand(c)?.value
+    if (program !== undefined) {
+      programs.add(source(joinPath(c.cwd, program) ?? program))
+    }
+    const operands = [program, ...launcherScripts(c, runs)]
     for (const o of operands) {
       const p = o === undefined ? undefined : (joinPath(c.cwd, o) ?? o)
       if (unread(p)) {
@@ -413,8 +419,20 @@ function interpretedFiles(
       }
     }
   }
-  return { interpreted, inModules, recipes }
+  return { interpreted, inModules, recipes, programs }
 }
+// A shell looks for a script named without a slash on PATH too, which no reader can follow. A missing `source`
+// operand is the usual guard for an optional file, so only a shell's counts.
+// shortcut: a name with an extension is read as the file it spells, missing or not; report it too if PATH ever
+// holds such scripts.
+const lookedUp = (c: Call, path: string) =>
+  SHELLS.has(c.name) &&
+  c.argv.slice(1).some(({ value = '' }) => BARE_NAME.test(value) && joinPath(c.cwd, value) === path)
+// A write in a directory only the run knows is kept under the starting one: so is a run there.
+const maybeWritten = (script: Script, c: Call, start: string | undefined) =>
+  [scriptFileOf(c, start), execFileOf(c, start)].filter(
+    (p) => p !== undefined && script.unknown?.has(p) === true,
+  )
 async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptions | undefined) {
   const runs = commandsOf(script, opts)
   const source = (p: string) => {
@@ -446,21 +464,14 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
       stale.add(p)
     }
   }
-  // A shell looks for a script named without a slash on PATH too, which no reader can follow.
   const searched = new Set<string>()
   for (const [i, c] of runs.entries()) {
     const scriptFile = scriptFileOf(c, undefined)
-    // A missing `source` operand is the usual guard for an optional file, so only a shell's counts.
-    const bare =
-      SHELLS.has(c.name) &&
-      c.argv
-        .slice(1)
-        .some((a) => a.value?.includes('/') === false && joinPath(c.cwd, a.value) === scriptFile)
-    if (scriptFile !== undefined && bare) {
+    if (scriptFile !== undefined && lookedUp(c, scriptFile)) {
       searched.add(source(scriptFile))
     }
     const exec = execFileOf(c, undefined)
-    for (const p of [scriptFile, exec]) {
+    for (const p of [scriptFile, exec, ...maybeWritten(script, c, opts.cwd)]) {
       if (p !== undefined) {
         ran.add(p)
       }
@@ -476,7 +487,12 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   }
   // Each pass over every call runs for a long time on a long script; the loop gets the event loop back between.
   await tick()
-  const { interpreted, inModules, recipes } = interpretedFiles(runs, unread, source, runsAt)
+  const { interpreted, inModules, recipes, programs } = interpretedFiles(
+    runs,
+    unread,
+    source,
+    runsAt,
+  )
   const modules = new Set([...inModules].filter((p) => !interpreted.has(p)))
   const hidden = [...ran].filter(
     (p) => script.unknown?.has(p) === true || source(p).startsWith('/dev/'),
@@ -491,6 +507,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     hidden,
     stale,
     searched,
+    programs,
   }
 }
 // Each recipe's body into files; a file not on disk yet goes to missing, one over the cap to unread.
@@ -536,12 +553,12 @@ async function hasExtended(reader: FileReader, path: string) {
 async function runsAnother(
   reader: FileReader,
   path: string,
-  at: { present: boolean; interpreted: boolean; searched: boolean; written: boolean },
+  at: { present: boolean; program: boolean; searched: boolean; written: boolean },
 ) {
   if (at.present) {
-    return at.interpreted && (await isDir(reader, path))
+    return at.program && (await isDir(reader, path))
   }
-  return !at.written && (at.searched || (at.interpreted && (await hasExtended(reader, path))))
+  return !at.written && (at.searched || (at.program && (await hasExtended(reader, path))))
 }
 async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
@@ -555,6 +572,7 @@ async function fillScriptFiles(
     dirs: string[]
     stale: Set<string>
     searched: Set<string>
+    programs: Set<string>
   },
 ) {
   const unread: string[] = []
@@ -566,7 +584,7 @@ async function fillScriptFiles(
     const present = await io.reader.exists(path)
     const lookedUp = {
       present,
-      interpreted: sets.interpreted.has(path),
+      program: where.programs.has(path),
       searched: where.searched.has(path),
       written: where.writes?.has(path) === true,
     }
@@ -686,6 +704,7 @@ export async function readScriptFiles(
         dirs: calls.flatMap(writtenDirs),
         stale: found.stale,
         searched: found.searched,
+        programs: found.programs,
       },
     )
     await readRecipes({ reader, cap: fileCap }, recipes.values(), files, { lone, unread, missing })
