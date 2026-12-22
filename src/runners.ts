@@ -331,6 +331,8 @@ const tmuxRun = (words: Word[]): Piece[] => {
   // One operand is shell text; several are the argv tmux runs.
   return [piece(operands.length === 1 ? tmuxText(operands) : handedRaw(operands).text)]
 }
+// The `;` (or shell-escaped `\;`) closing a word as written.
+const TMUX_END = /\\?;(?=["']?$)/u
 // A tmux line: tmux's own options, then commands separated by `;` words.
 const tmuxPieces = (args: Word[]): Piece[] => {
   const { flags, operands } = tmuxFlags(args, 'cfLST')
@@ -338,9 +340,16 @@ const tmuxPieces = (args: Word[]): Piece[] => {
   const pieces: Piece[] = shell ? [{ text: tmuxText([shell]), base: undefined }] : []
   let line: Word[] = []
   for (const word of [...operands, undefined]) {
-    if (word && word.value !== ';') {
+    const value = word?.value
+    // A word ending in `;` ends the command too, unless tmux reads that `;` as escaped.
+    const ends = value === ';' || (value?.endsWith(';') === true && !value.endsWith('\\;'))
+    if (word && !ends) {
       line.push(word)
       continue
+    }
+    if (word && value !== undefined && value !== ';') {
+      const raw = word.raw.replace(TMUX_END, '')
+      line.push({ ...word, value: value.slice(0, -1), text: word.text.slice(0, -1), raw })
     }
     // A computed first word may hide options, so the command name is looked for further on.
     const at = line[0]?.value === undefined ? line.findIndex((a) => tmuxCommand(a.value)) : 0
