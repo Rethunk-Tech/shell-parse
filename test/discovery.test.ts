@@ -179,10 +179,22 @@ test('a run-time word keeps the known targets; an unknown target is unread', asy
     ['make -C $D ship', 'Makefile'],
     ['just $T', 'justfile'],
     ['npm run $T', 'package.json'],
-    ['pnpm $T', 'package.json'],
+    ['bun run "$T"', 'package.json'],
   ] as const) {
     const script = await runWith(command, memory(files))
     expect([command, unreadScripts(script)]).toEqual([command, [`/w/${name}`]])
+  }
+  // Without `run` an unknown word is a file or a binary; with it, a path is one.
+  for (const command of [
+    'bun $X/file.ts',
+    'bun $X',
+    'pnpm $X',
+    'yarn $X',
+    'bun run $X/file.ts',
+    'npm run "$X.sh"',
+  ]) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, []])
   }
 })
 

@@ -406,7 +406,8 @@ const npmTargets = (name: string, [head, ...rest]: string[]) => {
     const at = rest.findIndex(
       (w, k) => !(w.startsWith('-') || npmFlag(name, rest[k - 1] ?? '').valued),
     )
-    return at < 0 ? [] : [rest[at] ?? '']
+    const script = rest[at] ?? ''
+    return at < 0 || script.includes(`${DYN}/`) ? [] : [script]
   }
   if (lifecycle !== undefined) {
     return lifecycle
@@ -417,7 +418,9 @@ const npmTargets = (name: string, [head, ...rest]: string[]) => {
     }
     return NPM_LIFECYCLE.has(head) ? [head === 't' || head === 'tst' ? 'test' : head] : []
   }
-  return name === 'bun' && (BUN_COMMANDS.has(head) || head.includes('/') || head.includes('.'))
+  // Without `run`, a word only the run knows is a file or a binary.
+  return head.includes(DYN) ||
+    (name === 'bun' && (BUN_COMMANDS.has(head) || head.includes('/') || head.includes('.')))
     ? []
     : [head]
 }
@@ -442,10 +445,20 @@ const npmRecipes = (name: string, words: string[], dir: string): Recipe[] => {
         ),
       )
 }
-const ASSIGNED = /^[A-Za-z_][\w.-]*=/u
-// A word only the run knows reads as DYN; a variable assignment keeps its name.
-const runWord = ({ value, text }: { value?: string | undefined; text: string }) =>
-  value ?? `${ASSIGNED.exec(text)?.[0] ?? ''}${DYN}`
+const ASSIGNED = /^-{0,2}[A-Za-z_][\w.-]*=/u
+const EXPANSIONS = /\$\{[^}]*\}|\$\([^)]*\)|\$\w+/gu
+// A directory or a file ending in a word's literal part.
+const PATH_SHAPE = /\/|\.[A-Za-z]\w*$/u
+// A word only the run knows reads as DYN, a `/` after it when what is written shows a path; an assignment or
+// option keeps its name.
+const runWord = ({ value, text }: { value?: string | undefined; text: string }) => {
+  if (value !== undefined) {
+    return value
+  }
+  const name = ASSIGNED.exec(text)?.[0] ?? ''
+  const path = PATH_SHAPE.test(text.slice(name.length).replace(EXPANSIONS, ''))
+  return `${name}${DYN}${path ? '/' : ''}`
+}
 const RUNNER_FILES: Record<Runner, string> = {
   make: 'Makefile',
   just: 'justfile',
@@ -467,7 +480,12 @@ export const recipesOf = (call: Call, cwd: string | undefined): Recipe[] => {
   if (dir === undefined) {
     return []
   }
-  const found = runnerRecipes(call.name, call.argv.slice(1).map(runWord), dir)
+  // Only a package manager tells a script name from a path; make and just compare a target with DYN alone.
+  const words = call.argv
+    .slice(1)
+    .map(runWord)
+    .map((w) => (NPMS.has(call.name) || !w.endsWith(`${DYN}/`) ? w : w.slice(0, -1)))
+  const found = runnerRecipes(call.name, words, dir)
   // A directory or file only the run knows: the one here stands for it.
   const placed = found.map((r) => {
     if (!r.file.includes(DYN)) {
