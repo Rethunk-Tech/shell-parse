@@ -761,6 +761,8 @@ function* expand(w: W, ctx: Ctx, call: Call, first: Word | undefined): Walking {
         w.out.missing.add(nestedKey(a.script.text))
       }
     } else if (w.out.expanded > MAX_EXPANSIONS) {
+      // The body is not walked: the walk is cut.
+      w.script.nested.set(CALLS_CUT, undefined)
       return
     } else if (fn) {
       yield* callFunction(

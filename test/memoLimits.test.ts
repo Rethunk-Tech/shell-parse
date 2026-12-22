@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { type FileReader, scriptOfFiles } from '../src/readFiles.ts'
 import { commandsOf } from '../src/shell.ts'
-import type { Script } from '../src/shellNodes.ts'
+import { CALLS_CUT, type Script } from '../src/shellNodes.ts'
 import { parse } from './parse.ts'
 
 const WALK = { cwd: '/w', home: '/h' }
@@ -33,6 +33,15 @@ const read = async (command: string, files: Record<string, string> = {}): Promis
   return script
 }
 const walk = (s: Script) => commandsOf(s, WALK)
+
+test('a walk stopped at the expansion cap is marked cut', async () => {
+  const many = (name: string) => Array(16).fill(name).join('; ')
+  const s = await read(
+    `t(){ git "$1"; }; a(){ :; }; b(){ ${many('a')}; }; c(){ ${many('b')}; }; d(){ ${many('c')}; }; t status; d; d; d; t push`,
+  )
+  walk(s)
+  expect(s.nested.has(CALLS_CUT)).toBe(true)
+})
 
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {
