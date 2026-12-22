@@ -252,54 +252,89 @@ const fdPieces = (args: Word[]): Piece[] => {
   }
   return pieces
 }
-// tmux options and per-command flags that take a value, so it is not read as the shell command.
-const TMUX_VALUE_FLAG = new Set(['-c', '-e', '-F', '-n', '-s', '-t', '-x', '-y', '-N', '-l', '-T'])
-// run-shell's -d is a delay and new-session's -f its client flags, while `new-session -d` is a switch.
-const TMUX_VERB_VALUE_FLAG = new Map([
-  ['run-shell', '-d'],
-  ['run', '-d'],
-  ['new-session', '-f'],
-  ['new', '-f'],
-])
-const TMUX_BACKGROUND = /^-[A-Za-z]*b/u
-const TMUX_WAITS = new Set(['run-shell', 'run', 'if-shell', 'if'])
-const TMUX_RUNS = new Set([
-  'new-session',
-  'new',
-  'new-window',
-  'neww',
-  'split-window',
-  'splitw',
-  'run-shell',
-  'run',
-  'respawn-pane',
-  'respawnp',
-  'respawn-window',
-  'respawnw',
-  'send-keys',
-  'send',
-  'if-shell',
-  'if',
-])
-// A tmux command that starts a shell command, or types text into one: the words after its flags.
-const tmuxPieces = (args: Word[]): Piece[] => {
-  const at = args.findIndex((a) => TMUX_RUNS.has(a.value ?? ''))
-  if (at < 0) {
+// The tmux commands that start a shell command or type into one, each with its alias and the flag letters that take
+// a value; every other letter is a switch.
+const TMUX_COMMANDS = [
+  ['new-session', 'new', 'cefFnstxy'],
+  ['new-window', 'neww', 'ceFnt'],
+  ['split-window', 'splitw', 'BceFlmpRsStT'],
+  ['run-shell', 'run', 'cdnt'],
+  ['respawn-pane', 'respawnp', 'cet'],
+  ['respawn-window', 'respawnw', 'cet'],
+  ['send-keys', 'send', 'cNt'],
+  ['if-shell', 'if', 't'],
+  ['display-popup', 'popup', 'bcdehsStTwxy'],
+  ['pipe-pane', 'pipep', 't'],
+] as const
+const tmuxCommand = (word: string | undefined) =>
+  TMUX_COMMANDS.find(([name, alias]) => word === name || word === alias)
+// Flags up to the first operand, as getopt reads them: a value letter takes the rest of its word or the next one.
+const tmuxFlags = (words: Word[], values: string) => {
+  let i = 0
+  const flags = new Map<string, Word | undefined>()
+  while ((words[i]?.value?.length ?? 0) > 1 && words[i]?.value?.startsWith('-')) {
+    const v = words[i]?.value ?? ''
+    i += 1
+    if (v === '--') {
+      break
+    }
+    for (let k = 1; k < v.length; k += 1) {
+      const c = v.charAt(k)
+      if (values.includes(c)) {
+        const next = k === v.length - 1
+        flags.set(c, next ? words[i] : undefined)
+        i += Number(next)
+        break
+      }
+      flags.set(c, undefined)
+    }
+  }
+  return { flags, operands: words.slice(i) }
+}
+const tmuxText = (words: Word[]) => words.map((a) => a.value ?? a.raw).join(' ')
+// One command of a tmux line, from its name on.
+const tmuxRun = (words: Word[]): Piece[] => {
+  const command = tmuxCommand(words[0]?.value)
+  if (!command) {
     return []
   }
-  const verb = args[at]?.value ?? ''
-  const own = TMUX_VERB_VALUE_FLAG.get(verb)
-  const words = args.slice(at + 1).filter((a, i, rest) => {
-    const v = a.value ?? ''
-    const prev = rest[i - 1]?.value ?? ''
-    return !(v.startsWith('-') || TMUX_VALUE_FLAG.has(prev) || prev === own)
-  })
+  const [name, , values] = command
+  const { flags, operands } = tmuxFlags(words.slice(1), values)
   // run-shell and if-shell hold the client until the command ends, unless -b; the rest start detached.
-  const waits =
-    TMUX_WAITS.has(verb) && !args.slice(at + 1).some((a) => TMUX_BACKGROUND.test(a.value ?? ''))
-  return words.length === 0
-    ? []
-    : [{ text: words.map((a) => a.value ?? a.raw).join(' '), base: undefined, background: !waits }]
+  const background = !(name === 'run-shell' || name === 'if-shell') || flags.has('b')
+  const piece = (text: string): Piece => ({ text, base: undefined, background })
+  if (operands.length === 0) {
+    return []
+  }
+  if (name === 'send-keys') {
+    return [piece(tmuxText(operands))]
+  }
+  if (name === 'if-shell') {
+    // A shell condition (a format with -F), then tmux command lines.
+    const [condition, ...then] = operands
+    const shell = flags.has('F') || !condition ? [] : [piece(tmuxText([condition]))]
+    return [...shell, ...then.map((w) => piece(`tmux ${tmuxText([w])}`))]
+  }
+  // One operand is shell text; several are the argv tmux runs.
+  return [piece(operands.length === 1 ? tmuxText(operands) : handedRaw(operands).text)]
+}
+// A tmux line: tmux's own options, then commands separated by `;` words.
+const tmuxPieces = (args: Word[]): Piece[] => {
+  const { flags, operands } = tmuxFlags(args, 'cfLST')
+  const shell = flags.get('c')
+  const pieces: Piece[] = shell ? [{ text: tmuxText([shell]), base: undefined }] : []
+  let line: Word[] = []
+  for (const word of [...operands, undefined]) {
+    if (word && word.value !== ';') {
+      line.push(word)
+      continue
+    }
+    // A computed first word may hide options, so the command name is looked for further on.
+    const at = line[0]?.value === undefined ? line.findIndex((a) => tmuxCommand(a.value)) : 0
+    pieces.push(...tmuxRun(line.slice(Math.max(at, 0))))
+    line = []
+  }
+  return pieces
 }
 const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'fish') {
@@ -309,6 +344,9 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
   }
   if (call.name === 'tmux') {
     return tmuxPieces(args)
+  }
+  if (call.name === 'su' || call.name === 'runuser') {
+    return suScripts(args)
   }
   if (call.name === 'nix-shell') {
     return optionValue(args, new Set(['--run', '--command']))
@@ -454,8 +492,6 @@ export const runnerPieces = (call: Call): Piece[] => {
     if (handler && handler.value !== '-' && signals.length > 0) {
       pieces.push(handler.script)
     }
-  } else if (call.name === 'su' || call.name === 'runuser') {
-    pieces.push(...suScripts(args))
   } else if (call.name === 'flock') {
     pieces.push(...optionValue(args, new Set(['-c', '--command'])))
   } else if (call.name === 'script') {

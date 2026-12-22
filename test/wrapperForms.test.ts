@@ -60,6 +60,21 @@ test('fd ends a cluster at a value letter and runs every -x group', () => {
   expect(argv('fd a -Hxrm')).toContain('rm')
 })
 
+test('tmux reads each command of its line, with that command own flags', () => {
+  for (const c of [
+    "tmux ls \\; new-window 'git push'",
+    "tmux send-keys -l 'git push' \\; kill-server",
+    'tmux new-session -d git push',
+    "tmux -L s display-popup -E -w 80% 'git push'",
+    "tmux pipe-pane -t 1 -o 'git push'",
+    'tmux if-shell true "new-window \'git push\'"',
+    "tmux -c 'git push'",
+  ]) {
+    expect([c, argv(c).filter((a) => a === 'git push')]).toEqual([c, ['git push']])
+  }
+  expect(argv('tmux new -d git push -f origin main')).toContain('git push -f origin main')
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])
