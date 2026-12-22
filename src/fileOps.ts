@@ -86,6 +86,12 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
       return
     }
     if (!append) {
+      // A truncation starts the file over, so the appends after it apply again.
+      for (const key of APPENDED.get(script) ?? []) {
+        if (key.startsWith(`${path}\u0000`)) {
+          APPENDED.get(script)?.delete(key)
+        }
+      }
       files.set(path, text)
       unknown.delete(path)
       return
