@@ -623,15 +623,25 @@ const pwshPieces = (args: Word[]): Piece[] => {
   }
   return [{ text: rest.map((a) => a.value ?? a.raw).join(' '), base: undefined }]
 }
+// Words after `--` replace every -x (a cargo command) and -s (a shell line).
+const cargoWatchPieces = (args: Word[]): Piece[] => {
+  const dashes = args.findIndex((a) => a.value === '--')
+  if (dashes >= 0) {
+    return [handedRaw(args.slice(dashes + 1))]
+  }
+  const cargo = optionValue(args, new Set(['-x', '--exec']))
+  return [
+    ...cargo.map(({ text }) => ({ text: `cargo ${text}`, base: undefined })),
+    ...optionValue(args, new Set(['-s', '--shell'])),
+  ]
+}
 const COMMAND_PIECES = new Map<string, (args: Word[]) => Piece[]>([
   ['concurrently', concurrentlyPieces],
   ['csh', cshPieces],
   ['tcsh', cshPieces],
   ['pwsh', pwshPieces],
-  [
-    'cargo',
-    (args) => (args[0]?.value === 'watch' ? optionValue(args, new Set(['-s', '--shell'])) : []),
-  ],
+  ['cargo', (args) => (args[0]?.value === 'watch' ? cargoWatchPieces(args.slice(1)) : [])],
+  ['cargo-watch', (args) => cargoWatchPieces(args[0]?.value === 'watch' ? args.slice(1) : args)],
   ['nu', (args) => optionValue(args, new Set(['-c', '--commands', '-e', '--execute']))],
   ['pnpm', pnpmDlxPieces],
   ['sg', sgPieces],
