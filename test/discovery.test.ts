@@ -201,6 +201,14 @@ test('a chain of prerequisites past the depth limit is unread', async () => {
   }
 })
 
+test('.DEFAULT_GOAL names the target a bare make runs', async () => {
+  const makefile = 'a:\n\techo a\n.DEFAULT_GOAL := ship\nship:\n\tgit push\n'
+  const script = await runWith('make', memory({ '/w/Makefile': makefile }))
+  expect(script.files?.get('/w/Makefile#')).toBe('git push')
+  const computed = await runWith('make', memory({ '/w/Makefile': '.DEFAULT_GOAL = $(G)\na:\n' }))
+  expect(unreadScripts(computed)).toEqual(['/w/Makefile'])
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

@@ -167,6 +167,7 @@ const topLevelShells = (text: string, vars: ReadonlyMap<string, string>) =>
       ...[MAKE_BANG.exec(line)?.groups?.cmd].filter((cmd) => cmd !== undefined),
     ])
     .map((cmd) => makeLine(cmd, { vars, target: '', deps: [] }))
+const MAKE_GOAL = /^\.DEFAULT_GOAL[ \t]*(?::{0,3}|\?)=[ \t]*([^#\n]*)/gmu
 // A rule line's names and prerequisites, with the recipe line that follows a `;`.
 const headerRule = (
   header: Record<string, string | undefined>,
@@ -220,7 +221,8 @@ const makeRules = (text: string, overrides: readonly string[]) => {
       open = undefined
     }
   }
-  return { rules, pre: topLevelShells(text, vars) }
+  const goals = [...text.matchAll(MAKE_GOAL)].map((m) => expandVars(m[1] ?? '', vars).trim())
+  return { rules, pre: topLevelShells(text, vars), goals }
 }
 
 const JUST_NAME = /^@?(?<name>[A-Za-z_][\w-]*)/u
@@ -264,6 +266,7 @@ const justRules = (text: string) => {
       return { ...r, lines: readable ? r.lines.map(justLine) : [] }
     }),
     pre: [] as string[],
+    goals: [] as string[],
   }
 }
 
@@ -347,17 +350,21 @@ export const recipeBody = (
   if (runner === 'npm') {
     return npmBody(source, target)
   }
-  const { rules, pre } = runner === 'make' ? makeRules(source, overrides) : justRules(source)
+  const { rules, pre, goals } = runner === 'make' ? makeRules(source, overrides) : justRules(source)
   const first = rules.find(
     (r) => !((r.names[0] ?? '.').startsWith('.') || r.names[0]?.includes('%')),
   )
-  const wanted = target === '' ? first?.names[0] : target
   const index = indexRules(rules)
   if (target !== '' && rulesFor(index, target).length === 0) {
     return null
   }
+  // Every value .DEFAULT_GOAL is given: which one holds is not known.
+  const bare = goals.length > 0 ? goals : (first?.names.slice(0, 1) ?? [])
+  if (target === '' && goals.some((g) => rulesFor(index, g).length === 0)) {
+    return false
+  }
   const walk: Walk = { index, seen: new Set(), cut: false }
-  const lines = wanted === undefined ? [] : ruleBody(walk, wanted, 0)
+  const lines = (target === '' ? bare : [target]).flatMap((t) => ruleBody(walk, t, 0))
   if (walk.cut) {
     return false
   }
