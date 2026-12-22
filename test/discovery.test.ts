@@ -193,6 +193,14 @@ test('order-only prerequisites run, and stay out of $^', async () => {
   expect(script.files?.get('/w/Makefile#ship')).toBe('echo a\necho b\necho a')
 })
 
+test('a chain of prerequisites past the depth limit is unread', async () => {
+  const chain = Array.from({ length: 10 }, (_, i) => `t${i}: t${i + 1}\n`).join('')
+  for (const command of ['make t0', 'make']) {
+    const script = await runWith(command, memory({ '/w/Makefile': `${chain}t10:\n\tgit push\n` }))
+    expect([command, unreadScripts(script)]).toEqual([command, ['/w/Makefile']])
+  }
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

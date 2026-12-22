@@ -271,7 +271,7 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
     return null
   }
   const body = recipeBody(r.runner, source, r.target, r.vars)
-  return body === null && r.named && onDisk ? null : (body ?? '')
+  return body === false || (body === null && r.named && onDisk) ? null : (body ?? '')
 }
 // The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.
 function interpretedFiles(

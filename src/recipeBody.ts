@@ -315,26 +315,29 @@ const rulesFor = ({ rules, named, patterns }: Index, target: string): Rule[] =>
         : [{ ...r, deps: r.deps.map(stemmed), orderOnly: r.orderOnly.map(stemmed) }]
     })
 
-// The target's own lines after those of its prerequisites, each once.
-const ruleBody = (index: Index, target: string, seen: Set<string>, depth: number): string[] => {
-  if (seen.has(target) || depth > DEPTH) {
-    return []
-  }
-  const found = rulesFor(index, target)
+type Walk = { index: Index; seen: Set<string>; cut: boolean }
+// The target's own lines after those of its prerequisites, each once; `cut` is set past the depth limit.
+const ruleBody = (walk: Walk, target: string, depth: number): string[] => {
+  const found = walk.seen.has(target) ? [] : rulesFor(walk.index, target)
   if (found.length === 0) {
     return []
   }
-  seen.add(target)
+  if (depth > DEPTH) {
+    walk.cut = true
+    return []
+  }
+  walk.seen.add(target)
   return [
     ...found.flatMap((rule) =>
-      [...rule.deps, ...rule.orderOnly].flatMap((d) => ruleBody(index, d, seen, depth + 1)),
+      [...rule.deps, ...rule.orderOnly].flatMap((d) => ruleBody(walk, d, depth + 1)),
     ),
     ...found.flatMap((rule) => rule.lines.map((l) => rule.render(l, target, rule))),
   ]
 }
 
 // `overrides` names the make variables the command line sets (`*` for -e), which beat the Makefile's own.
-// Null when the source holds no script or rule for a target that is given.
+// Null when the source holds no script or rule for a target that is given, false when it could not be followed
+// to its end.
 export const recipeBody = (
   runner: Runner,
   source: string,
@@ -353,6 +356,10 @@ export const recipeBody = (
   if (target !== '' && rulesFor(index, target).length === 0) {
     return null
   }
-  const lines = wanted === undefined ? [] : ruleBody(index, wanted, new Set(), 0)
+  const walk: Walk = { index, seen: new Set(), cut: false }
+  const lines = wanted === undefined ? [] : ruleBody(walk, wanted, 0)
+  if (walk.cut) {
+    return false
+  }
   return lines.length > 0 ? [...pre, ...lines].join('\n') : undefined
 }
