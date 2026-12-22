@@ -19,7 +19,7 @@ import {
   withText,
 } from './outputWords.ts'
 import { gitVerb } from './shellCall.ts'
-import { type Call, type Word, writesRedirect } from './shellNodes.ts'
+import { type Call, DYN, type Word, writesRedirect } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
 
 // Commands that write every path they name.
@@ -319,6 +319,27 @@ const loopCode = (args: Words) => {
   const code = i >= 0 ? args[i + 1] : undefined
   return code === undefined ? args : [code]
 }
+// find's options that come before its starting points; -D takes the next word.
+const FIND_GLOBAL = /^(?:-[HLP]|-O\d*|-D|--)$/u
+const FIND_EXPRESSION = /^(?:-.|[(!,)])/u
+// What -delete removes lies under the starting points (`.` with none). -files0-from reads them from a file.
+const findDeletes = (args: Words): Words => {
+  const action = args.find((a) => a.value === '-delete')
+  if (action === undefined) {
+    return []
+  }
+  if (args.some((a) => a.value === '-files0-from')) {
+    return [{ ...withText(action, DYN), value: undefined }]
+  }
+  let i = 0
+  while (FIND_GLOBAL.test(args[i]?.value ?? '')) {
+    i += args[i]?.value === '-D' ? 2 : 1
+  }
+  const rest = args.slice(i)
+  const end = rest.findIndex((a) => FIND_EXPRESSION.test(a.value ?? ''))
+  const starts = rest.slice(0, end < 0 ? undefined : end)
+  return starts.length === 0 ? [withText(action, '.')] : starts
+}
 /** The words of a call's arguments that name or feed what it writes. */
 export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)
@@ -348,9 +369,11 @@ export const argWriteWords = (c: Call): Words => {
     return flagValues(args, GH_DIR).map(inside).concat(ghDefaultDir(c, args))
   }
   if (c.name === 'find') {
-    return args.flatMap((a, i) =>
-      FIND_WRITE.test(a.value ?? '') && args[i + 1] ? [args[i + 1] as Word] : [],
-    )
+    return args
+      .flatMap((a, i) =>
+        FIND_WRITE.test(a.value ?? '') && args[i + 1] ? [args[i + 1] as Word] : [],
+      )
+      .concat(findDeletes(args))
   }
   // An interpreter's inline code can write any file it names, so its own words count.
   if (opaqueWriter(c)) {
