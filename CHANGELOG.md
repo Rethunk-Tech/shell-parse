@@ -25,6 +25,8 @@
 - Unquoted heredoc bodies, brace ranges and `printf` escapes expand as bash expands them.
 - A value is the one that surely holds: `return`, `break` and `continue` end a path, a failed `||` or `if` side leaves nothing behind, and a function's prefix assignments, `shift` and `set` end with it.
 - A sourced file takes the words it is given, and `$N` past an unquoted unknown word is unknown.
+- A shell run by `bash -c`, `ssh localhost`, `su -c` or `flock -c` reads the stdin of that call; `shopt -s nocasematch` and zsh's `${(L)x}`, `${x:l}` and `${${x}}` are allowed for.
+- Two walks at once of one kept parse tree no longer mix their function calls.
 - Namerefs, `declare -i/-l/-u`, `export "$NAME=x"`, quoted globs, `${x:-''}` and empty array elements read as bash reads them; what cannot be known is unknown, not stale.
 - Makefiles, justfiles and package scripts: globs and skipped includes, several `-f` files, conditional lines, order-only prerequisites, `.DEFAULT_GOAL`, just `&&` dependencies and aliases are read, a recipe runs in the directory its runner uses, and what cannot be read is reported unread.
 - npm, pnpm, yarn and bun value options, `exec` forms, `restart` and multi-package selectors are read.
