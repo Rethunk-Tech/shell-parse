@@ -97,6 +97,82 @@ const unsure = (script: Script, call: Call, own: Redirect[], into: Redirect) =>
   call.stdinArgs ||
   (!own.includes(into) && ((call.loop && call.bounded !== true) || branches(script)))
 const otherWrite = (r: Redirect) => writesRedirect(r) && !onStdout(r) && r.op !== '<>'
+const TARGET_DIR = /^(?:-[a-zA-Z]*?t|--target-directory=?)(?<dir>.*)$/u
+// A destination spelled as a directory holds only what lands in it.
+const AS_DIR = /(?:\/|^\.|\/\.)$/u
+// The letters after one of these in a cluster are its value.
+const VALUED_LETTER = /[St]/u
+// The operands and the flags that change where a copy lands, or whether it does.
+const copierArgs = (words: Word[]) => {
+  const out = { operands: [] as Word[], into: undefined as Word | undefined, flags: '' }
+  let ended = false
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i] as Word
+    const v = word.value ?? ''
+    if (ended || !v.startsWith('-') || v === '-') {
+      out.operands.push(word)
+      continue
+    }
+    const dir = TARGET_DIR.exec(v)?.groups?.dir
+    if (v === '--') {
+      ended = true
+    } else if (v === '-S' || v === '--suffix') {
+      i += 1
+    } else if (v.startsWith('--')) {
+      out.flags += LONG_FLAGS.find(([long]) => v.startsWith(long))?.[1] ?? ''
+    } else {
+      out.flags += v.slice(1).split(VALUED_LETTER)[0]
+    }
+    if (dir === '') {
+      i += 1
+      out.into = words[i]
+    } else if (dir !== undefined) {
+      out.into = { ...word, value: dir }
+    }
+  }
+  return out
+}
+const LONG_FLAGS = [
+  ['--no-clobber', 'n'],
+  ['--update', 'u'],
+  ['--force', 'f'],
+  ['--symbolic', 's'],
+  ['--no-target-directory', 'T'],
+] as const
+// Paths a link joins: a write through either is seen under the other.
+const LINKS = new WeakMap<Script, Map<string, Set<string>>>()
+// `destination\0source` of copies of an unread source that was rewritten afterwards.
+const STALE = new WeakMap<Script, Set<string>>()
+// Whether each cp, mv or ln call site found its destination already on record, as it did the first time.
+const OVER = new WeakMap<Script, Map<string, boolean>>()
+const kept = <K, V>(map: WeakMap<Script, Map<K, V>>, script: Script) => {
+  const found = map.get(script) ?? new Map<K, V>()
+  map.set(script, found)
+  return found
+}
+// A replaced path is joined to nothing, so writes through it stay in it.
+const unlink = (script: Script, path: string) => {
+  const links = LINKS.get(script)
+  for (const other of links?.get(path) ?? []) {
+    links?.get(other)?.delete(path)
+  }
+  links?.delete(path)
+}
+const link = (script: Script, a: string, b: string) => {
+  const links = kept(LINKS, script)
+  links.set(a, (links.get(a) ?? new Set()).add(b))
+  links.set(b, (links.get(b) ?? new Set()).add(a))
+}
+// The other paths a write to this one reaches: copies still to be read from it, and links.
+const alsoHolding = (script: Script, copies: Map<string, string>, path: string) => {
+  const unread = [...copies].flatMap(([to, from]) => (from === path ? [to] : []))
+  for (const to of unread) {
+    STALE.set(script, (STALE.get(script) ?? new Set()).add(`${to}\u0000${path}`))
+  }
+  return [...unread, ...(LINKS.get(script)?.get(path) ?? [])]
+}
+// cp and mv with -n or -u may leave the destination as it was, and so does ln without -f.
+const KEEPS = /[nu]/u
 // What a call's `> file` leaves in the file, when the call is one whose output is written out.
 const redirected = (call: Call, args: Word[], fed: Piece | undefined, ownInput: boolean) => {
   // A redirect with no command (`> file`) writes nothing, so the file is empty.
@@ -112,11 +188,8 @@ const redirected = (call: Call, args: Word[], fed: Piece | undefined, ownInput: 
   }
   return args.length === 0 ? decode64(fed?.text ?? '') : undefined
 }
-export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
-  // Defining a function runs nothing: a call to it records what it writes.
-  if (ctx.defining) {
-    return
-  }
+// The script's record of its files, as one call changes it.
+const tableOf = (w: W, call: Call) => {
   const { script } = w
   script.files = script.files ?? new Map<string, string>()
   script.unknown = script.unknown ?? new Set<string>()
@@ -129,12 +202,21 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     const path = word?.value === undefined ? undefined : joinPath(dir, word.value)
     return path?.startsWith('/') === true ? path : undefined
   }
+  const forget = (path: string) => {
+    noteRead(script, path)
+    copies.delete(path)
+    files.delete(path)
+    unknown.add(path)
+  }
   const set = (path: string | undefined, text: string | undefined, append = false, nth = 0) => {
     if (path === undefined) {
       return
     }
     noteRead(script, path)
     copies.delete(path)
+    for (const other of alsoHolding(script, copies, path)) {
+      forget(other)
+    }
     const before = files.get(path)
     // A body only the run knows leaves the file unknown.
     if (text === undefined || text.includes(DYN)) {
@@ -168,7 +250,9 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     if (from !== undefined) {
       noteRead(script, from)
     }
-    if (from !== undefined && files.has(from)) {
+    if (from !== undefined && STALE.get(script)?.has(`${to}\u0000${from}`)) {
+      set(to, undefined)
+    } else if (from !== undefined && files.has(from)) {
       set(to, files.get(from))
     } else if (from === undefined || unknown.has(from)) {
       set(to, undefined)
@@ -178,53 +262,104 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
       copies.set(to, from)
     }
   }
-  // What the call's redirects leave behind. Its stdout goes to its own last stdout redirect, else to the one a
-  // compound around it opened; every other file a redirect opened is emptied or holds what only the run knows.
-  const writeOut = (text: () => string | undefined) => {
-    // A call with no words has no output for an enclosing compound's redirect: only its own empties a file.
-    const reach = call.argv.length === 0 ? own : call.redirects
-    const last = own.findLast(onStdout)
-    const outer = reach.filter((r) => !own.includes(r) && stdoutRedirect(r))
-    // Two around it cannot be told apart from here: which is nearer is not on record.
-    const into = last ?? (outer.length === 1 ? outer[0] : undefined)
-    for (const r of emptied(reach, own, into)) {
-      set(abs(r.target), '')
-    }
-    if (into !== undefined && stdoutRedirect(into)) {
-      const nth = OPENINGS.get(into) ?? 0
-      OPENINGS.set(into, nth + 1)
-      const body = unsure(script, call, own, into) ? undefined : text()
-      set(abs(into.target), body, appending(into) || nth > 0, nth)
-    } else {
-      // A copy of another descriptor, or two compounds around the call: where it goes is not known.
-      for (const r of outer) {
-        set(abs(r.target), undefined)
-      }
-    }
-    for (const r of reach.filter(otherWrite)) {
-      const path = abs(r.target)
-      set(path?.startsWith('/dev/') === true ? undefined : path, undefined)
+  return { script, files, unknown, copies, abs, set, copy }
+}
+type Table = ReturnType<typeof tableOf>
+// What the call's redirects leave behind. Its stdout goes to its own last stdout redirect, else to the one a
+// compound around it opened; every other file a redirect opened is emptied or holds what only the run knows.
+const writeOut = (
+  { script, abs, set }: Table,
+  call: Call,
+  own: Redirect[],
+  text: () => string | undefined,
+) => {
+  // A call with no words has no output for an enclosing compound's redirect: only its own empties a file.
+  const reach = call.argv.length === 0 ? own : call.redirects
+  const last = own.findLast(onStdout)
+  const outer = reach.filter((r) => !own.includes(r) && stdoutRedirect(r))
+  // Two around it cannot be told apart from here: which is nearer is not on record.
+  const into = last ?? (outer.length === 1 ? outer[0] : undefined)
+  for (const r of emptied(reach, own, into)) {
+    set(abs(r.target), '')
+  }
+  if (into !== undefined && stdoutRedirect(into)) {
+    const nth = OPENINGS.get(into) ?? 0
+    OPENINGS.set(into, nth + 1)
+    const body = unsure(script, call, own, into) ? undefined : text()
+    set(abs(into.target), body, appending(into) || nth > 0, nth)
+  } else {
+    // A copy of another descriptor, or two compounds around the call: where it goes is not known.
+    for (const r of outer) {
+      set(abs(r.target), undefined)
     }
   }
+  for (const r of reach.filter(otherWrite)) {
+    const path = abs(r.target)
+    set(path?.startsWith('/dev/') === true ? undefined : path, undefined)
+  }
+}
+// One source landing on one destination of a cp, mv or ln.
+const land = (t: Table, call: Call, flags: string, [from, to]: [Word, string]) => {
+  const seen = kept(OVER, t.script)
+  const site = `${to}\u0000${call.start ?? -1}`
+  const over = seen.get(site) ?? (t.files.has(to) || t.unknown.has(to) || t.copies.has(to))
+  seen.set(site, over)
+  const ln = call.name === 'ln'
+  // A symbolic link's relative target starts at the link's own directory.
+  const source =
+    ln && flags.includes('s') && from.value !== undefined
+      ? joinPath(to.slice(0, to.lastIndexOf('/') + 1), from.value)
+      : t.abs(from)
+  if (call.name !== 'cp') {
+    unlink(t.script, to)
+  }
+  if (over && (KEEPS.test(flags) || (ln && !flags.includes('f')))) {
+    t.set(to, undefined)
+    return
+  }
+  t.copy(source, to)
+  if (ln && source !== undefined) {
+    link(t.script, source, to)
+  }
+}
+const copyFiles = (t: Table, call: Call) => {
+  const { operands, into, flags } = copierArgs(call.argv.slice(1))
+  const alone = call.name === 'ln' && operands.length === 1 && into === undefined
+  const dest = into ?? (alone ? undefined : operands.at(-1))
+  const sources = into === undefined && !alone ? operands.slice(0, -1) : operands
+  const dir = alone ? t.abs({ ...(operands[0] as Word), value: '.' }) : t.abs(dest)
+  if (dir === undefined) {
+    return
+  }
+  const inside = into !== undefined || alone || sources.length > 1 || AS_DIR.test(dest?.value ?? '')
+  for (const from of sources) {
+    const under = joinPath(dir, nameOf(from))
+    // With two operands the destination is a file or a directory: record both readings.
+    for (const to of [inside ? undefined : dir, flags.includes('T') ? undefined : under]) {
+      if (to !== undefined) {
+        land(t, call, flags, [from, to])
+      }
+    }
+  }
+}
+export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
+  // Defining a function runs nothing: a call to it records what it writes.
+  if (ctx.defining) {
+    return
+  }
+  const t = tableOf(w, call)
   const input = own.findLast(onStdin)
   const fed = input ? input.body : ctx.stdin
   const args = call.argv.slice(1).filter((a) => !(a.value ?? '').startsWith('-'))
-  if (COPIERS.has(call.name) && args.length >= 2) {
-    // With more than two operands the last is a directory, and each source lands in it under its own name.
-    const dir = abs(args.at(-1))
-    for (const a of args.slice(0, -1)) {
-      const to = args.length === 2 || dir === undefined ? dir : joinPath(dir, nameOf(a))
-      if (to !== undefined) {
-        copy(abs(a), to)
-      }
-    }
+  if (COPIERS.has(call.name)) {
+    copyFiles(t, call)
   } else if (call.name === 'tee') {
     const append = call.argv.some((a) => teeAppends(a.value ?? ''))
     for (const a of args) {
-      set(abs(a), fed?.text, append)
+      t.set(t.abs(a), fed?.text, append)
     }
-    writeOut(() => fed?.text)
+    writeOut(t, call, own, () => fed?.text)
   } else {
-    writeOut(() => redirected(call, args, fed, input !== undefined))
+    writeOut(t, call, own, () => redirected(call, args, fed, input !== undefined))
   }
 }

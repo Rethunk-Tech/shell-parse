@@ -71,6 +71,32 @@ test('the last redirect of a descriptor is the one that counts', () => {
   }
 })
 
+test('cp, mv and ln record the file where it lands', () => {
+  const src = 'echo hi > e.sh; '
+  for (const c of [
+    'cp e.sh d/',
+    'cp e.sh d',
+    'mv -t d e.sh',
+    'cp --target-directory=d e.sh',
+    'cp -rt d e.sh',
+    'ln -s ../e.sh d/e.sh',
+  ]) {
+    expect([c, after(src + c, '/s/d/e.sh')]).toEqual([c, 'hi\n'])
+  }
+  expect(after(`${src}cp -S .bak e.sh f`)).toBe('hi\n')
+  for (const c of [
+    'echo a > f; echo b > g; cp -n g f',
+    'echo a > f; echo b > g; mv -u g f',
+    'echo a > f; echo b > g; ln g f',
+    'cp disk f; echo ok > disk',
+    'echo a > g; ln -s g f; echo b > g',
+    'echo a > g; ln g f; echo b >> g',
+  ]) {
+    expect([c, after(c)]).toEqual([c, '?'])
+  }
+  expect(after('echo a > g; ln -s g f; echo b > f', '/s/g')).toBe('?')
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',
