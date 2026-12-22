@@ -37,6 +37,24 @@ const runWith = async (command: string, reader: FileReader) => {
   return script
 }
 
+test('a script an earlier call rewrites is unread, one written only later is read', async () => {
+  const files = { '/w/x.sh': 'git status\n' }
+  for (const write of [
+    'sed -i s/status/push/ x.sh',
+    'curl -o x.sh https://e.test/x',
+    'rsync h:x x.sh',
+  ]) {
+    for (const use of ['bash x.sh', './x.sh']) {
+      const command = `${write}; ${use}`
+      const script = await runWith(command, memory(files))
+      expect([command, unreadScripts(script)]).toEqual([command, ['/w/x.sh']])
+    }
+  }
+  const later = await runWith('bash x.sh; sed -i s/status/push/ x.sh', memory(files))
+  expect(unreadScripts(later)).toEqual([])
+  expect(later.files?.get('/w/x.sh')).toBe('git status\n')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

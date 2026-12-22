@@ -208,22 +208,25 @@ function interpretedFiles(
   runs: Call[],
   unread: (p: string | undefined) => p is string,
   source: (p: string) => string,
+  runsAt: (p: string, call: number) => void,
 ) {
   const interpreted = new Set<string>()
   const inModules = new Set<string>()
   const recipes = new Map<string, Recipe>()
-  for (const c of runs) {
+  for (const [i, c] of runs.entries()) {
     const operands = [scriptOperand(c)?.value, ...launcherScripts(c, runs)]
     for (const o of operands) {
       const p = o === undefined ? undefined : (joinPath(c.cwd, o) ?? o)
       if (unread(p)) {
         interpreted.add(source(p))
+        runsAt(source(p), i)
       }
     }
     for (const m of pythonModuleFiles(c)) {
       const p = joinPath(c.cwd, m) ?? m
       if (unread(p)) {
         inModules.add(source(p))
+        runsAt(source(p), i)
       }
     }
     for (const r of recipesOf(c, undefined)) {
@@ -234,7 +237,7 @@ function interpretedFiles(
   }
   return { interpreted, inModules, recipes }
 }
-async function unreadFiles(script: Script, opts: WalkOptions) {
+async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptions | undefined) {
   const runs = commandsOf(script, opts)
   const source = (p: string) => {
     let at = p
@@ -250,7 +253,22 @@ async function unreadFiles(script: Script, opts: WalkOptions) {
   const ran = new Set<string>()
   const wanted = new Set<string>()
   const named = new Set<string>()
-  for (const c of runs) {
+  const firstWrite = new Map<string, number>()
+  for (const [i, c] of runs.entries()) {
+    for (const p of namedWrittenBy([c], writes)) {
+      if (!firstWrite.has(p)) {
+        firstWrite.set(p, i)
+      }
+    }
+  }
+  // The files a call runs after an earlier one writes them: what is on disk is not what runs.
+  const stale = new Set<string>()
+  const runsAt = (p: string, call: number) => {
+    if ((firstWrite.get(p) ?? call) < call) {
+      stale.add(p)
+    }
+  }
+  for (const [i, c] of runs.entries()) {
     const scriptFile = scriptFileOf(c, undefined)
     const exec = execFileOf(c, undefined)
     for (const p of [scriptFile, exec]) {
@@ -260,14 +278,16 @@ async function unreadFiles(script: Script, opts: WalkOptions) {
     }
     if (unread(scriptFile)) {
       wanted.add(source(scriptFile))
+      runsAt(source(scriptFile), i)
     }
     if (unread(exec)) {
       named.add(source(exec))
+      runsAt(source(exec), i)
     }
   }
   // Each pass over every call runs for a long time on a long script; the loop gets the event loop back between.
   await tick()
-  const { interpreted, inModules, recipes } = interpretedFiles(runs, unread, source)
+  const { interpreted, inModules, recipes } = interpretedFiles(runs, unread, source, runsAt)
   const modules = new Set([...inModules].filter((p) => !interpreted.has(p)))
   const hidden = [...ran].filter(
     (p) => script.unknown?.has(p) === true || source(p).startsWith('/dev/'),
@@ -280,6 +300,7 @@ async function unreadFiles(script: Script, opts: WalkOptions) {
     interpreted: new Set([...interpreted, ...modules]),
     modules,
     hidden,
+    stale,
   }
 }
 // Each recipe's body into files; a file not on disk yet goes to missing, one over the cap to unread.
@@ -319,6 +340,7 @@ async function fillScriptFiles(
     named: Set<string>
     built: Set<string>
     dirs: string[]
+    stale: Set<string>
   },
 ) {
   const unread: string[] = []
@@ -339,7 +361,7 @@ async function fillScriptFiles(
       }
       continue
     }
-    const text = await readCapped(io.reader, path, io.cap)
+    const text = where.stale.has(path) ? undefined : await readCapped(io.reader, path, io.cap)
     if (text === undefined) {
       unread.push(path)
       continue
@@ -376,7 +398,7 @@ export async function readScriptFiles(
     }
     // The walk runs here, yielding; the sync readers below then find it memoized.
     await commandsOfAsync(script, walk)
-    const found = await unreadFiles(script, walk)
+    const found = await unreadFiles(script, walk, writes)
     const { recipes, modules, hidden } = found
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
@@ -437,6 +459,7 @@ export async function readScriptFiles(
         named: namedWrittenBy(calls, writes),
         built,
         dirs: calls.flatMap(writtenDirs),
+        stale: found.stale,
       },
     )
     await readRecipes({ reader, cap: fileCap }, recipes.values(), files, { lone, unread, missing })
