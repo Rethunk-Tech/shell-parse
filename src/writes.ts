@@ -17,6 +17,7 @@ import {
   gitOutputs,
   inside,
   operandWords,
+  valueAt,
   type Words,
   withText,
 } from './outputWords.ts'
@@ -51,8 +52,41 @@ const WRITERS = new Set([
 // Commands that write the destination their last operand, or `-t DIR`, names.
 const DEST_COPIERS = new Set(['cp', 'install', 'rsync', 'scp'])
 const IN_PLACE_EDITORS = new Set(['sed', 'perl', 'ruby', 'awk', 'gawk', 'mawk', 'yq'])
-const IN_PLACE = /^(?:-[a-zA-Z]*i|--in-place)/u
-const INPLACE_AWK = /^inplace$/u
+const IN_PLACE_LONG = /^--in-place(?:=|$)/u
+const INPLACE_AWK = /^(?:-i|--include=)?inplace$/u
+// The short letters of each editor that take a value, ending a cluster; `-i` takes its suffix.
+const EDITOR_TAKES: Record<string, string> = {
+  sed: 'efl',
+  awk: 'fvFeEi',
+  gawk: 'fvFeEi',
+  mawk: 'fvFW',
+  perl: 'eEFIMmxCdDV',
+  ruby: 'eIrCEFKTWx',
+  yq: 'Iop',
+}
+// The letters among them whose value is the program.
+const SCRIPT_LETTERS: Record<string, string> = {
+  sed: 'ef',
+  awk: 'feE',
+  gawk: 'feE',
+  mawk: 'f',
+  perl: 'eE',
+  ruby: 'e',
+}
+// Whether an editor call rewrites its files. awk edits in place only through gawk's inplace extension.
+const editsInPlace = (c: Call, args: Words) => {
+  if (args.some((a) => INPLACE_AWK.test(a.value ?? ''))) {
+    return true
+  }
+  if (AWK.test(c.name)) {
+    return false
+  }
+  const takes = `i${EDITOR_TAKES[c.name] ?? ''}`
+  return args.some((a) => {
+    const v = a.value ?? a.text
+    return IN_PLACE_LONG.test(v) || valueAt(v, takes)?.letter === 'i'
+  })
+}
 const DOWNLOADERS = new Set(['aria2c', 'curl', 'wget'])
 // curl's positional operands are URLs: with -o/--output naming the file (and no -O), none of them is a write.
 const withoutFetchedUrls = (c: Call, args: Word[]) => {
@@ -130,17 +164,27 @@ const OPERAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
 // The files an in-place editor rewrites: its operands, never its script, so a script that merely names a
 // path writes nothing there. With no -e/-f the first operand is the script.
 const editedFiles = (args: Words) => {
-  const valueFlags = EDITOR_VALUE_FLAGS[args[0]?.value ?? ''] ?? new Set<string>()
+  const name = args[0]?.value ?? ''
+  const valueFlags = EDITOR_VALUE_FLAGS[name] ?? new Set<string>()
+  const takes = EDITOR_TAKES[name] ?? ''
   const files: Words = []
   let scripted = false
   let skipValue = false
   for (const a of args.slice(1)) {
-    const v = a.value ?? ''
+    const v = a.value ?? a.text
+    // `-i` ends the cluster too: what follows it is the suffix.
+    const found = valueAt(v, `i${takes}`)
+    const cluster = found && takes.includes(found.letter) ? found : undefined
     if (skipValue) {
       skipValue = false
     } else if (valueFlags.has(v)) {
       scripted ||= SCRIPT_FLAGS.test(v)
       skipValue = true
+    } else if (cluster) {
+      scripted ||= (SCRIPT_LETTERS[name] ?? '').includes(cluster.letter)
+      skipValue = cluster.rest === ''
+    } else if (SCRIPT_FLAGS.test(v.split('=')[0] ?? '')) {
+      scripted = true
     } else if (!v.startsWith('-') || v === '-') {
       files.push(a)
     }
@@ -383,10 +427,7 @@ export const argWriteWords = (c: Call): Words => {
   if (WRITERS.has(c.name)) {
     return writerWords(c, args)
   }
-  if (
-    IN_PLACE_EDITORS.has(c.name) &&
-    args.some((a) => IN_PLACE.test(a.value ?? '') || INPLACE_AWK.test(a.value ?? ''))
-  ) {
+  if (IN_PLACE_EDITORS.has(c.name) && editsInPlace(c, args)) {
     return editedFiles(c.argv)
   }
   if (DEST_COPIERS.has(c.name)) {

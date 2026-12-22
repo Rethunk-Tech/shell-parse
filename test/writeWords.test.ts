@@ -58,3 +58,16 @@ test('a copier writes its last operand', () => {
   ]
   expect(wrong(rows)).toEqual([])
 })
+
+test('an in-place editor writes its files, and a cluster stops at a value letter', () => {
+  const rows: Row[] = [
+    ['sed -i -es/a/b/ F', ['F']],
+    ['sed -Ei.bak -e p F', ['F']],
+    ['perl -i.bak -pe s/a/b/ F', ['F']],
+    ['awk -vline=3 p F', [], ['F']],
+    ['awk -i inplace p F', ['F']],
+    ['yq -pini .a F', [], ['F']],
+    ['perl -Mstrict=vars s.pl F', [], ['F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})
