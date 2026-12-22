@@ -15,6 +15,8 @@ type Ctx = {
   read: Reader
   inlineRefuses?: ((code: string) => boolean) | undefined
   writes?: WriteOptions | undefined
+  // The length past which a built text is not one the walk reads.
+  cap?: number | undefined
 }
 
 // Python that runs nothing: no import, dynamic lookup, interpreter hook or os/sys/subprocess/pathlib name.
@@ -199,7 +201,10 @@ async function boundedText(ctx: Ctx, path: string) {
   const parts = await Promise.all(writers.map((c) => writerText(ctx, c, path)))
   // What the file holds already stays in it when a writer appends, so it counts whether or not one does.
   const held = (await ctx.read(path)) ?? ''
-  return parts.every((p) => p !== undefined) ? [held, ...parts.flat()].join('\n') : undefined
+  const text = parts.every((p) => p !== undefined) ? [held, ...parts.flat()].join('\n') : undefined
+  return text !== undefined && text.length > (ctx.cap ?? Number.POSITIVE_INFINITY)
+    ? undefined
+    : text
 }
 
 // The walk re-records every write it reaches (a redirect of a call whose output it cannot know deletes the file
@@ -301,6 +306,7 @@ export async function buildFiles(
     read: Reader
     inlineRefuses?: ((code: string) => boolean) | undefined
     writes?: WriteOptions | undefined
+    cap?: number | undefined
   },
 ) {
   const { read } = io
@@ -323,6 +329,7 @@ export async function buildFiles(
     read: async (p: string) => files.get(p) ?? read(p),
     inlineRefuses: io.inlineRefuses,
     writes: io.writes,
+    cap: io.cap,
   }
   for (const path of new Set(paths)) {
     const text =

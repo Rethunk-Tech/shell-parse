@@ -509,7 +509,7 @@ export async function readScriptFiles(
       calls,
       [...hidden, ...found.wanted, ...found.named, ...found.interpreted],
       script,
-      { read: onDisk, inlineRefuses, writes },
+      { read: onDisk, inlineRefuses, writes, cap: fileCap },
     )
     const stillHidden = hidden.filter((p) => !built.has(p))
     // A hidden path's text is not the one on disk (nor is the device it was copied from): it is reported, never read.

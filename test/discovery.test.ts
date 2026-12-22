@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test'
-import { type FileReader, scriptOfFiles, unreadScripts } from '../src/readFiles.ts'
+import {
+  type FileReader,
+  scriptOfFiles,
+  unreadScripts,
+  unwrittenScripts,
+} from '../src/readFiles.ts'
 import { parse } from './parse.ts'
 
 const CWD = '/w'
@@ -276,6 +281,20 @@ test('a package.json with a BOM is read, at the root and in a workspace', async 
     expect([command, unreadScripts(script)]).toEqual([command, []])
     expect([...(script.files?.values() ?? [])]).toEqual(['git push'])
   }
+})
+
+test('a script built from other files past the cap is not built', async () => {
+  const script = await scriptOfFiles(
+    'cat a b > x.sh; bash x.sh',
+    asyncParse,
+    memory({ '/w/a': 'echo aaaa\n', '/w/b': 'echo bbbb\n' }),
+    undefined,
+    { cwd: CWD, walk: { ...WALK, fileCap: 15 } as never },
+  )
+  if (!script) {
+    throw new Error('refused')
+  }
+  expect([...unreadScripts(script), ...unwrittenScripts(script)]).toEqual(['/w/x.sh'])
 })
 
 test('a FIFO, socket or device is reported unread and never read', async () => {
