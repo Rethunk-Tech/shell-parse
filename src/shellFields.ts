@@ -11,16 +11,34 @@ export const splits = (text: string, ifs: string | undefined) =>
   [...text].some((ch) => (ifs ?? DEFAULT_IFS).includes(ch))
 // The words a variable of known value splits into at the default IFS; none are known for any other IFS.
 export const knownFields = (text: string, ifs: string | undefined) =>
-  ifs === undefined && !text.includes(DYN) ? text.split(WHITESPACE).filter(Boolean) : undefined
+  ifs === undefined && !text.includes(DYN)
+    ? text
+        .split(WHITESPACE)
+        .filter(Boolean)
+        .map((f) => (globs(f) ? DYN : f))
+    : undefined
+// An unquoted expansion holding a pattern names whatever files match at run time. `[` alone is the test program.
+const PATTERN = /[*?]|\[.*\]/u
+export const globs = (text: string) => PATTERN.test(text)
 // `$@` and `$*` in a function: the call site's words, one field each (`"$*"` joins them into one). Quoted, a word
 // only the run knows stays one field of unknown value; unquoted, it or a word that would split again leaves the
 // value to the run.
-export const positionalAll = (given: string[], star: boolean, quoted: boolean) => {
-  if (!quoted && given.some((g) => g.includes(DYN) || splits(g, undefined))) {
+export const positionalAll = (
+  given: string[],
+  star: boolean,
+  quoted: boolean,
+  ifs: string | undefined,
+) => {
+  if (!quoted && given.some((g) => g.includes(DYN) || splits(g, ifs) || globs(g))) {
+    return
+  }
+  const joins = star && quoted
+  // "$*" joins with IFS's first character; only a space is read.
+  if (joins && ifs !== undefined && !ifs.startsWith(' ')) {
     return
   }
   const kept = quoted ? given : given.filter(Boolean)
-  const fields = star && quoted ? [given.join(' ')] : kept
+  const fields = joins ? [given.join(' ')] : kept
   return { text: given.join(' '), expands: true, subst: false, splits: fields.length !== 1, fields }
 }
 // A variable of known value that splits (`P='git status'; $P`) is the words it holds: the walk reads them as

@@ -82,6 +82,15 @@ test('HOME, PWD, OLDPWD, bare pushd and the tilde forms', () => {
   expect(one('probe ~root/x ~1')).toEqual(['?', '?'])
 })
 
+test('"$*" at another IFS, "x$@" and a glob in a variable are unknown', () => {
+  expect(one('set -- a b; IFS=:; probe "$*"')).toEqual(['?'])
+  expect(one('a=(a b); IFS=; probe "${a[*]}" "${a[@]}"')).toEqual(['?', 'a', 'b'])
+  expect(one('set -- a b; probe "x$@"')).toEqual(['?'])
+  expect(one('set -- a; probe "x$@" "$*"')).toEqual(['xa', 'a'])
+  expect(one("G='./prob?'; probe $G")).toEqual(['?'])
+  expect(one('G=\'*.ts b\'; probe $G "$G"')).toEqual(['?', 'b', '*.ts b'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

@@ -5,7 +5,7 @@ import { ansiC } from './ansi.ts'
 import { nthArg } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedArithm, evaluatedClause, forget, noteAssigned } from './shellEval.ts'
-import { knownFields, positionalAll, splits } from './shellFields.ts'
+import { globs, knownFields, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
   charIndex,
@@ -181,14 +181,18 @@ export { joinPath }
 const cutAtNul = (text: string) => text.split('\0')[0] ?? ''
 const lit = (text: string): Val => ({ text, expands: false, subst: false })
 const dyn = (subst: boolean): Val => ({ text: DYN, expands: true, subst })
-const joined = (vals: Val[]): Val => ({
-  text: vals.map((v) => v.text).join(''),
-  expands: vals.some((v) => v.expands),
-  subst: vals.some((v) => v.subst),
-  splits: vals.some((v) => v.splits),
-  fields: vals.length === 1 ? vals[0]?.fields : undefined,
-  empty: vals.length > 0 && vals.every((v) => v.empty === true),
-})
+const joined = (vals: Val[]): Val => {
+  // Text beside a many-word `$@` attaches to its ends, so no one value holds the words.
+  const many_ = vals.length > 1 && vals.some((v) => (v.fields?.length ?? 0) > 1)
+  return {
+    text: many_ ? DYN : vals.map((v) => v.text).join(''),
+    expands: vals.some((v) => v.expands),
+    subst: vals.some((v) => v.subst),
+    splits: many_ || vals.some((v) => v.splits),
+    fields: vals.length === 1 ? vals[0]?.fields : undefined,
+    empty: vals.length > 0 && vals.every((v) => v.empty === true),
+  }
+}
 const substCtx = (ctx: Ctx): Ctx => ({
   ...ctx,
   scope: cloneScope(ctx.scope),
@@ -250,7 +254,8 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   noteAssigned(ctx, p)
   const array = arrayAll(ctx, p, pname)
   if (array) {
-    return positionalAll(array.all, array.star, quoted) ?? { ...dyn(false), splits: true }
+    const ifs = ctx.scope.env.get('IFS')
+    return positionalAll(array.all, array.star, quoted, ifs) ?? { ...dyn(false), splits: true }
   }
   const dflt = withDefault(w, ctx, p, pname)
   if (dflt !== undefined) {
@@ -266,7 +271,8 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const name = isSourceZero(p) ? 'BASH_SOURCE' : pname
   const given = ctx.scope.positional
   if (given !== undefined && (name === '@' || name === '*')) {
-    return positionalAll(given, name === '*', quoted) ?? { ...dyn(false), splits: true }
+    const ifs = ctx.scope.env.get('IFS')
+    return positionalAll(given, name === '*', quoted, ifs) ?? { ...dyn(false), splits: true }
   }
   const inFunction = given !== undefined && POSITIONAL.test(name)
   const env = inFunction
@@ -277,6 +283,9 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const ifs = ctx.scope.env.get('IFS')
   if (!quoted && splits(text, ifs)) {
     return { ...dyn(false), splits: true, fields: knownFields(text, ifs) }
+  }
+  if (!quoted && globs(text)) {
+    return dyn(false)
   }
   return { text, expands: true, subst: false, empty: !quoted && text === '' }
 }
