@@ -182,7 +182,7 @@ const replayable = (f: Frame, scope: Scope) =>
   )
 
 const modesOf = ({ cwd, allexport, noclobber }: Scope) => ({ cwd, allexport, noclobber })
-type Called = { body: Node; name: string; positional: string[] }
+type Called = { body: Node; name: string; positional: string[] | undefined }
 function* walkedCall(
   w: W,
   ctx: Ctx,
@@ -304,10 +304,10 @@ function* walkedCall(
 export function* callFunction(
   w: W,
   ctx: Ctx,
-  call: { body: Node; name: string; argv: Word[] },
+  call: { body: Node; name: string; argv: Word[]; unknownArgs?: boolean },
 ): Walking {
   const { body, name } = call
-  const positional = positionalOf(call.argv)
+  const positional = call.unknownArgs ? undefined : positionalOf(call.argv)
   const run = () => runFunction(w, ctx, body, positional)
   if (ctx.stdin !== undefined || ctx.input !== undefined || ctx.redirects.length > 0) {
     yield* run()

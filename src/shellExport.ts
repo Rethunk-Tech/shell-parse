@@ -239,13 +239,19 @@ export const retireDefinition = (w: W, body: Node) => {
 }
 export const positionalOf = (argv: Word[]) => argv.slice(1).map((a) => a.value ?? DYN)
 // A function runs in its caller's shell, and the names its locals shadow come back when it returns.
-export function* runFunction(w: W, ctx: Ctx, body: Node, positional: string[]): Walking {
+export function* runFunction(
+  w: W,
+  ctx: Ctx,
+  body: Node,
+  positional: string[] | undefined,
+): Walking {
   const { scope } = ctx
   const outer = frames.get(scope)
   const saved: Saved = new Map()
   frames.set(scope, saved)
   const callerArgs = scope.positional
-  scope.positional = positional
+  // Absent is unknown.
+  scope.positional = positional as string[]
   yield* w.walkStmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
   scope.positional = callerArgs
   for (const [local, { value, exported }] of saved) {

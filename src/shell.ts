@@ -61,6 +61,7 @@ import {
   type ToolRule,
   type WalkOptions,
   type Word,
+  walkNodes,
 } from './shellNodes.ts'
 import { cdTo, isCdFlag, joinPath } from './shellPath.ts'
 import {
@@ -374,6 +375,25 @@ function* pipeline(w: W, ctx: Ctx, cmd: Node): Walking {
     feed = feedOf(call, w.out.calls.slice(before))
   }
 }
+// The if and case statements of a walk where a known positional ruled a branch out.
+const prunedIn = new WeakMap<W, WeakSet<Node>>()
+const notePruned = (w: W, n: Node) => {
+  const set = prunedIn.get(w) ?? new WeakSet<Node>()
+  prunedIn.set(w, set.add(n))
+}
+const prunedWithin = (w: W, body: Node | Node[]) => {
+  let found = false
+  walkNodes(body, (n) => {
+    found ||= prunedIn.get(w)?.has(n) === true
+    return found
+  })
+  return found
+}
+// Whether a child shell's text that is already being read gets its one further read.
+const rereads = (w: W, key: string, file: Node | undefined) =>
+  file !== undefined &&
+  w.chain.indexOf(key) === w.chain.lastIndexOf(key) &&
+  prunedWithin(w, many(file, 'Stmts'))
 const positionalValue = (ctx: Ctx, n: Node | undefined) => {
   if (!(n && POSITIONAL_WORD.test(range(ctx, n).raw))) {
     return
@@ -437,6 +457,9 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
   if (n) {
     const cond = many(n, 'Cond')
     const result = cond.length ? condition(w, ctx, cond) : true
+    if (cond.length && result !== undefined) {
+      notePruned(w, n)
+    }
     const before = cloneScope(ctx.scope)
     yield* stmtsIn(w, ctx, cond)
     const tested = cloneScope(ctx.scope)
@@ -545,6 +568,9 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
             patterns[i]?.length &&
             patterns[i]?.every((p) => p !== undefined),
         )
+      if (decidable) {
+        notePruned(w, cmd)
+      }
       for (const [i, item] of items.entries()) {
         anyIn(w, ctx, item.Patterns)
         if (!decidable || patterns[i]?.includes(value)) {
@@ -859,6 +885,18 @@ const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefin
   // A lone `-` reads the script from stdin, like -s.
   return dashS || i >= args.length || args[i]?.value === '-' ? stdinBody() : undefined
 }
+// What a sourced file leaves in the shell that read it.
+const handBack = (to: Scope, from: Scope, bash: string | undefined) => {
+  to.cwd = from.cwd
+  to.allexport = from.allexport
+  to.noclobber = from.noclobber
+  to.positional = from.positional
+  if (bash === undefined) {
+    to.env.delete('BASH_SOURCE')
+  } else {
+    to.env.set('BASH_SOURCE', bash)
+  }
+}
 function* nest(
   w: W,
   ctx: Ctx,
@@ -891,18 +929,16 @@ function* nest(
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const text = piece.text.replaceAll(DYN, UNKNOWN_MARK)
   const key = nestedKey(text, dialect)
-  // A text that runs itself (a script file naming its own path) repeats what the walk is reading.
-  if (w.chain.includes(key)) {
+  const file = w.script.nested.get(key)
+  // A text that runs itself (a script file naming its own path) repeats what the walk is reading. A child shell
+  // is read once more, its positionals unknown, when a known one ruled a branch of the text out.
+  const again = w.chain.includes(key)
+  if (again && !rereads(w, key, sameShell || runs === 'source' ? undefined : file)) {
     return
   }
   noteTextDepth(ctx.depth)
-  if (ctx.depth >= MAX_DEPTH) {
-    // Cut here, so completion marks the text unparsed instead of reading it as clean.
-    w.out.missing.add(key)
-    return
-  }
-  const file = w.script.nested.get(key)
-  if (!file) {
+  // Cut here, or unparsed yet: completion marks the text unparsed instead of reading it as clean.
+  if (ctx.depth >= MAX_DEPTH || !file) {
     w.out.missing.add(key)
     return
   }
@@ -931,6 +967,9 @@ function* nest(
       scope.env.set('0', params.zero)
     }
   }
+  if (again) {
+    scope.positional = undefined
+  }
   const inner = {
     ...ctx,
     src: srcOf(text, piece.base),
@@ -954,23 +993,43 @@ function* nest(
   }
   if (sourced) {
     yield* walk()
-    ctx.scope.cwd = scope.cwd
-    ctx.scope.allexport = scope.allexport
-    ctx.scope.noclobber = scope.noclobber
-    ctx.scope.positional = scope.positional
-    if (bash === undefined) {
-      ctx.scope.env.delete('BASH_SOURCE')
-    } else {
-      ctx.scope.env.set('BASH_SOURCE', bash)
-    }
+    handBack(ctx.scope, scope, bash)
     return
   }
   return yield* piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)
 }
+// A recursive call is not expanded, unless a known positional ruled a branch of the body out: then the body is
+// walked once more with the positionals unknown, as a run that may not happen.
+function* recurse(w: W, ctx: Ctx, call: Call, name: string): Walking {
+  const fn = ctx.scope.funcs.get(name)
+  const again = `again ${name}`
+  if (
+    !(fn && prunedWithin(w, fn.body)) ||
+    expandingHas(ctx.expanding, again) ||
+    ctx.fdepth >= MAX_FUNCTION_DEPTH ||
+    w.out.expanded >= MAX_EXPANSIONS
+  ) {
+    return
+  }
+  w.out.expanded += 1
+  expansionRuns += 1
+  const deeper = { ...ctx, expanding: new Set([...ctx.expanding, again]), via: name }
+  yield* maybe(w, ctx, () =>
+    callFunction(
+      w,
+      { ...deeper, src: { ...fn.src, base: undefined } },
+      { body: fn.body, name, argv: call.argv, unknownArgs: true },
+    ),
+  )
+}
 // A call to an alias or a function runs what it stands for: a function's body, an alias's words.
 function* expand(w: W, ctx: Ctx, call: Call, first: Word | undefined): Walking {
   const name = first?.value
-  if (call.wrappers.length > 0 || name === undefined || expandingHas(ctx.expanding, name)) {
+  if (call.wrappers.length > 0 || name === undefined) {
+    return
+  }
+  if (expandingHas(ctx.expanding, name)) {
+    yield* recurse(w, ctx, call, name)
     return
   }
   const deeper = { ...ctx, expanding: new Set([...ctx.expanding, name]), via: name }

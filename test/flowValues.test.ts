@@ -43,6 +43,17 @@ test('a prefix assignment reaches the function, eval or sourced file it leads, f
   expect(sourced).toEqual(expect.arrayContaining(['echo in 2', 'echo after 1']))
 })
 
+test('a recursive call past a branch a known positional pruned is walked once more', () => {
+  const body = 'case "$1" in all) main push;; push) probe "$1";; esac'
+  expect(texts(`main() { ${body}; }; main all`)).toContain('probe ?')
+  const self = 'case "$1" in all) bash "$0" push;; push) probe "$1";; esac'
+  expect(texts('bash x.sh all', { '/s/x.sh': self })).toContain('probe ?')
+  const ifs = 'main() { if [ "$1" = all ]; then main push; else probe "$1"; fi; }; main all'
+  expect(texts(ifs)).toContain('probe ?')
+  // Nothing pruned, nothing walked again.
+  expect(texts('f() { probe; f; }; f').filter((t) => t === 'probe')).toHaveLength(2)
+})
+
 test('what follows a conditional return, break or continue may not run', () => {
   expect(texts('f() { [ -n "$1" ] || return; A=2; }; A=1; f; echo $A')).toContain('echo ?')
   expect(texts('A=1; for i in 1; do [ -z "" ] && continue; A=2; done; echo $A')).toContain('echo ?')
