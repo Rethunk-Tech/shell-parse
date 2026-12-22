@@ -70,6 +70,18 @@ test('single-quoted values, prompts and ${#x} run nothing', () => {
   }
 })
 
+test('HOME, PWD, OLDPWD, bare pushd and the tilde forms', () => {
+  expect(one('HOME=/tmp; probe ~ ~/x')).toEqual(['/tmp', '/tmp/x'])
+  expect(one('HOME=$X; probe ~/x')).toEqual(['?'])
+  expect(calls('HOME=/tmp; cd; probe').at(-1)?.cwd).toBe('/tmp')
+  expect(calls("HOME=/tmp; bash -c 'cd; probe'").at(-1)?.cwd).toBe('/tmp')
+  expect(calls('pushd /a; pushd; probe').at(-1)?.cwd).toBeUndefined()
+  expect(one('cd /a; cd /b; probe $PWD $OLDPWD ~+ ~-/x')).toEqual(['/b', '/a', '/b', '/a/x'])
+  expect(one('PWD=/z; cd /a; probe $PWD')).toEqual(['/a'])
+  expect(calls('cd /a; cd /b; cd -; probe').at(-1)?.cwd).toBe('/a')
+  expect(one('probe ~root/x ~1')).toEqual(['?', '?'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

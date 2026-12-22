@@ -212,9 +212,21 @@ export const anyIn = (w: W, ctx: Ctx, n: unknown) =>
     return subst
   })
 
-const tilde = (w: W, text: string) => {
-  const home = w.opts.home
-  return home !== undefined && (text === '~' || text.startsWith('~/')) ? home + text.slice(1) : text
+export const homeOf = (w: W, ctx: Ctx) => ctx.scope.env.get('HOME') ?? w.opts.home
+const TILDE = /^~[^/]*/u
+// `~`, `~+` and `~-` are known directories; another user's home or a stack entry is not.
+const tilde = (w: W, ctx: Ctx, text: string) => {
+  const [prefix = ''] = TILDE.exec(text) ?? []
+  const rest = text.slice(prefix.length)
+  if (prefix === '~') {
+    const home = homeOf(w, ctx)
+    return home === undefined ? text : home + rest
+  }
+  const named: Record<string, string | undefined> = {
+    '~+': ctx.scope.cwd,
+    '~-': ctx.scope.env.get('OLDPWD'),
+  }
+  return (named[prefix] ?? DYN) + rest
 }
 // `${BASH_SOURCE[0]}` is the script's own path, like $0 and $BASH_SOURCE.
 const isSourceZero = (p: Node) => {
@@ -397,7 +409,7 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
         return { ...dyn(false), splits: true }
       }
       const bare = esc ? v.replace(BARE_ESC, '$1') : v
-      return lit(lead && v.startsWith('~') ? tilde(w, bare) : bare)
+      return lit(lead && v.startsWith('~') ? tilde(w, ctx, bare) : bare)
     }
     case 'SglQuoted':
       return lit(

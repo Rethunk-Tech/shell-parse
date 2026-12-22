@@ -84,6 +84,7 @@ import {
   type Ctx,
   cloneScope,
   declaredWord,
+  homeOf,
   literalOf,
   peel,
   range,
@@ -490,7 +491,8 @@ const braced = (item: Word, home: string | undefined): Word[] => {
     ? out.map((raw) => {
         const tilde = home !== undefined && (raw === '~' || raw.startsWith('~/'))
         const v = tilde ? home + raw.slice(1) : raw
-        return { ...item, raw, text: v, value: v, script: { text: v, base: undefined } }
+        const value = v.includes(DYN) ? undefined : v
+        return { ...item, raw, text: v, value, script: { text: v, base: undefined } }
       })
     : [item]
 }
@@ -499,7 +501,7 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   const body = many(cmd, 'Do')
   const name = str(one(loop, 'Name'), 'Value')
   const items = many(loop, 'Items').flatMap((i) =>
-    fieldsOf(word(w, ctx, i)).flatMap((f) => braced(f, w.opts.home)),
+    fieldsOf(word(w, ctx, i)).flatMap((f) => braced(f, homeOf(w, ctx))),
   )
   const literal =
     one(loop, 'InPos') !== undefined &&
@@ -697,6 +699,13 @@ const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): und
     callOf(ctx, { argv: [], wrappers: [], tools: w.script.tools }, assigns, range(ctx, n)),
   )
 }
+// An assignment with no command. HOME comes in exported, so a child shell reads what it is set to here.
+const bindBare = (w: W, ctx: Ctx, cmd: Node, assigns: Map<string, string>) => {
+  bindNames(w, ctx, cmd, assigns)
+  if (assigns.has('HOME')) {
+    ctx.scope.exported.add('HOME')
+  }
+}
 // A glob in a program name or git verb picks the word at run time.
 const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
 // `[` alone is the test program.
@@ -726,7 +735,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
   if (words.length === 0) {
-    bindNames(w, ctx, cmd, assigns)
+    bindBare(w, ctx, cmd, assigns)
     return listAssigns(w, ctx, cmd, assigns)
   }
   const peeled = peel(words)
@@ -877,6 +886,22 @@ const unsetNames = (ctx: Ctx, args: Word[]) => {
     }
   }
 }
+// Where cd, pushd and popd leave the shell, with the $PWD and $OLDPWD that follow.
+const changeDir = (w: W, ctx: Ctx, call: Call, args: Word[]) => {
+  const { scope } = ctx
+  const [target] = args.filter((a) => !isCdFlag(a.value))
+  let to: string | undefined
+  if (target) {
+    to = target.value === '-' && call.name === 'cd' ? scope.env.get('OLDPWD') : target.value
+  } else if (call.name === 'cd') {
+    to = call.assigns.get('HOME') ?? homeOf(w, ctx)
+  }
+  const from = scope.cwd
+  scope.cwd = call.name === 'popd' || to?.includes(DYN) ? undefined : cdTo(scope, call.assigns, to)
+  scope.env.set('OLDPWD', from ?? DYN)
+  // An assigned PWD is overwritten, so it reads from cwd again.
+  scope.env.delete('PWD')
+}
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
@@ -887,11 +912,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   if (call.wrappers.some((x) => forks(x.name))) {
     return
   }
-  if (call.name === 'cd' || call.name === 'pushd') {
-    const [target] = args.filter((a) => !isCdFlag(a.value))
-    ctx.scope.cwd = cdTo(ctx.scope, call.assigns, target ? target.value : w.opts.home)
-  } else if (call.name === 'popd') {
-    ctx.scope.cwd = undefined
+  if (call.name === 'cd' || call.name === 'pushd' || call.name === 'popd') {
+    changeDir(w, ctx, call, args)
   } else if (READS.has(call.name) || call.name === 'printf') {
     forgetAssigned(ctx, call, args)
   } else if (DECLARES.has(call.name)) {
