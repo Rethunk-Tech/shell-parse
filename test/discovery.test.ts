@@ -79,6 +79,12 @@ test('an included makefile is read once, and too many includes leave the recipe 
   expect(many.reads.length).toBe(101)
 })
 
+test('named, pattern and double-colon rules all make a target, in file order', async () => {
+  const makefile = 'all: a.done b\n\n%.done:\n\techo p $@\nb::\n\techo one\nb c::\n\techo two\n'
+  const script = await runWith('make all', memory({ '/w/Makefile': makefile }))
+  expect(script.files?.get('/w/Makefile#all')).toBe('echo p a.done\necho one\necho two')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

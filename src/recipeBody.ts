@@ -255,26 +255,52 @@ const stemOf = (pattern: string, target: string) => {
     ? target.slice(head.length, target.length - tail.length)
     : undefined
 }
-// The rules that make a target: every one naming it (a double-colon target has several), and the pattern rules it matches.
-const rulesFor = (rules: Rule[], target: string): Rule[] =>
-  rules.flatMap((r) => {
-    if (r.names.includes(target)) {
-      return [r]
+// Where each name's rules sit, and the pattern rules, which any target may match.
+const indexRules = (rules: Rule[]) => {
+  const named = new Map<string, number[]>()
+  const patterns: number[] = []
+  for (const [i, rule] of rules.entries()) {
+    for (const name of new Set(rule.names)) {
+      const at = named.get(name)
+      if (at) {
+        at.push(i)
+      } else {
+        named.set(name, [i])
+      }
     }
-    const stems = r.names.map((n) => stemOf(n, target)).filter((st) => st !== undefined)
-    const [stem] = stems
-    return stem === undefined ? [] : [{ ...r, deps: r.deps.map((d) => d.replaceAll('%', stem)) }]
-  })
+    if (rule.names.some((n) => n.includes('%'))) {
+      patterns.push(i)
+    }
+  }
+  return { rules, named, patterns }
+}
+type Index = ReturnType<typeof indexRules>
+// The rules that make a target, in file order: every one naming it (a double-colon target has several), and the
+// pattern rules it matches.
+const rulesFor = ({ rules, named, patterns }: Index, target: string): Rule[] =>
+  [...new Set([...(named.get(target) ?? []), ...patterns])]
+    .sort((a, b) => a - b)
+    .flatMap((i) => {
+      const r = rules[i] as Rule
+      if (r.names.includes(target)) {
+        return [r]
+      }
+      const [stem] = r.names.map((n) => stemOf(n, target)).filter((st) => st !== undefined)
+      return stem === undefined ? [] : [{ ...r, deps: r.deps.map((d) => d.replaceAll('%', stem)) }]
+    })
 
 // The target's own lines after those of its prerequisites, each once.
-const ruleBody = (rules: Rule[], target: string, seen: Set<string>, depth: number): string[] => {
-  const found = rulesFor(rules, target)
-  if (found.length === 0 || seen.has(target) || depth > DEPTH) {
+const ruleBody = (index: Index, target: string, seen: Set<string>, depth: number): string[] => {
+  if (seen.has(target) || depth > DEPTH) {
+    return []
+  }
+  const found = rulesFor(index, target)
+  if (found.length === 0) {
     return []
   }
   seen.add(target)
   return [
-    ...found.flatMap((rule) => rule.deps.flatMap((d) => ruleBody(rules, d, seen, depth + 1))),
+    ...found.flatMap((rule) => rule.deps.flatMap((d) => ruleBody(index, d, seen, depth + 1))),
     ...found.flatMap((rule) => rule.lines.map((l) => rule.render(l, target, rule))),
   ]
 }
@@ -294,6 +320,6 @@ export const recipeBody = (
     (r) => !((r.names[0] ?? '.').startsWith('.') || r.names[0]?.includes('%')),
   )
   const wanted = target === '' ? first?.names[0] : target
-  const lines = wanted === undefined ? [] : ruleBody(rules, wanted, new Set(), 0)
+  const lines = wanted === undefined ? [] : ruleBody(indexRules(rules), wanted, new Set(), 0)
   return lines.length > 0 ? [...pre, ...lines].join('\n') : undefined
 }
