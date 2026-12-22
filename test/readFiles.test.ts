@@ -261,3 +261,46 @@ test('no walk follows one cut at the call cap', async () => {
   commandsOf(script, WALK)
   expect(walksRun() - again).toBe(0)
 })
+
+test('a script missing from a directory an earlier call fills is unwritten', async () => {
+  for (const [command, path] of [
+    ['cp -r src /t/ && bash /t/src/s.sh', '/t/src/s.sh'],
+    ['cp $X /t && bash /t/s.sh', '/t/s.sh'],
+    ['mv $X /t && bash /t/s.sh', '/t/s.sh'],
+    ['install -t /t $X && bash /t/s.sh', '/t/s.sh'],
+    ['rsync -a src/ /t/ && bash /t/s.sh', '/t/s.sh'],
+    ['tar xf a.tar && bash s.sh', '/w/s.sh'],
+    ['tar xf a.tar -C /t && bash /t/s.sh', '/t/s.sh'],
+    ['unzip a.zip -d /t && bash /t/s.sh', '/t/s.sh'],
+    ['git clone --depth 1 u /t/r && bash /t/r/s.sh', '/t/r/s.sh'],
+    ['git clone h:o/r.git && cd r && ./s.sh', '/w/r/s.sh'],
+    ['gh repo clone o/r && bash r/s.sh', '/w/r/s.sh'],
+  ] as const) {
+    expect([command, unwrittenScripts(await run(command, {}))]).toEqual([command, [path]])
+  }
+  for (const command of [
+    'tar tf a.tar && bash s.sh',
+    'rsync -n a/ /w/ && bash s.sh',
+    'ls; bash s.sh',
+  ]) {
+    expect([command, unwrittenScripts(await run(command, {}))]).toEqual([command, []])
+  }
+  expect(pushes(await run('cp s.sh /t/ && bash /t/s.sh', { '/w/s.sh': 'git push' }))).toBe(true)
+})
+
+test('a script in a worktree the command adds is read from the checkout git runs in', async () => {
+  const files = {
+    '/w/s.sh': 'git push',
+    '/w/package.json': JSON.stringify({ scripts: { ship: 'git push' } }),
+  }
+  for (const command of [
+    'git worktree add -q -b x wt main && wt/s.sh',
+    'git worktree add /t/x && cd /t/x && (bun install; ./s.sh)',
+    'cd /; git -C /w worktree add /t/x && bash /t/x/s.sh',
+    'git worktree add wt && cd wt && npm run ship',
+  ]) {
+    const script = await run(command, files)
+    expect([command, pushes(script), unwrittenScripts(script)]).toEqual([command, true, []])
+  }
+  expect(pushes(await run('git worktree list && wt/s.sh', files))).toBe(false)
+})

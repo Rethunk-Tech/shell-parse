@@ -2,6 +2,7 @@
 // injected FileReader and completes the parse with their text, so `bash x.sh` reads as the calls x.sh makes.
 
 import { buildFiles } from './boundedFiles.ts'
+import { worktreeMade } from './checkouts.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
 import { launcherScripts } from './launcherScripts.ts'
@@ -560,6 +561,29 @@ async function runsAnother(
   }
   return !at.written && (at.searched || (at.program && (await hasExtended(reader, path))))
 }
+// A file a `git worktree add` is about to check out reads as the copy in the checkout git runs from.
+// shortcut: that copy may be of another commit than the one checked out, until the reader can read git objects.
+const throughWorktrees = (
+  reader: FileReader,
+  worktrees: { dir: string; repo: string }[],
+): FileReader => {
+  if (worktrees.length === 0) {
+    return reader
+  }
+  const at = async (path: string) => {
+    const made = worktrees.find(({ dir }) => path === dir || path.startsWith(`${dir}/`))
+    return made === undefined || (await reader.exists(path))
+      ? path
+      : `${made.repo}${path.slice(made.dir.length)}`
+  }
+  return {
+    exists: async (path) => reader.exists(await at(path)),
+    stat: async (path) => reader.stat(await at(path)),
+    read: async (path) => reader.read(await at(path)),
+    readHead: async (path, length) => reader.readHead(await at(path), length),
+    list: async (dir) => reader.list(await at(dir)),
+  }
+}
 async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
   files: Map<string, string>,
@@ -622,7 +646,7 @@ async function fillScriptFiles(
 export async function readScriptFiles(
   script: Script,
   parse: AsyncParse,
-  reader: FileReader,
+  disk: FileReader,
   opts: ReadFilesOptions = {},
 ) {
   const {
@@ -643,9 +667,10 @@ export async function readScriptFiles(
     await commandsOfAsync(script, walk)
     const found = await unreadFiles(script, walk, writes)
     const { recipes, modules, hidden } = found
+    const calls = commandsOf(script, walk)
+    const reader = throughWorktrees(disk, calls.flatMap(worktreeMade))
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
-    const calls = commandsOf(script, walk)
     if (calls.length >= MAX_CALLS && script.nested.has(CALLS_CUT)) {
       // Already cut: its texts are parsed, but nothing more is read or walked.
       script.cwd = walk.cwd

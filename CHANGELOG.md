@@ -19,6 +19,7 @@
 
 - A script an earlier call in the command rewrites is reported unread, not read as it stood; one reached through a link the command makes is read.
 - Text on stdin is followed as bash follows it: the last redirect wins, a compound's reaches the shells inside it, `-s` and `-c` scripts take the words after them, and `su`, `sudo -i`, `chroot`, `script` and `at` read theirs. `cat FILE | at` reads FILE.
+- A script missing from a directory an earlier copy, move, unpack or clone fills is reported unwritten; one in a worktree the command adds is read from the checkout git runs in.
 - A write that may not run, or by a program the file records do not model, leaves the file unknown; `cp`, `mv`, `ln`, appends, `set -C`, `printf` and `echo` record what bash leaves in the file.
 - Unquoted heredoc bodies, brace ranges and `printf` escapes expand as bash expands them.
 - Makefiles, justfiles and package scripts: globs and skipped includes, several `-f` files, conditional lines, order-only prerequisites, `.DEFAULT_GOAL`, just `&&` dependencies and aliases are read, a recipe runs in the directory its runner uses, and what cannot be read is reported unread.

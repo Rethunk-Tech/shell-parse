@@ -2,6 +2,7 @@
 // in-place editor's files, an interpreter's inline script, an output flag's value. It over-reports rather than
 // misses: a writer's option words (`tee -a`) are listed with its paths, so match the result against guarded paths.
 
+import { clonedDir, gitDir, movedTo } from './checkouts.ts'
 import {
   ADJOINING_LITERALS,
   awkWrites,
@@ -404,21 +405,6 @@ const configWords = (args: Words) => {
   return words
 }
 const CONFIG_READ_VERBS = new Set(['get', 'list'])
-// The directory git's leading -C options move to, or ''.
-const gitDir = (c: Call) => {
-  const end = c.name === 'git' ? (gitVerb(c)?.at ?? 0) : 0
-  let dir = ''
-  for (let i = 1; i < end; i++) {
-    const next = c.argv[i + 1]
-    if (c.argv[i]?.value === '-C' && next !== undefined) {
-      dir = dir === '' || next.text.startsWith('/') ? next.text : `${dir}/${next.text}`
-    }
-  }
-  return dir
-}
-const HOMED = /^[/~]/u
-const movedTo = (dir: string, path: string) =>
-  dir === '' || HOMED.test(path) ? path : `${dir}/${path}`
 // git writes a file the flag names: --output on any read, and config --file when it sets a key.
 const gitWrites = (c: Call, args: Words) => {
   if (c.name !== 'git') {
@@ -629,10 +615,24 @@ const applyRoot = (c: Call) => {
   return [dir]
 }
 
+// The directories a copier or an unpacker puts files in under names its words do not spell.
+const filled = (c: Call) => {
+  const args = c.argv.slice(1)
+  if (DEST_COPIERS.has(c.name)) {
+    return dryRun(c) ? [] : copyWords(c, args).map((w) => w.text)
+  }
+  if (c.name === 'mv') {
+    return [(targetWord(c) ?? operandWords(args, COPY_VALUE_FLAGS.cp).at(-1))?.text ?? '']
+  }
+  return archiveWrites(c.name, args).flatMap(({ text }) =>
+    text.endsWith('/x') ? [text.slice(0, -'x'.length)] : [],
+  )
+}
+
 /** Directories a call may write throughout, resolved against its working directory. */
 export const writtenDirs = (c: Call) =>
-  applyRoot(c).flatMap((dir) => {
-    const path = joinPath(c.cwd, dir)
+  [...applyRoot(c), clonedDir(c) ?? '', ...filled(c)].flatMap((dir) => {
+    const path = dir === '' || dir.includes(DYN) ? undefined : joinPath(c.cwd, dir)
     return path === undefined ? [] : [path]
   })
 
