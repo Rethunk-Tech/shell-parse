@@ -90,10 +90,19 @@ const literalOutput = (call: Call): Piece | undefined => {
   return { text, base: undefined }
 }
 export const onStdin = (r: Redirect) => r.op.startsWith('<') && (r.fd ?? '0') === '0'
+// The redirect a command reads stdin from: its own last one, else the nearest compound's.
+export const stdinOf = (own: Redirect[], ctx: Ctx) => own.findLast(onStdin) ?? ctx.input
+// `call.redirects` lists every level's, which does not say which of them is nearest.
+const STDIN = new WeakMap<Call, Redirect>()
+export const noteStdin = (call: Call, input: Redirect | undefined) => {
+  if (input) {
+    STDIN.set(call, input)
+  }
+}
 export const output = (call: Call): Piece | undefined => {
   if (call.name !== 'echo' && call.name !== 'printf') {
     return call.name === 'cat' && call.argv.length === 1
-      ? call.redirects.findLast(onStdin)?.body
+      ? (STDIN.get(call) ?? call.redirects.findLast(onStdin))?.body
       : undefined
   }
   const { flags, words: args } = split(call)
@@ -124,22 +133,20 @@ export const shellFromPipe = (call: Call, own: Redirect[], ctx: Ctx) => {
     fedByPipe &&
     !dashC &&
     (dashS || i >= args.length || args[i]?.value === '-') &&
-    !own.some((r) => r.op.startsWith('<') && (r.fd === undefined || r.fd === '0'))
+    !stdinOf(own, ctx)
   )
 }
-// A shell reading its script from a redirect whose source only the run knows (`sh < <(echo x)`, `sh < "$F"`).
-export const shellFromRedirect = (call: Call, own: Redirect[]) => {
+export const readsScript = (call: Call) => {
   const args = call.argv.slice(1)
   const { i, dashC, dashS } = shellFlags(args)
-  return (
-    SHELLS.has(call.name) &&
-    !dashC &&
-    (dashS || i >= args.length || args[i]?.value === '-') &&
-    own.some(
-      (r) => r.op === '<' && (r.fd === undefined || r.fd === '0') && r.target?.value === undefined,
-    )
-  )
+  return SHELLS.has(call.name) && !dashC && (dashS || i >= args.length || args[i]?.value === '-')
 }
+// A shell reading its script from a redirect whose source only the run knows (`sh < <(echo x)`, `sh <&3`).
+export const shellFromRedirect = (call: Call, input: Redirect | undefined) =>
+  readsScript(call) &&
+  input !== undefined &&
+  !input.body &&
+  !(input.op === '<' && input.target?.value !== undefined)
 export const scriptRuns = (call: Call) => {
   if (call.name === 'source' || call.name === '.') {
     return 'source'

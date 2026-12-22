@@ -69,6 +69,8 @@ export type Ctx = {
   pipes: Pipe[]
   redirects: Redirect[]
   stdin: Piece | undefined
+  // The stdin redirect of the nearest compound around the statement, which replaces what a pipe feeds.
+  input?: Redirect | undefined
   depth: number
   // How many function bodies the walk is inside.
   fdepth: number

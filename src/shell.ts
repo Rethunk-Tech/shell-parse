@@ -52,10 +52,13 @@ import {
   bindScope,
   callOf,
   feedOf,
+  noteStdin,
+  readsScript,
   scriptArgs,
   scriptRuns,
   shellFromPipe,
   shellFromRedirect,
+  stdinOf,
 } from './shellPieces.ts'
 import {
   anyIn,
@@ -189,7 +192,7 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
   }
   const last = w.out.calls.at(-1)
   if (cmd) {
-    yield* compound(w, inner, cmd)
+    yield* compound(w, { ...inner, input: stdinOf(own, c) }, cmd)
   }
   // The shell opens a redirect whether or not a command runs under it, so one no call carries is a call with no words.
   if (own[0] && !carried(w.out, last, own[0])) {
@@ -215,7 +218,13 @@ function* pipeline(w: W, ctx: Ctx, cmd: Node): Walking {
   for (const [stage, s] of pipelineStages(cmd).entries()) {
     const pipes = [...ctx.pipes, { id, stage }]
     const before = w.out.calls.length
-    const call = yield* stmt(w, { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed }, s)
+    // A later stage reads its pipe, not the stdin of a compound around the pipeline.
+    const input = stage > 0 ? undefined : ctx.input
+    const call = yield* stmt(
+      w,
+      { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed, input },
+      s,
+    )
     // A compound stage (`(echo x) | sh`) returns no call: what its calls print is what it writes on.
     feed = feedOf(call, w.out.calls.slice(before))
   }
@@ -486,13 +495,15 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
     call.argv[verb.at] = runOnly(verbWord)
   }
   w.out.calls.push(call)
+  const input = stdinOf(own, ctx)
+  noteStdin(call, input)
   recordFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
   defineAliases(ctx.scope, call)
   const run = scriptRun(w, call, own, ctx)
   const script = run && call.name === 'zsh' ? { ...run, dialect: 'zsh' as const } : run
   call.opaqueStdin =
-    script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, own))
+    script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, input))
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
     yield* nest(w, ctx, script, {
@@ -518,7 +529,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       cwd: pieceCwd(call.cwd, piece),
     })
   }
-  yield* expand(w, ctx, call, words[0])
+  yield* expand(w, { ...ctx, input }, call, words[0])
   yield* gitAlias(w, ctx, call)
   return call
 }
@@ -613,6 +624,11 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   }
 } // The script a shell call runs: its -c string, a script file, else its stdin; eval's arguments.
 const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefined => {
+  const input = stdinOf(own, ctx)
+  // A heredoc or here-string that wins stdin beats any file an earlier redirect names.
+  if (input?.body && readsScript(call)) {
+    return input.body
+  }
   const run = fileScriptOf(w, call)
   if (run) {
     return run
@@ -626,8 +642,7 @@ const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefin
       ? only.script
       : { text: rest.map((a) => a.value ?? a.raw).join(' '), base: undefined }
   }
-  const stdinBody = () =>
-    own.find((r) => r.body && (r.fd === undefined || r.fd === '0'))?.body ?? ctx.stdin
+  const stdinBody = () => (input ? input.body : ctx.stdin)
   if (readsStdin(call, args)) {
     return stdinBody()
   }
@@ -715,7 +730,8 @@ function* nest(
     dialect,
     background: ctx.background || piece.background === true,
   }
-  const run = { ...inner, nested: true, stdin: undefined, redirects: [] }
+  const input = sameShell ? ctx.input : undefined
+  const run = { ...inner, nested: true, stdin: undefined, redirects: [], input }
   const walk = function* (): Walking {
     w.chain.push(key)
     try {

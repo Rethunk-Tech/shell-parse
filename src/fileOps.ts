@@ -13,7 +13,7 @@ import {
   walkNodes,
   writesRedirect,
 } from './shellNodes.ts'
-import { onStdin, output } from './shellPieces.ts'
+import { onStdin, output, stdinOf } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
 import { opaqueWriter, writeTexts } from './writes.ts'
@@ -392,7 +392,8 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
   }
   const t = tableOf(w, call)
   const input = own.findLast(onStdin)
-  const fed = input ? input.body : ctx.stdin
+  const from = stdinOf(own, ctx)
+  const fed = from ? from.body : ctx.stdin
   const args = call.argv.slice(1).filter((a) => !(a.value ?? '').startsWith('-'))
   if (COPIERS.has(call.name)) {
     copyFiles(t, call)

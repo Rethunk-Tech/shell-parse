@@ -26,3 +26,20 @@ test('an unquoted heredoc body is what the shell expands it to', () => {
   const inner = run('bash <<EOF\ngit push\nEOF').find((c) => c.name === 'git')
   expect(inner?.start).toBeDefined()
 })
+
+test('the last stdin redirect wins, the nearest compound first', () => {
+  expect(words("bash <<< 'git status' <<< 'git push'")).toContain('git push')
+  expect(words("bash <<< 'git status' <<< 'git push'")).not.toContain('git status')
+  expect(words("echo 'git status' > x; bash < x <<< 'git push'")).toContain('git push')
+  expect(words("{ bash; } <<< 'git push'")).toContain('git push')
+  expect(words("echo ls | { bash; } <<< 'git push'")).toContain('git push')
+  expect(words("{ { bash; } <<< 'git push'; } <<< 'git status'")).toContain('git push')
+  expect(words("f() { bash; }; f <<< 'git push'")).toContain('git push')
+  expect(words("{ eval bash; } <<< 'git push'")).toContain('git push')
+  expect(words("{ cat; } <<< 'git push' | sh")).toContain('git push')
+  expect(words("{ cat <<< 'git push' | sh; } <<< 'git status'")).toContain('git push')
+  expect(body("echo x | { tee f; } <<< 'y'")).toBe('y')
+  for (const c of ['{ bash; } < "$F"', 'bash <<< ls < "$F"', '{ sh <&3; }']) {
+    expect([c, run(c).some((x) => x.opaqueStdin)]).toEqual([c, true])
+  }
+})
