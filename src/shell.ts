@@ -295,17 +295,23 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
 // A written-out brace list in a for item (`d{1,2}`, never a quoted one) is the words it stands for.
 const QUOTED_OR_EXPANDING = /['"\\$`]/u
-const braced = (item: Word): Word[] => {
+const braced = (item: Word, home: string | undefined): Word[] => {
   const out = QUOTED_OR_EXPANDING.test(item.raw) ? undefined : braceExpand(item.raw)
   return out
-    ? out.map((v) => ({ ...item, raw: v, text: v, value: v, script: { text: v, base: undefined } }))
+    ? out.map((raw) => {
+        const tilde = home !== undefined && (raw === '~' || raw.startsWith('~/'))
+        const v = tilde ? home + raw.slice(1) : raw
+        return { ...item, raw, text: v, value: v, script: { text: v, base: undefined } }
+      })
     : [item]
 }
 function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   const loop = one(cmd, 'Loop')
   const body = many(cmd, 'Do')
   const name = str(one(loop, 'Name'), 'Value')
-  const items = many(loop, 'Items').flatMap((i) => fieldsOf(word(w, ctx, i)).flatMap(braced))
+  const items = many(loop, 'Items').flatMap((i) =>
+    fieldsOf(word(w, ctx, i)).flatMap((f) => braced(f, w.opts.home)),
+  )
   const literal =
     one(loop, 'InPos') !== undefined &&
     items.length > 0 &&

@@ -78,6 +78,21 @@ test('a kept file walk is not replayed inside a text it recursed to, or out of a
   expect(pipes).toEqual([0, 0])
 })
 
+test('a brace range is counted before it is built, padded and tilde-expanded', async () => {
+  const words = async (items: string) =>
+    walk(await read(`for i in ${items}; do echo "$i"; done; git push`)).map((c) =>
+      c.argv.map((a) => a.value).join(' '),
+    )
+  expect(await words('{1..999999999999}')).toEqual(['echo ', 'git push'])
+  expect(await words('{1..200}{1..200}{1..200}')).toEqual(['echo ', 'git push'])
+  const echoed = async (items: string) =>
+    (await words(items)).slice(0, -1).map((c) => c.slice('echo '.length))
+  expect(await echoed('{01..03}')).toEqual(['01', '02', '03'])
+  expect((await echoed('{1..010}'))[0]).toBe('001')
+  expect(await echoed('{-01..1}')).toEqual(['-01', '000', '001'])
+  expect(await echoed('~/{a,b}')).toEqual(['/h/a', '/h/b'])
+})
+
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {
     'outer.sh': 'bash inner.sh\necho y > log\n',

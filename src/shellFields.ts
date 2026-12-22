@@ -67,27 +67,50 @@ const braceGroup = (text: string) => {
   }
   return
 }
-// A word's brace expansion as bash writes it out (`a{b,c}d` is `abd acd`, `x{1..3}` is `x1 x2 x3`); undefined
-// for a word with no brace list, an unclosed one, or one that expands past MAX_BRACE.
-export const braceExpand = (text: string): string[] | undefined => {
-  const group = braceGroup(text)
-  if (!group) {
+const ZERO_PADDED = /^-?0\d/u
+// The numbers of `{from..to}`, counted before any is built; a leading zero pads every one to the wider end.
+const rangeOf = (first: string, last: string) => {
+  const [from, to] = [Number(first), Number(last)]
+  const count = Math.abs(to - from) + 1
+  if (!(count <= MAX_BRACE)) {
     return
   }
-  const range = group.parts.length === 1 ? BRACE_RANGE.exec(group.parts[0] ?? '') : null
-  let options: string[] | undefined
-  if (range) {
-    const [from, to] = [Number(range[1]), Number(range[2])]
-    options = Array.from({ length: Math.abs(to - from) + 1 }, (_, i) =>
-      String(from + (to >= from ? i : -i)),
-    )
-  } else if (group.parts.length > 1) {
-    options = group.parts
+  const width =
+    ZERO_PADDED.test(first) || ZERO_PADDED.test(last) ? Math.max(first.length, last.length) : 0
+  return Array.from({ length: count }, (_, i) => {
+    const n = from + (to >= from ? i : -i)
+    const sign = n < 0 ? '-' : ''
+    return sign + String(Math.abs(n)).padStart(width - sign.length, '0')
+  })
+}
+// The text's words, itself alone when it has no brace list; undefined past MAX_BRACE, found before the rest is built.
+const expanded = (text: string): string[] | undefined => {
+  const group = braceGroup(text)
+  if (!group) {
+    return [text]
   }
-  if (!options || options.length > MAX_BRACE) {
+  const range = group.parts.length === 1 ? BRACE_RANGE.exec(group.parts[0] ?? '') : null
+  if (!range && group.parts.length < 2) {
+    return [text]
+  }
+  const options = range ? rangeOf(range[1] ?? '', range[2] ?? '') : group.parts
+  if (!options) {
     return
   }
   const [head, tail] = [text.slice(0, group.open), text.slice(group.close + 1)]
-  const out = options.flatMap((o) => braceExpand(`${head}${o}${tail}`) ?? [`${head}${o}${tail}`])
-  return out.length <= MAX_BRACE ? out : undefined
+  const out: string[] = []
+  for (const o of options) {
+    const words = expanded(`${head}${o}${tail}`)
+    if (!words || out.length + words.length > MAX_BRACE) {
+      return
+    }
+    out.push(...words)
+  }
+  return out
+}
+// A word's brace expansion as bash writes it out (`a{b,c}d` is `abd acd`, `x{1..3}` is `x1 x2 x3`); undefined
+// for a word with no brace list, an unclosed one, or one that expands past MAX_BRACE.
+export const braceExpand = (text: string): string[] | undefined => {
+  const out = expanded(text)
+  return out?.length === 1 && out[0] === text ? undefined : out
 }
