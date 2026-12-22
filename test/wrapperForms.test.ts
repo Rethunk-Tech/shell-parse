@@ -5,6 +5,13 @@ import { calls } from './parse.ts'
 const argv = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
 
+test('find -execdir and -okdir run in a directory no one can name', () => {
+  const cwd = (c: string) => calls(c).find((x) => x.name === 'touch')?.cwd
+  expect(cwd('find /a -execdir touch b \\;')).toBeUndefined()
+  expect(cwd('find /a -okdir touch b \\;')).toBeUndefined()
+  expect(cwd('find /a -exec touch b \\;')).toBe('/s')
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

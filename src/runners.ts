@@ -411,7 +411,10 @@ export const runnerPieces = (call: Call): Piece[] => {
         const end = args.findIndex(
           (b, j) => j > i && (b.value === ';' || (b.value === '+' && args[j - 1]?.value === '{}')),
         )
-        pieces.push(handedRaw(args.slice(i + 1, end < 0 ? undefined : end)))
+        const piece = handedRaw(args.slice(i + 1, end < 0 ? undefined : end))
+        // -execdir and -okdir run in the matched file's directory, which only the run knows.
+        const moved = a.value?.endsWith('dir')
+        pieces.push(moved ? { ...piece, dir: { ...a, value: undefined } } : piece)
       }
     })
   } else if (call.name === 'trap') {
