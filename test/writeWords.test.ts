@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { unknownWrite, writeTexts } from '../src/writes.ts'
+import { opaqueWriter, unknownWrite, writeTexts } from '../src/writes.ts'
 import { calls } from './parse.ts'
 
 const texts = (cmd: string) => calls(cmd).flatMap((c) => writeTexts(c))
@@ -134,6 +134,45 @@ test('a read-only program writes through its writing option or operand', () => {
     ['file -c a', [], ['magic.mgc']],
   ]
   expect(wrong(rows)).toEqual([])
+})
+
+test('sed and awk program text names the files it writes, not the text it matches', () => {
+  const rows: Row[] = [
+    ["sed -n 'wF' a", ['F']],
+    ["sed -n '/x/,$w F' a", ['F']],
+    ["sed 's|a|b|gwF' a", ['F']],
+    ["sed -ne'1w F' a", ['F']],
+    ["sed 's/a/ w /' a", [], ['/']],
+    ["sed '/w x/d' a", [], ['x/d']],
+    ['awk \'{print $1 >> "F"}\' a', ['F']],
+    ['awk \'$1 > "abc"\' a', [], ['abc']],
+    ['awk \'{print ($1 > "abc")}\' a', [], ['abc']],
+    ["grep -e 'w F' a", [], ['F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+  const computed = ["awk -v o=F '{print > o}' a", 'awk \'{print > "a"}\' a']
+  expect(computed.map((cmd) => calls(cmd).some(opaqueWriter))).toEqual([true, false])
+})
+
+test('code an interpreter reads on stdin names its writes, and a computed path is opaque', () => {
+  const py = (code: string) => `python3 <<'X'\n${code}\nX`
+  const rows: Row[] = [
+    [py('Path(p).open("w")\nPath("/h/F").open("w")'), ['/h/F']],
+    ['echo \'open("/h/F","w")\' | python3', ['/h/F']],
+    [py('from os import remove\nremove("/h/F")'), ['/h/F']],
+    [py('import shutil as s\ns.copy("a","/h/F")'), ['/h/F']],
+    ['echo \'open("/h/F","w")\' | python3 s.py', [], ['/h/F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+  const opaque: [string, boolean][] = [
+    ['p="/h/F"\nopen(p,"w")', true],
+    ['shutil.copy("a", dst)', true],
+    ['p.write_text("x")', true],
+    ['open("/h/F","w")', false],
+    ['Path("/h/F").write_text("x")', false],
+    ['open(p).read()', false],
+  ]
+  expect(opaque.map(([code]) => [code, calls(py(code)).some(opaqueWriter)])).toEqual(opaque)
 })
 
 test('a writer fed its paths by xargs or find writes an unknown file', () => {

@@ -2,8 +2,22 @@
 // in-place editor's files, an interpreter's inline script, an output flag's value. It over-reports rather than
 // misses: a writer's option words (`tee -a`) are listed with its paths, so match the result against guarded paths.
 
-import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
-import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
+import {
+  ADJOINING_LITERALS,
+  awkWrites,
+  heredocWrites,
+  READ_ONLY_OPEN,
+  sedWrites,
+  writesComputed,
+} from './heredocWrites.ts'
+import {
+  AWK,
+  heredocText,
+  INTERPRETER,
+  inlineCode,
+  pythonModuleOf,
+  scriptOperand,
+} from './inlineCode.ts'
 import {
   archiveWrites,
   CURL_OUT,
@@ -123,8 +137,23 @@ const withoutReadOnlyOpens = (a: Word) => {
   const text = a.text.replace(READ_ONLY_OPEN, 'open()')
   return text === a.text ? a : withText(a, text)
 }
-/** An interpreter running inline code: it can write any file, so no write list is complete. */
-export const opaqueWriter = (c: Call) => INTERPRETER.test(c.name) && inlineCode(c)
+const runsInline = (c: Call) => INTERPRETER.test(c.name) && inlineCode(c)
+// The code an interpreter is fed: its heredocs, and a pipe when it names no script of its own.
+const scriptTexts = (c: Call) => {
+  const piped = c.fed !== undefined && !(scriptOperand(c) || pythonModuleOf(c) || inlineCode(c))
+  return [...heredocText(c), ...(piped && c.fed ? [c.fed.text] : [])]
+}
+/** An interpreter running inline code, or a script that writes a computed path: it can write any file, so no
+ * write list is complete. */
+export const opaqueWriter = (c: Call): boolean => {
+  if (AWK.test(c.name)) {
+    return editorScripts(c).some((s) => awkWrites(s).computed)
+  }
+  return (
+    INTERPRETER.test(c.name) &&
+    (inlineCode(c) || scriptTexts(c).some((t) => writesComputed(t, c.name)))
+  )
+}
 
 // The flags whose next word is a value, not a file, for each in-place editor: a script (-e, -f), an awk
 // variable (-v x=1) or separator (-F), gawk's -i extension.
@@ -223,19 +252,28 @@ const editedFiles = (args: Words) => {
 // The programs an in-place editor is given: sed's -e scripts and awk's program, the text that can name a
 // file to write (`w out`, `print > "out"`).
 const editorScripts = (c: Call) => {
+  if (!(c.name === 'sed' || AWK.test(c.name))) {
+    return []
+  }
   const valueFlags = EDITOR_VALUE_FLAGS[c.name] ?? new Set<string>()
+  const takes = EDITOR_TAKES[c.name] ?? ''
   const rest = c.argv.slice(1)
   const scripts: string[] = []
+  let fromFile = false
   for (const [i, a] of rest.entries()) {
-    const v = a.value ?? ''
-    const next = rest[i + 1]
-    if ((v === '-e' || v === '--expression') && next !== undefined) {
-      scripts.push(next.text)
+    const v = a.value ?? a.text
+    const found = valueAt(v, `i${takes}`)
+    const next = rest[i + 1]?.text
+    if (v === '--expression' || (found?.letter === 'e' && found.rest === '')) {
+      scripts.push(...(next === undefined ? [] : [next]))
     } else if (v.startsWith('--expression=')) {
       scripts.push(v.slice('--expression='.length))
+    } else if (found?.letter === 'e') {
+      scripts.push(found.rest)
     }
+    fromFile ||= found?.letter === 'f' || v.startsWith('--file')
   }
-  if (scripts.length === 0 && (c.name === 'sed' || AWK.test(c.name))) {
+  if (scripts.length === 0 && !fromFile) {
     const program = rest.find(
       (a, i) => !(valueFlags.has(rest[i - 1]?.value ?? '') || (a.value ?? '').startsWith('-')),
     )
@@ -245,20 +283,6 @@ const editorScripts = (c: Call) => {
   }
   return scripts
 }
-// sed's `w file`, `s///w file` and `1,5w file` write the named file; awk's `print > "file"` writes it.
-// A file after whitespace, a path-like file touching the command (`/x/ w/p`, `1W/p`), or any name after the
-// flags of an `s` command (`s/x/y/wout`).
-const SED_WRITE =
-  /(?<![A-Za-z_\\$])[wW][ \t]+(?<file>[^\s;|&]+)|(?<=^|[\s;{}\d$])[wW](?<file2>[/~.][^\s;|&]*)|\bs(?<d>.)(?:(?!\k<d>).)*\k<d>(?:(?!\k<d>).)*\k<d>[a-zA-Z0-9]*?[wW][ \t]*(?<file3>[^\s;|&]+)/gu
-const AWK_WRITE = />>?[ \t]*(?:"(?<double>[^"]+)"|'(?<single>[^']+)')/gu
-const programWrites = (program: string, awk: boolean) => [
-  ...[...program.matchAll(SED_WRITE)].map(
-    (m) => m.groups?.file ?? m.groups?.file2 ?? m.groups?.file3 ?? '',
-  ),
-  ...(awk
-    ? [...program.matchAll(AWK_WRITE)].map((m) => m.groups?.double ?? m.groups?.single ?? '')
-    : []),
-]
 
 // ed's `w FILE`, `W FILE` and `wq FILE`; sqlite3's writefile('FILE', ...), VACUUM INTO, and the dot commands
 // that name a file.
@@ -297,7 +321,7 @@ const stdinWrites = (c: Call) => {
 }
 const scriptWritten = (c: Call) =>
   editorScripts(c)
-    .flatMap((s) => programWrites(s, AWK.test(c.name)))
+    .flatMap((s) => (AWK.test(c.name) ? awkWrites(s).files : sedWrites(s)))
     .concat(stdinWrites(c))
 
 // The words a command writes its output to by flag: sort -o, shuf -o, openssl -out, gpg -o, git's --output.
@@ -553,7 +577,7 @@ export const argWriteWords = (c: Call): Words => {
       .concat(findDeletes(args))
   }
   // An interpreter's inline code can write any file it names, so its own words count.
-  if (opaqueWriter(c)) {
+  if (runsInline(c)) {
     return (
       LOOPS_OVER_FILES.test(c.name) && args.some((a) => LOOP_FLAG.test(a.value ?? ''))
         ? loopCode(args)
@@ -646,7 +670,7 @@ export const writeTexts = (c: Call, opts: WriteOptions = {}) => {
   if (INTERPRETER.test(c.name)) {
     const dirs = opts.bareDirs ?? DEFAULT_BARE_DIRS
     texts.push(
-      ...heredocText(c)
+      ...scriptTexts(c)
         .flatMap((t) => heredocWrites(t, c.name))
         .map((t) => dirOnlyMention(t, dirs)),
     )

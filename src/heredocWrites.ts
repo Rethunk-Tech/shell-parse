@@ -1,4 +1,54 @@
-// Which paths an interpreter's script text writes, read from the text alone.
+// Which paths an interpreter's, sed's or awk's script text writes, read from the text alone.
+
+// A sed command: its addresses and `s` or `y` bodies are matched text, and only `w`, `W` and the `w` flag
+// name a file, which runs to the end of the line.
+const SED_REGEX = String.raw`(?:\/(?:\\.|[^\\/\n])*\/|\\(.)(?:\\.|(?!\1)[^\\\n])*\1)[IM]*`
+const SED_ADDRESS = new RegExp(String.raw`^(?:[\s;{}!,~+$\d]|${SED_REGEX})+`, 'u')
+const SED_SUBSTITUTE = /^[sy](.)(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1/u
+const SED_FLAGS = /^[gpeiImM\d]*/u
+const SED_TEXT = /^(?:[aicrR#][^\n]*|[:btT][^;\n}]*|.)/u
+const SED_FILE = /^[wW][ \t]*([^\n]*)/u
+export const sedWrites = (script: string) => {
+  const files: string[] = []
+  let at = script
+  while (at !== '') {
+    at = at.replace(SED_ADDRESS, '')
+    const body = SED_SUBSTITUTE.exec(at)
+    if (body) {
+      at = at.slice(body[0].length)
+      at = body[0].startsWith('y') ? at : at.replace(SED_FLAGS, '')
+    }
+    const file = SED_FILE.exec(at)
+    if (file) {
+      files.push((file[1] ?? '').trim())
+      at = at.slice(file[0].length)
+    } else if (!body) {
+      at = at.replace(SED_TEXT, '')
+    }
+  }
+  return files.filter((f) => f !== '')
+}
+const AWK_STRING = /"((?:\\.|[^"\\\n])*)"/gu
+const AWK_GROUP = /\([^()]*\)/gu
+// Only a print or printf statement redirects; `>` elsewhere, or inside parentheses, compares.
+const AWK_REDIRECT = /\bprintf?\b[^;\n{}|]*?(?<![>=!-])>>?(?!=)[ \t]*(?<target>[^;\n}]+)/gu
+const AWK_LITERAL = /^"(\d+)"\s*$/u
+export const awkWrites = (program: string) => {
+  const strings: string[] = []
+  let code = program.replace(AWK_STRING, (_, s: string) => `"${strings.push(s) - 1}"`)
+  let bare = code
+  do {
+    code = bare
+    bare = code.replace(AWK_GROUP, ' ')
+  } while (bare !== code)
+  const targets = [...bare.matchAll(AWK_REDIRECT)].map((m) =>
+    AWK_LITERAL.exec((m.groups?.target ?? '').trim()),
+  )
+  return {
+    files: targets.flatMap((t) => (t ? [strings[Number(t[1])] ?? ''] : [])),
+    computed: targets.some((t) => t === null),
+  }
+}
 
 // A string literal spanning lines is data the script handles: collapsed, it names no write. Python's triple
 // quotes and a JS template are such literals; in any other interpreter those characters mean something else.
@@ -12,8 +62,9 @@ const withoutMultilineStrings = (script: string, interpreter: string) => {
     : script
 }
 // python's open(PATH) or open(PATH, 'r'), with the path a literal, only reads it: the call is no write target.
+// A method's `.open("w")` takes a mode, not a path; only io's and codecs' `.open` take one.
 export const READ_ONLY_OPEN =
-  /\bopen\(\s*(["'])[^"'\n]*\1\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)/gu
+  /(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*(["'])[^"'\n]*\1\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)/gu
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a
 // file or within the next few lines of one (a call's argument on its own line), spelled there or through a
@@ -46,7 +97,37 @@ const absoluteWrites = (line: string) =>
     : [...line.replace(READ_ONLY_OPEN, '').matchAll(QUOTED_PATH)].flatMap((q) =>
         q[2]?.startsWith('/') || q[2]?.startsWith('~') ? [q[2]] : [],
       )
+const FROM_IMPORT = /^\s*from\s+(?:os|shutil)\s+import\s+([\w, \t]+)/gmu
+const AS_IMPORT = /^\s*import\s+(?:os|shutil)\s+as\s+(\w+)/gmu
+// FILE_WRITE, plus the names a script imports os and shutil under.
+const writeApi = (text: string) => {
+  const names = [...text.matchAll(FROM_IMPORT)].flatMap((m) => (m[1] ?? '').match(/\w+/gu) ?? [])
+  const aliases = [...text.matchAll(AS_IMPORT)].map((m) => m[1] ?? '')
+  const more = [
+    ...(names.length > 0 ? [`(?<![.\\w])(?:${names.join('|')})\\s*\\(`] : []),
+    ...(aliases.length > 0 ? [`\\b(?:${aliases.join('|')})\\.\\w+`] : []),
+  ]
+  return more.length === 0 ? FILE_WRITE : new RegExp([FILE_WRITE.source, ...more].join('|'), 'u')
+}
+// A path argument spelled whole: one literal with nothing interpolated, ending the argument.
+const LITERAL = String.raw`\s*(?:["'][^"'\n{$]*["'])\s*[,)]`
+// The write calls whose path is computed: the first argument, the destination (second) of a copy or move,
+// or the receiver of a path method.
+const COMPUTED_WRITE = new RegExp(
+  [
+    String.raw`(?<![.\w])open\((?!${LITERAL})[^()\n]*,\s*["'][rbt]*[wax+]`,
+    String.raw`(?<!Path\(\s*["'][^"'\n]*["']\s*\))\.(?:write_text|write_bytes|touch|unlink|rmdir|symlink_to|hardlink_to)\s*\(`,
+    String.raw`(?<!Path\(\s*["'][^"'\n]*["']\s*\))\.open\(\s*["'][rbt]*[wax+]`,
+    String.raw`\b(?:(?:writeFile|appendFile|createWriteStream|rm|unlink)(?:Sync)?|os\.(?:remove|unlink|rmdir|makedirs|mkdir)|shutil\.rmtree)\s*\((?!${LITERAL})`,
+    String.raw`\b(?:os\.(?:rename|replace)|shutil\.(?:copy\w*|move))\s*\([^,()\n]*,(?!${LITERAL})`,
+  ].join('|'),
+  'u',
+)
+/** Whether a script writes a path the text does not spell. */
+export const writesComputed = (script: string, interpreter: string) =>
+  COMPUTED_WRITE.test(withoutMultilineStrings(script, interpreter))
 export const heredocWrites = (text: string, interpreter: string) => {
+  const api = writeApi(text)
   const lines = withoutMultilineStrings(text, interpreter).split('\n')
   const paths = new Map<string, string[]>()
   for (const line of lines) {
@@ -68,7 +149,7 @@ export const heredocWrites = (text: string, interpreter: string) => {
         .some((l, k) => {
           open += k > 0 ? (l.match(/[([{]/gu)?.length ?? 0) - (l.match(/[)\]}]/gu)?.length ?? 0) : 0
           const bare = l.replace(READ_ONLY_OPEN, (m) => (REDIRECTS.test(m) ? m : ''))
-          return (k === 0 || open > 0) && writesFile(FILE_WRITE, bare)
+          return (k === 0 || open > 0) && writesFile(api, bare)
         })
     })
     .flatMap((line) => [
