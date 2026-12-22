@@ -397,7 +397,7 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'hyperfine') {
     return hyperfinePieces(args)
   }
-  return call.tool?.pieces?.(args) ?? []
+  return COMMAND_PIECES.get(call.name)?.(args) ?? call.tool?.pieces?.(args) ?? []
 }
 // `mise exec|x [TOOL@VER]... -c CMD` runs CMD through a shell (a `--` ends mise's own words).
 const miseExecPieces = (args: Word[]): Piece[] => {
@@ -457,8 +457,84 @@ const wrapperPieces = (w: Wrapper, command: Word[]): Piece[] => {
         : { text: command.map((a) => a.value ?? a.raw).join(' '), base: undefined },
     ]
   }
+  if (w.name === 'watchexec' || w.name === 'entr' || w.name === 'hatch') {
+    return commandTextPieces(w, command)
+  }
   return w.name === 'pnpm' ? pnpmShellPieces(w.words, command) : []
 }
+const NO_SHELL = /^(?:-[a-zA-Z]*n|--shell=none)$/u
+const ENTR_SHELL = /^-[acdnprxz]*s[acdnprsxz]*$/u
+const HATCH_ENV = /^[^:\s]+:(?<cmd>.+)$/su
+// watchexec hands its words to a shell unless told not to, `entr -s` its first one, and `hatch run ENV:CMD` runs CMD.
+const commandTextPieces = (w: Wrapper, command: Word[]): Piece[] => {
+  const [first] = command
+  if (!first) {
+    return []
+  }
+  const own = w.words.map((a) => a.value ?? '')
+  if (w.name === 'entr') {
+    return own.some((v) => ENTR_SHELL.test(v)) ? [first.script] : []
+  }
+  if (w.name === 'hatch') {
+    const cmd = HATCH_ENV.exec(first.value ?? '')?.groups?.cmd
+    const rest = command.slice(1).map((a) => a.raw)
+    return cmd === undefined ? [] : [{ text: [cmd, ...rest].join(' '), base: undefined }]
+  }
+  const direct = own.some((v, i) => NO_SHELL.test(v) || (v === '--shell' && own[i + 1] === 'none'))
+  if (direct) {
+    return []
+  }
+  const text = command.map((a) => a.value ?? a.raw).join(' ')
+  return [command.length === 1 ? first.script : { text, base: undefined }]
+}
+// `pnpm dlx -c CMD...` runs the words after dlx's options through a shell.
+const PNPM_DLX_VALUES = new Set(
+  '--package --allow-build --reporter --minimum-release-age --minimum-release-age-exclude --cpu --os --libc'.split(
+    ' ',
+  ),
+)
+const pastPnpmFlags = (args: Word[], from: number) => {
+  let i = from
+  while (args[i]?.value?.startsWith('-')) {
+    const v = args[i]?.value ?? ''
+    i += PNPM_VALUE_FLAG.has(v) || PNPM_DLX_VALUES.has(v) ? 2 : 1
+  }
+  return i
+}
+const pnpmDlxPieces = (args: Word[]): Piece[] => {
+  const verb = pastPnpmFlags(args, 0)
+  const at = pastPnpmFlags(args, verb + 1)
+  const shell = args.slice(0, at).some((a) => PNPM_SHELL_MODE.test(a.value ?? ''))
+  if (args[verb]?.value !== 'dlx' || !shell) {
+    return []
+  }
+  const text = args
+    .slice(at)
+    .map((a) => a.value ?? a.raw)
+    .join(' ')
+  return [{ text, base: undefined }]
+}
+// `sg [-] GROUP [-c] CMD` runs CMD with sh. ast-grep is also `sg`, and its first word is no group.
+const sgPieces = (args: Word[]): Piece[] => {
+  const words = args[0]?.value === '-' ? args.slice(1) : args
+  const at = words[1]?.value === '-c' ? 2 : 1
+  const command = words[at]
+  return command && !words[0]?.value?.startsWith('-') && !command.value?.startsWith('-')
+    ? [command.script]
+    : []
+}
+// `capsh ... -- ARGS` runs bash with ARGS.
+const capshPieces = (args: Word[]): Piece[] => {
+  const at = args.findIndex((a) => a.value === '--')
+  return at < 0 ? [] : [{ text: `bash ${handedRaw(args.slice(at + 1)).text}`, base: undefined }]
+}
+const COMMAND_PIECES = new Map<string, (args: Word[]) => Piece[]>([
+  ['pnpm', pnpmDlxPieces],
+  ['sg', sgPieces],
+  ['capsh', capshPieces],
+  ['doppler', (args) => optionValue(args, new Set(['--command']))],
+  ['infisical', (args) => optionValue(args, new Set(['-c', '--command']))],
+])
 // `mapfile -Ccmd` and `-tCcmd`: the callback attached to a flag cluster, or a cluster ending in C
 // (`-tC cmd`) with the callback in the next word.
 const MAPFILE_CALLBACK = /^-[A-Za-z]*C(?<script>.*)$/u

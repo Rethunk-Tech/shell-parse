@@ -232,6 +232,11 @@ const subcommand = (words: Word[], start: number, spec: WrapperSpec) => {
   if (spec.workspace && words[sub]?.value === 'workspace') {
     sub = skipOptions(words, sub + 2, spec)
   }
+  for (const word of spec.via ?? []) {
+    if (words[sub]?.value === word) {
+      sub = skipOptions(words, sub + 1, spec)
+    }
+  }
   const named = words[sub]?.value
   const values = spec.subs?.[named ?? '']
   if (values !== undefined) {
@@ -293,5 +298,18 @@ export const commandAt = (
   if (spec.leadNumeric && lead > 0 && words[cmd]?.value === '--') {
     cmd += 1
   }
+  cmd = pastTrailing(words, cmd, own, env)
   return spec.shellAfter && isShellFlag(words[cmd]?.value ?? '') ? -1 : cmd
+}
+// Past a `skip` word and its options, or the options that may follow the lead (`again`).
+const pastTrailing = (
+  words: Word[],
+  cmd: number,
+  spec: WrapperSpec,
+  env: Map<string, string> | undefined,
+) => {
+  if (spec.skip !== undefined && words[cmd]?.value === spec.skip) {
+    return skipOptions(words, cmd + 1, spec, env)
+  }
+  return spec.again ? skipOptions(words, cmd, spec, env) : cmd
 }

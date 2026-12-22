@@ -125,6 +125,9 @@ export const MEASURING: [string, WrapperSpec][] = [
         stat: words(
           '-b --bpf-prog -C --cpu -D --delay -e --event -G --cgroup -I --interval-print -M --metrics -o --output -p --pid -r --repeat -t --tid -x --field-separator --bpf-attr-map --control --cputype --filter --for-each-cgroup --interval-count --log-fd --pfm-events --pmu-filter --post --pre --td-level --timeout --tpebs-mode',
         ),
+        trace: words(
+          '-e --expr --event --filter -D --delay -o --output -p --pid -t --tid -u --uid -G --cgroup --filter-pids -m --mmap-pages -C --cpu --duration -i --input --summary-mode --call-graph --max-events --switch-on --switch-off --max-stack --min-stack --proc-map-timeout --max-summary',
+        ),
         record: words(
           '-c --count -C --cpu -D --delay -e --event -F --freq -G --cgroup -j --branch-filter -k --clockid -m --mmap-pages -o --output -p --pid -r --realtime -t --tid -u --uid --affinity --call-graph --control --filter --max-size --mmap-flush --num-thread-synthesize --off-cpu-thresh --pfm-events --proc-map-timeout --setup-filter --switch-max-files --switch-output-event --synth --vmlinux',
         ),
@@ -146,10 +149,122 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['eatmydata', { values: [] }],
 ]
 
+// The options of `uv run` and `uv tool run` (`uvx`) that take a value.
+export const UV_VALUES = [
+  ...words('--with --with-editable --with-requirements --python -p --project --directory'),
+  ...words('--env-file --extra --group --package --index --default-index --index-url -i'),
+  ...words('--extra-index-url --find-links -f --no-install-package --reinstall-package'),
+  ...words('--upgrade-package -P --cache-dir --config-file --exclude-newer --link-mode -w'),
+  ...words('--no-extra --no-group --only-group --no-editable-package --python-platform'),
+  ...words('--index-strategy --keyring-provider --upgrade-group --resolution --prerelease'),
+  ...words('--prerelease-package --fork-strategy --exclude-newer-package --no-sources-package'),
+  ...words('-C --config-setting --config-settings-package --no-build-isolation-package'),
+  ...words('--no-build-package --no-binary-package --refresh-package --color'),
+  ...words('--allow-insecure-host --preview-features --preview-feature --python-preference'),
+  ...words('--python-fetch --trusted-host --max-recursion-depth --config-settings'),
+  // `uv tool run` only.
+  ...words('--from -c --constraints --overrides -b --build-constraints --torch-backend'),
+  '--tls-ca-store',
+]
+// Programs that run the command after their own words, in a project's or a tool manager's environment.
+const RUNNERS: [string, WrapperSpec][] = [
+  ['cross-env', { values: [], assigns: true }],
+  [
+    'dotenvx',
+    {
+      sub: 'run',
+      // `--` closes the variadic `-f` and `--ignore`.
+      dashes: true,
+      values: words(
+        '-f --file --env-file -fk --keys-file --env-keys-file -e --env --convention --token -l --log-level',
+      ),
+    },
+  ],
+  [
+    'doppler',
+    {
+      sub: 'run',
+      values: words(
+        '-p --project -c --config --command --preserve-env --name-transformer --dynamic-ttl --fallback --passphrase --mount --format --mount-format --mount-template --mount-max-reads --only-secrets',
+      ),
+    },
+  ],
+  [
+    'infisical',
+    {
+      sub: 'run',
+      values: words(
+        '--token --projectId -e --env --watch-interval -c --command -t --tags --path --project-config-dir -l --log-level',
+      ),
+    },
+  ],
+  [
+    'aws-vault',
+    { sub: 'exec', lead: 1, again: true, values: words('-d --duration --region -t --mfa-token') },
+  ],
+  ['pyenv', { sub: 'exec', values: [] }],
+  ['rbenv', { sub: 'exec', values: [] }],
+  ['asdf', { sub: 'exec', values: [] }],
+  ['volta', { sub: 'run', values: words('--node --npm --yarn --env') }],
+  [
+    'fnm',
+    {
+      sub: 'exec',
+      values: words(
+        '--using --node-dist-mirror --fnm-dir --log-level --arch --version-file-strategy',
+      ),
+    },
+  ],
+  ['corepack', { values: [] }],
+  ['conda', { sub: 'run', values: words('-n --name -p --prefix --cwd') }],
+  [
+    'micromamba',
+    {
+      sub: 'run',
+      values: words('-n --name -p --prefix -r --root-prefix --cwd -a --attach -e --env --label'),
+    },
+  ],
+  [
+    'pixi',
+    {
+      sub: 'run',
+      values: words(
+        '-e --environment -p --platform -m --manifest-path -w --workspace -s --script --config-file --auth-file --concurrent-downloads --concurrent-solves --pinning-strategy --pypi-keyring-provider --tls-root-certs',
+      ),
+    },
+  ],
+  ['pipenv', { sub: 'run', values: words('--python --pypi-mirror') }],
+  [
+    'pdm',
+    {
+      sub: 'run',
+      values: words(
+        '-c --config --pep582 -p --project -k --skip --venv --env --env-file --working-dir',
+      ),
+    },
+  ],
+  ['hatch', { sub: 'run', values: words('-e --env -p --project --data-dir --cache-dir --config') }],
+  ['bundle', { sub: 'exec', values: [] }],
+  ['uvx', { values: UV_VALUES }],
+  ['cpulimit', { values: words('-p --pid -e --exe -l --limit') }],
+  ['caffeinate', { values: ['-t', '-w'] }],
+  ['arch', { values: ['-arch', '-d', '-e'] }],
+  [
+    'watchexec',
+    {
+      values: words(
+        '--completions --delay-run -E --env --socket --shell --stop-signal --stop-timeout --timeout --workdir --wrap-process -d --debounce --emit-events-to --initial-events --map-signal -o --on-busy-update -s --signal -e --exts -f --filter --filter-file -j --filter-prog --fs-events -i --ignore --ignore-file --project-origin -w --watch -W --watch-non-recursive -F --watch-file --color',
+      ),
+    },
+  ],
+  ['entr', { values: [] }],
+]
+
 const ARCH =
   /^(?:x86_64|i[3-6]86|athlon|uname26|linux(?:32|64)|(?:arm|aarch64|ppc|sparc|mips|s390|parisc|ia64|alpha|riscv|loongarch)\w*)$/u
 // Programs that start a command as another user, in another environment or under an agent.
 export const LAUNCHERS: [string, WrapperSpec][] = [
+  ...RUNNERS,
   ['setarch', { values: ['-p', '--pid'], arch: ARCH }],
   ['linux32', { values: ['-p', '--pid'] }],
   ['linux64', { values: ['-p', '--pid'] }],

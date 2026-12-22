@@ -1,5 +1,12 @@
 // The commands that run another command after their own options (sudo, env, timeout, uv run, ...).
-import { LAUNCHERS, MEASURING, NSENTER_LONGS, STRACE_LONGS, XARGS_VALUES } from './wrapperLongs.ts'
+import {
+  LAUNCHERS,
+  MEASURING,
+  NSENTER_LONGS,
+  STRACE_LONGS,
+  UV_VALUES,
+  XARGS_VALUES,
+} from './wrapperLongs.ts'
 export const SHELL_FLAGS = new Set(['-c', '--command'])
 export const isShellFlag = (w: string) => SHELL_FLAGS.has(w) || w.startsWith('--command=')
 // Whether a `-c CMD` / `--command=CMD` comes before any `--`.
@@ -53,6 +60,12 @@ export type WrapperSpec = {
   // `workspace NAME` may come before `sub` (`yarn workspace web exec cmd`).
   workspace?: boolean
   dashes?: boolean
+  // Words that may come before `sub`, each with options after it (`uv tool run`).
+  via?: string[]
+  // A word that may follow the options and takes options of its own (`dotenv -f F run CMD`).
+  skip?: string
+  // Options and a `--` may follow the lead word too (`aws-vault exec PROFILE -- CMD`).
+  again?: boolean
   // Tool words (`node@20`) that sit between the options and the command, with no `--` after them.
   tools?: boolean
   // Options that take two words (`bwrap --bind SRC DEST`).
@@ -79,66 +92,7 @@ export type WrapperSpec = {
 export const WRAPPERS = new Map<string, WrapperSpec>([
   ...MEASURING,
   ...LAUNCHERS,
-  [
-    'uv',
-    {
-      sub: 'run',
-      values: [
-        '--with',
-        '--with-editable',
-        '--with-requirements',
-        '--python',
-        '-p',
-        '--project',
-        '--directory',
-        '--env-file',
-        '--extra',
-        '--group',
-        '--package',
-        '--index',
-        '--default-index',
-        '--index-url',
-        '-i',
-        '--extra-index-url',
-        '--find-links',
-        '-f',
-        '--no-install-package',
-        '--reinstall-package',
-        '--upgrade-package',
-        '-P',
-        '--cache-dir',
-        '--config-file',
-        '--exclude-newer',
-        '--link-mode',
-        '-w',
-        '--no-extra',
-        '--no-group',
-        '--only-group',
-        '--no-editable-package',
-        '--python-platform',
-        '--index-strategy',
-        '--keyring-provider',
-        '--upgrade-group',
-        '--resolution',
-        '--prerelease',
-        '--prerelease-package',
-        '--fork-strategy',
-        '--exclude-newer-package',
-        '--no-sources-package',
-        '-C',
-        '--config-setting',
-        '--config-settings-package',
-        '--no-build-isolation-package',
-        '--no-build-package',
-        '--no-binary-package',
-        '--refresh-package',
-        '--color',
-        '--allow-insecure-host',
-        ...['--preview-features', '--preview-feature', '--python-preference', '--python-fetch'],
-        ...['--trusted-host', '--max-recursion-depth', '--config-settings'],
-      ],
-    },
-  ],
+  ['uv', { sub: 'run', via: ['tool'], values: UV_VALUES }],
   ['poetry', { sub: 'run', values: ['-C', '--directory', '-P', '--project'] }],
   [
     'pnpm',
@@ -163,7 +117,23 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
       ],
     },
   ],
-  ['yarn', { sub: 'exec', values: ['--cwd'], workspace: true }],
+  [
+    'yarn',
+    {
+      sub: 'exec',
+      via: ['workspaces', 'foreach'],
+      workspace: true,
+      values: [
+        '--cwd',
+        '-j',
+        '--jobs',
+        '--from',
+        '--include',
+        '--exclude',
+        '--followed-dependencies',
+      ],
+    },
+  ],
   [
     'mise',
     {
@@ -176,7 +146,8 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
     },
   ],
   ['direnv', { sub: 'exec', values: [], lead: 1 }],
-  ['dotenv', { values: ['-e', '-v', '-c', '-p'] }],
+  // dotenv-cli, and python-dotenv's `run`.
+  ['dotenv', { values: ['-e', '-v', '-c', '-p', '-f', '--file', '--quote'], skip: 'run' }],
   ['op', { sub: 'run', values: ['--env-file', '--account', '--session', '--cache'] }],
   ['chronic', { values: [] }],
   ['doas', { values: ['-u', '-C'] }],
@@ -462,6 +433,7 @@ const GETOPT_LONG = [
   'numactl',
   'systemd-cat',
   'xvfb-run',
+  'cpulimit',
 ]
 const FULL_LONGS = new Map([
   ['strace', STRACE_LONGS],
@@ -476,7 +448,10 @@ for (const name of GETOPT_LONG) {
   }
 }
 // The one-letter value options of a getopt wrapper end a short cluster that takes the next word (`strace -fo FILE`).
-for (const name of [...GETOPT_LONG, 'env', 'doas', 'uv', 'exec', 'pnpm']) {
+// Other parsers that cluster short options the same way.
+const CLUSTERED =
+  'env doas uv uvx exec pnpm conda micromamba pixi pdm hatch doppler infisical aws-vault caffeinate watchexec'
+for (const name of [...GETOPT_LONG, ...CLUSTERED.split(' ')]) {
   const spec = WRAPPERS.get(name)
   if (spec && spec.bundles === undefined) {
     spec.bundles = spec.values
