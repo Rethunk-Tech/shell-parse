@@ -22,6 +22,22 @@ test('find -delete writes under its starting points', () => {
   expect(written('find a -print')).toEqual([])
 })
 
+test('su and runuser read -c in a cluster, attached, and by long name', () => {
+  for (const c of [
+    "su -lc 'git push' root",
+    "su -c'git push'",
+    "su --session-com='git push' root",
+    "runuser -lc 'git push' root",
+    "runuser -c'git push' root",
+    "runuser --session-command 'git push' root",
+  ]) {
+    expect([c, argv(c).includes('git push'), argv(c).length]).toEqual([c, true, 2])
+  }
+  // A letter that takes a value ends the cluster: the `c` after it is that value.
+  expect(argv("su -sc 'x y'")).toHaveLength(1)
+  expect(argv('runuser -lu bob git push')).toContain('git push')
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

@@ -44,6 +44,8 @@ export type WrapperSpec = {
   alias?: string
   // `-c CMD` / `--command CMD` runs CMD in a shell, so the wrapper has no command words.
   shell?: boolean
+  // With `shell`, the -c may also be spelled as su spells it (`-lc`, `-cCMD`, `--session-command`).
+  su?: boolean
   // `workspace NAME` may come before `sub` (`yarn workspace web exec cmd`).
   workspace?: boolean
   dashes?: boolean

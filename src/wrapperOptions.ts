@@ -2,6 +2,7 @@
 // words (timeout's duration).
 import { longOptName } from './longOpt.ts'
 import type { Word } from './shellNodes.ts'
+import { SU_LONGS } from './wrapperLongs.ts'
 import { ENV_LONGS, hasShellFlag, isShellFlag, type WrapperSpec } from './wrappers.ts'
 
 const ENV_SPLIT_WORD = /^-[iv0]*S/u
@@ -125,6 +126,30 @@ const skipOptions = (
   }
   return j
 }
+// A short cluster whose letters up to `c` take no value: the command is the rest of the word, or the next one.
+const SU_CLUSTER = /^-[^-cgGswu]*c(?<cmd>.*)$/su
+const SU_RUNS = new Set(['--command', '--session-command'])
+// The scripts su and runuser hand a shell.
+export const suScripts = (args: Word[]): Word['script'][] =>
+  args.flatMap((a, i) => {
+    const v = a.value ?? ''
+    const eq = v.startsWith('--') ? v.indexOf('=') : -1
+    const long = longOptName(eq > 0 ? v.slice(0, eq) : v, SU_LONGS)
+    const attached = long === undefined ? SU_CLUSTER.exec(v)?.groups?.cmd : undefined
+    if (long === undefined ? attached === undefined : !SU_RUNS.has(long)) {
+      return []
+    }
+    const text = eq > 0 ? v.slice(eq + 1) : attached
+    if (text) {
+      return [{ text, base: undefined }]
+    }
+    const next = args[i + 1]
+    return next ? [next.script] : []
+  })
+const suShell = (args: Word[]) => {
+  const end = args.findIndex((a) => a.value === '--')
+  return suScripts(args.slice(0, end < 0 ? undefined : end)).length > 0
+}
 // hyperfine runs each command string, and the ones its setup, prepare, conclude, cleanup and reference options
 // name, through a shell.
 const HYPERFINE_RUNS = new Set(
@@ -199,7 +224,7 @@ export const commandAt = (
 ) => {
   const start = at + 1
   // A wrapper whose -c hands its text to a shell runs no command of its own.
-  if (spec.shell && hasShellFlag(words, start)) {
+  if (spec.shell && (hasShellFlag(words, start) || (spec.su && suShell(words.slice(start))))) {
     return -1
   }
   if (spec.after !== undefined) {

@@ -7,7 +7,7 @@ import { longOptName } from './longOpt.ts'
 import { gitVerb, shellFlags } from './shellCall.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
-import { commandAt, hyperfinePieces } from './wrapperOptions.ts'
+import { commandAt, hyperfinePieces, suScripts } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
 
 // The words as the outer shell hands them to a wrapped program: a word it expands to a known value is that value,
@@ -422,8 +422,10 @@ export const runnerPieces = (call: Call): Piece[] => {
     if (handler && handler.value !== '-' && signals.length > 0) {
       pieces.push(handler.script)
     }
-  } else if (call.name === 'flock' || call.name === 'su' || call.name === 'runuser') {
-    pieces.push(...optionValue(args, new Set(['-c', '--command', '--session-command'])))
+  } else if (call.name === 'su' || call.name === 'runuser') {
+    pieces.push(...suScripts(args))
+  } else if (call.name === 'flock') {
+    pieces.push(...optionValue(args, new Set(['-c', '--command'])))
   } else if (call.name === 'script') {
     // util-linux script runs `-c` through a shell, usually grouped as `-qc CMD` for a pty.
     args.forEach((a, i) => {

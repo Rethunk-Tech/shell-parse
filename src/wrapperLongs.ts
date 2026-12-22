@@ -1,4 +1,4 @@
-// Every long option of the wrappers where a boolean one is an exact prefix of a valued one, so the valued
+// Every long option of su, runuser, and of the wrappers where a boolean one is an exact prefix of a valued one, so the valued
 // options alone would resolve it to the longer name (`strace --stack-trace` vs `--stack-trace-frame-limit`).
 import type { WrapperSpec } from './wrappers.ts'
 
@@ -107,6 +107,10 @@ export const XARGS_VALUES = [
   '--process-slot-var',
 ]
 const words = (list: string) => list.split(' ')
+// su's and runuser's long options.
+export const SU_LONGS = words(
+  '--command --session-command --fast --group --supp-group --login --preserve-environment --pty --no-pty --shell --user --whitelist-environment --help --version',
+)
 // The measuring and limiting tools that run the command after their own words.
 export const MEASURING: [string, WrapperSpec][] = [
   [
@@ -154,8 +158,13 @@ export const LAUNCHERS: [string, WrapperSpec][] = [
     'runuser',
     {
       shell: true,
-      values: ['-u', '-g', '-G', '-w', '-s', '-c', '--user', '--group', '--supp-group', '--shell'],
-      longs: ['--whitelist-environment', '--command', '--session-command'],
+      su: true,
+      values: [
+        ...['-u', '-g', '-G', '-w', '-s', '-c', '--user', '--group', '--supp-group', '--shell'],
+        ...['--command', '--session-command', '--whitelist-environment'],
+      ],
+      bundles: 'ugGwsc',
+      longs: SU_LONGS,
     },
   ],
   ['ssh-agent', { values: ['-a', '-E', '-O', '-P', '-t'] }],
