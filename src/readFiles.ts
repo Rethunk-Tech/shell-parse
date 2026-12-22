@@ -157,10 +157,13 @@ const MAKE_INCLUDE = /^[ \t]*(?:-include|sinclude|include)[ \t]+(?<paths>.+)$/u
 const WORDS = /\s+/u
 const INCLUDE_DEPTH = 4
 const LITERAL_PATH = /^[^$*?[\]%]+$/u
+const INCLUDE_FILES = 100
 // A Makefile with each `include` of a literal path replaced by that file's text, as deep as the includes go
-// (to a cap). A path only the run knows (a variable, a wildcard) is left unread.
+// (to a cap), each path once. A path only the run knows (a variable, a wildcard) is left unread. Undefined when
+// there are more files than the cap.
 async function withIncludes(reader: FileReader, cap: number, text: string, cwd: string) {
   let current = text
+  const seen = new Set<string>()
   for (let depth = 0; depth < INCLUDE_DEPTH; depth++) {
     const out: string[] = []
     let changed = false
@@ -173,7 +176,14 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
       changed = true
       for (const p of paths.filter((w) => LITERAL_PATH.test(w))) {
         const path = joinPath(cwd, p)
-        out.push(path === undefined ? '' : ((await readCapped(reader, path, cap)) ?? ''))
+        if (path === undefined || seen.has(path)) {
+          continue
+        }
+        if (seen.size >= INCLUDE_FILES) {
+          return
+        }
+        seen.add(path)
+        out.push((await readCapped(reader, path, cap)) ?? '')
       }
     }
     current = out.join('\n')
@@ -201,6 +211,9 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
     r.runner === 'make'
       ? await withIncludes(reader, cap, [...r.evals, text].join('\n'), r.cwd)
       : text
+  if (source === undefined) {
+    return null
+  }
   return recipeBody(r.runner, source, r.target, r.vars) ?? ''
 }
 // The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.

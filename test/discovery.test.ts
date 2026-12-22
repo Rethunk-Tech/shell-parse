@@ -55,6 +55,30 @@ test('a script an earlier call rewrites is unread, one written only later is rea
   expect(later.files?.get('/w/x.sh')).toBe('git status\n')
 })
 
+test('an included makefile is read once, and too many includes leave the recipe unread', async () => {
+  const counting = (files: Record<string, string>) => {
+    const reads: string[] = []
+    const reader = memory(files)
+    const read = async (p: string) => {
+      reads.push(p)
+      return reader.read(p)
+    }
+    return { reads, reader: { ...reader, read } }
+  }
+  const self = counting({ '/w/Makefile': `${'include Makefile\n'.repeat(25)}push:\n\tgit push\n` })
+  const script = await runWith('make push', self.reader)
+  expect(unreadScripts(script)).toEqual([])
+  expect(self.reads.length).toBe(2)
+
+  const names = Array.from({ length: 101 }, (_, i) => `m${i}.mk`)
+  const many = counting({
+    ...Object.fromEntries(names.map((n) => [`/w/${n}`, ''])),
+    '/w/Makefile': `include ${names.join(' ')}\npush:\n\tgit push\n`,
+  })
+  expect(unreadScripts(await runWith('make push', many.reader))).toEqual(['/w/Makefile'])
+  expect(many.reads.length).toBe(101)
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
