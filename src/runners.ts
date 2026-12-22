@@ -324,6 +324,10 @@ const tmuxRun = (words: Word[]): Piece[] => {
     const shell = flags.has('F') || !condition ? [] : [piece(tmuxText([condition]))]
     return [...shell, ...then.map((w) => piece(`tmux ${tmuxText([w])}`))]
   }
+  // run-shell -C takes a tmux command line.
+  if (name === 'run-shell' && flags.has('C')) {
+    return [piece(`tmux ${tmuxText(operands)}`)]
+  }
   // One operand is shell text; several are the argv tmux runs.
   return [piece(operands.length === 1 ? tmuxText(operands) : handedRaw(operands).text)]
 }

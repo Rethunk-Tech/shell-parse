@@ -69,6 +69,7 @@ test('tmux reads each command of its line, with that command own flags', () => {
     "tmux pipe-pane -t 1 -o 'git push'",
     'tmux if-shell true "new-window \'git push\'"',
     "tmux -c 'git push'",
+    'tmux run-shell -C "new-window \'git push\'"',
   ]) {
     expect([c, argv(c).filter((a) => a === 'git push')]).toEqual([c, ['git push']])
   }
