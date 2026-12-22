@@ -385,6 +385,27 @@ const argWrites = ({ script, abs, set }: Table, call: Call) => {
     }
   }
 }
+export type Recorded = { files: Map<string, string>; copies: Map<string, string> }
+export const recorded = ({ files, copies }: Script): Recorded => ({
+  files: new Map(files),
+  copies: new Map(copies),
+})
+// What was written since `was` may not have been: either outcome leaves those files unknown.
+export const forgetSince = (script: Script, was: Recorded) => {
+  for (const [now, before] of [
+    [script.files, was.files],
+    [script.copies, was.copies],
+  ] as const) {
+    for (const [path, value] of now ?? []) {
+      if (before.get(path) !== value) {
+        noteRead(script, path)
+        script.files?.delete(path)
+        script.copies?.delete(path)
+        script.unknown?.add(path)
+      }
+    }
+  }
+}
 export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
   // Defining a function runs nothing: a call to it records what it writes.
   if (ctx.defining) {

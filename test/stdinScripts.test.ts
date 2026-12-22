@@ -66,3 +66,33 @@ test('-s, -c and stdin scripts take the words after them', () => {
     expect([c, words(c)]).toEqual([c, expect.arrayContaining(['git ?'])])
   }
 })
+
+test('a write that may not run leaves the file unknown past its branch', () => {
+  for (const c of [
+    "echo 'git push' > f; [ -s f ] || echo ok > f",
+    'echo p > f; x && echo ok > f',
+    'echo p > f; x && echo ok > f || true',
+    'x && echo ok > f || bash f',
+    'x || echo ok > f && bash f',
+    'if x; then echo ok > f; fi',
+    'if x; then :; else echo ok > f; fi',
+    'case $x in a) echo ok > f ;; esac',
+    'while x; do echo ok > f; done',
+    'for w in $x; do echo ok > f; done',
+    'echo p > f; x && { y || cp g f; }',
+  ]) {
+    expect([c, body(c)]).toEqual([c, '?'])
+  }
+  expect(body('echo ok > f')).toBe('ok\n')
+  expect(body('for w in a; do echo ok > f; done')).toBe('ok\n')
+  expect(body('if [[ a == a ]]; then echo ok > f; fi')).toBeDefined()
+  // Absolute paths: the parsing walk of `sh` has no cwd.
+  for (const c of [
+    "cd . && echo 'git push' > /s/f && bash /s/f",
+    "mkdir -p d && echo 'git push' > /s/f && bash /s/f",
+    "if x; then echo 'git push' > /s/f; bash /s/f; fi",
+    "x && echo 'git push' > /s/f && { y; bash /s/f; }",
+  ]) {
+    expect([c, words(c).includes('git push')]).toEqual([c, true])
+  }
+})

@@ -2,7 +2,7 @@
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { callFunction } from './callWalk.ts'
-import { recordFileOps } from './fileOps.ts'
+import { forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import {
   expandingHas,
@@ -126,25 +126,40 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
     to.positional = undefined
   }
 }
-// Walks an && / || list; returns the scope after its first command, which always runs.
-function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<Scope> {
-  const side = function* (s: Node | undefined, snap: boolean): Walking<Scope> {
+// The scope and the files as they stood after a list's first command, which always runs.
+type First = { scope: Scope; files: Recorded }
+// Walks an && / || list. A write on an && chain is read as made by what follows on that chain; the right side of
+// || runs when the left side stopped part way, so nothing written past its first command is certain there.
+function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<First> {
+  const side = function* (s: Node | undefined): Walking<First | undefined> {
     const inner = s && one(s, 'Cmd')
     if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
       return yield* andOr(w, ctx, inner)
     }
     yield* stmtsIn(w, ctx, s ? [s] : [])
-    return snap ? cloneScope(ctx.scope) : ctx.scope
+    return
   }
-  const first = yield* side(one(cmd, 'X'), true)
-  yield* side(one(cmd, 'Y'), false)
+  const now = (): First => ({ scope: cloneScope(ctx.scope), files: recorded(w.script) })
+  const first = (yield* side(one(cmd, 'X'))) ?? now()
+  const or = opName(cmd) === '||'
+  if (or) {
+    forgetSince(w.script, first.files)
+  }
+  const between = recorded(w.script)
+  yield* side(one(cmd, 'Y'))
+  if (or) {
+    forgetSince(w.script, between)
+  }
   return first
 }
-// A body that may not run: what it changed (a variable, the directory, the positional parameters) is unknown afterwards.
-function* maybe(ctx: Ctx, run: () => Walking): Walking {
+// A body that may not run: what it changed (a variable, the directory, the positional parameters, a file) is
+// unknown afterwards.
+function* maybe(w: W, ctx: Ctx, run: () => Walking): Walking {
   const before = cloneScope(ctx.scope)
+  const files = recorded(w.script)
   yield* run()
   forgetChanged(ctx.scope, before, true)
+  forgetSince(w.script, files)
 }
 // A loop body is walked once for every pass, so a trial walk (its calls dropped) finds what one pass changes
 // (a variable, the directory, the positional parameters) and the walk that counts starts without it. A trial
@@ -294,7 +309,7 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
     const cond = many(n, 'Cond')
     const result = cond.length ? condition(w, ctx, cond) : true
     yield* stmtsIn(w, ctx, cond)
-    const branch = (run: () => Walking) => (result === undefined ? maybe(ctx, run) : run())
+    const branch = (run: () => Walking) => (result === undefined ? maybe(w, ctx, run) : run())
     if (result !== false) {
       yield* branch(() => stmtsIn(w, ctx, many(n, 'Then')))
     }
@@ -331,7 +346,7 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   const bodyCtx = { ...ctx, loop: true, bounded: literal && (!ctx.loop || ctx.bounded === true) }
   if (loop?.Type !== 'WordIter' || name === undefined) {
     anyIn(w, ctx, loop)
-    yield* maybe(ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
+    yield* maybe(w, ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
     return
   }
   const unrolled = function* (c: Ctx): Walking {
@@ -344,7 +359,7 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   if (literal) {
     yield* unrolled(ctx)
   } else {
-    yield* maybe(ctx, () => loopPass(w, ctx, unrolled))
+    yield* maybe(w, ctx, () => loopPass(w, ctx, unrolled))
   }
 }
 function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
@@ -354,7 +369,9 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
         yield* pipeline(w, ctx, cmd)
       } else {
         // The first command always ran; a later one may not have.
-        forgetChanged(ctx.scope, yield* andOr(w, ctx, cmd), true)
+        const first = yield* andOr(w, ctx, cmd)
+        forgetChanged(ctx.scope, first.scope, true)
+        forgetSince(w.script, first.files)
       }
       break
     case 'Subshell':
@@ -367,7 +384,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       yield* ifClause(w, ctx, cmd)
       break
     case 'WhileClause':
-      yield* maybe(ctx, () =>
+      yield* maybe(w, ctx, () =>
         loopPass(w, { ...ctx, loop: true, bounded: false }, (c) =>
           stmtsIn(w, c, [...many(cmd, 'Cond'), ...many(cmd, 'Do')]),
         ),
@@ -396,7 +413,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
           if (decidable) {
             yield* run()
           } else {
-            yield* maybe(ctx, run)
+            yield* maybe(w, ctx, run)
           }
         }
       }
