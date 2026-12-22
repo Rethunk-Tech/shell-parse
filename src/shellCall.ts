@@ -39,8 +39,17 @@ export const gitVerb = (call: Call) => {
 }
 
 const SHELL_FLAG = /^(?:[-+][A-Za-z]+|--.*)$/u
-// Options whose value is the next word: `--rcfile FILE`, and a short cluster ending in o or O (`-o errexit`, `-euo pipefail`).
-const SET_OPTION = /^(?:--rcfile|--init-file|--emulate|[-+][A-Za-z]*[oO])$/u
+// Options whose value is the next word.
+const VALUE_LONG = /^(?:--rcfile|--init-file|--emulate)$/u
+// Each o or O of a cluster that ends in them, or in c after them, takes a word (`-euo pipefail`, `-oc errexit`, `-oo a b`).
+const SET_CLUSTER = /^[-+][A-Za-z]*[oO]c*$/u
+const O_LETTER = /[oO]/u
+const valueWords = (v: string) => {
+  if (VALUE_LONG.test(v)) {
+    return 1
+  }
+  return SET_CLUSTER.test(v) ? v.split(O_LETTER).length - 1 : 0
+}
 const STDIN_FILES = new Set(['/dev/stdin', '/dev/fd/0', '/proc/self/fd/0'])
 // A shell's leading flags: where its operands start, and whether they said -c or -s.
 export const shellFlags = (args: Word[]) => {
@@ -49,19 +58,45 @@ export const shellFlags = (args: Word[]) => {
   let dashS = false
   while (i < args.length && SHELL_FLAG.test(args[i]?.value ?? '')) {
     const v = args[i]?.value ?? ''
-    i += SET_OPTION.test(v) ? 2 : 1
+    i += 1 + valueWords(v)
     if (v === '--') {
       break
     }
-    // A short group says -c or -s; a long option never does.
+    // A short group says -c or -s; a long option never does. bash takes `+c` as -c.
     const short = v.startsWith('-') && !v.startsWith('--')
-    dashC ||= short && v.includes('c')
+    dashC ||= (short || v.startsWith('+')) && v.includes('c')
     dashS ||= short && v.includes('s')
   }
   // `bash /dev/stdin` reads the commands it is fed, as -s does.
   return { i, dashC, dashS: dashS || STDIN_FILES.has(args[i]?.value ?? '') }
-} // at and batch queue the commands they read on stdin; `source /dev/stdin` runs them now.
+}
+// ssh options that take the next word, so it is not the host.
+const SSH_VALUE_OPT = /^-[BbcDEeFIiJLlmOopQRSWw]$/u
+// localhost, a loopback address, or this machine's own name by substitution.
+const LOCAL_HOST =
+  /^"?(?:[^@]*@)?(?:localhost|127(?:\.\d+){3}|\[?::1\]?|\$\(hostname[^)]*\)|`hostname[^`]*`|\$\{?HOSTNAME\}?)"?$/u
+// The command words of an ssh to this machine (ssh reads options after the host too), or undefined for another host.
+export const localSshCommand = (args: Word[]) => {
+  const operandFrom = (from: number) => {
+    let i = from
+    while (args[i]?.raw.startsWith('-') && args[i]?.raw !== '--') {
+      i += SSH_VALUE_OPT.test(args[i]?.raw ?? '') ? 2 : 1
+    }
+    return i
+  }
+  const at = operandFrom(0)
+  // A `--` before the host ends the options there.
+  const hostAt = args[at]?.raw === '--' ? at + 1 : at
+  const host = args[hostAt]
+  if (host === undefined || !LOCAL_HOST.test(host.raw)) {
+    return
+  }
+  const rest = args.slice(operandFrom(hostAt + 1))
+  return rest[0]?.raw === '--' ? rest.slice(1) : rest
+}
+// at and batch queue the commands they read on stdin; `source /dev/stdin` and a bare local ssh run them now.
 export const readsStdin = (call: Call, args: Word[]) =>
+  (call.name === 'ssh' && localSshCommand(args)?.length === 0) ||
   call.name === 'at' ||
   call.name === 'batch' ||
   ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))
@@ -82,7 +117,7 @@ export const parsesOnly = (call: Call) => {
 }
 export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'rbash'])
 // Before the script name, -c runs its argument instead and -n (or -o noexec) only parses: no script file runs.
-const NO_FILE = /^-[a-z]*[cn]/u
+const NO_FILE = /^(?:-[a-z]*[cn]|\+[a-z]*c)/u
 const noFile = (a: Word, k: number, pre: Word[]) =>
   NO_FILE.test(a.value ?? '') || (a.value === 'noexec' && pre[k - 1]?.value === '-o')
 // The script file a shell or source call runs, as an absolute path, when its name is literal.

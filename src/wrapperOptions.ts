@@ -168,10 +168,32 @@ const HYPERFINE_VALUES = new Map([
   ...['-L', '--parameter-list'].map((v): [string, number] => [v, 2]),
   ...['-P', '--parameter-scan'].map((v): [string, number] => [v, 3]),
 ])
+const HYPERFINE_SHORT = /^-[iN]*(?<flag>[spCcwmMrDSunLP])=?(?<value>.*)$/su
+// A short option may sit after switches (`-iw 3`) and carry its value (`-p'CMD'`): the script it names, and the
+// words it takes past itself.
+const hyperfineShort = (v: string, next: Word | undefined) => {
+  const short = HYPERFINE_SHORT.exec(v)?.groups
+  if (!short) {
+    return
+  }
+  const flag = `-${short.flag}`
+  const attached = short.value
+  const script = attached ? { text: attached, base: undefined } : next?.script
+  return {
+    script: HYPERFINE_RUNS.has(flag) ? script : undefined,
+    takes: (HYPERFINE_VALUES.get(flag) ?? 0) - Number(Boolean(attached)),
+  }
+}
 export const hyperfinePieces = (args: Word[]) => {
   const pieces: Word['script'][] = []
   for (let i = 0; i < args.length; i++) {
     const v = args[i]?.value ?? ''
+    const short = hyperfineShort(v, args[i + 1])
+    if (short) {
+      pieces.push(...(short.script ? [short.script] : []))
+      i += short.takes
+      continue
+    }
     const eq = v.startsWith('--') ? v.indexOf('=') : -1
     const name = eq > 0 ? v.slice(0, eq) : v
     const next = args[i + 1]
@@ -211,7 +233,7 @@ const subcommand = (words: Word[], start: number, spec: WrapperSpec) => {
   const values = spec.subs?.[named ?? '']
   if (values !== undefined) {
     const bundles = values.filter((v) => SHORT_VALUE.test(v)).map((v) => v[1])
-    const longs = values.filter((v) => v.startsWith('--'))
+    const longs = [...values.filter((v) => v.startsWith('--')), ...(spec.longs ?? [])]
     const own = { ...spec, values: [...spec.values, ...values], bundles: bundles.join(''), longs }
     return { from: sub + 1, own }
   }
@@ -243,6 +265,9 @@ export const commandAt = (
   const { from, own } = under
   let end = skipOptions(words, from, own, env)
   const first = end
+  if (words.slice(from, first).some((w) => own.idle?.test(w.value ?? ''))) {
+    return -1
+  }
   while (spec.tools && TOOL_WORD.test(words[end]?.value ?? '')) {
     end += 1
   }

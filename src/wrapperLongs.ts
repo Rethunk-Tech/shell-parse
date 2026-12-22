@@ -107,6 +107,8 @@ export const XARGS_VALUES = [
   '--process-slot-var',
 ]
 const words = (list: string) => list.split(' ')
+// sudo's list and edit modes, alone or after switches.
+export const SUDO_IDLE = /^(?:-[ABEHKNPSbiknsv]*[le][A-Za-z]*|--list|--edit)$/u
 // su's and runuser's long options.
 export const SU_LONGS = words(
   '--command --session-command --fast --group --supp-group --login --preserve-environment --pty --no-pty --shell --user --whitelist-environment --help --version',
@@ -117,6 +119,8 @@ export const MEASURING: [string, WrapperSpec][] = [
     'perf',
     {
       values: ['--debug', '--buildid-dir', '--debugfs-dir'],
+      // Takes its value attached only, and prefixes a valued option.
+      longs: ['--switch-output'],
       subs: {
         stat: words(
           '-b --bpf-prog -C --cpu -D --delay -e --event -G --cgroup -I --interval-print -M --metrics -o --output -p --pid -r --repeat -t --tid -x --field-separator --bpf-attr-map --control --cputype --filter --for-each-cgroup --interval-count --log-fd --pfm-events --pmu-filter --post --pre --td-level --timeout --tpebs-mode',
@@ -176,6 +180,8 @@ export const LAUNCHERS: [string, WrapperSpec][] = [
     'sudo',
     {
       assigns: true,
+      // -l lists and -e edits files: neither runs its words.
+      idle: SUDO_IDLE,
       values: [
         '-R',
         '--chroot',

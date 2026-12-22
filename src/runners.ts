@@ -4,7 +4,7 @@
 import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
-import { gitVerb, shellFlags } from './shellCall.ts'
+import { gitVerb, localSshCommand, shellFlags } from './shellCall.ts'
 import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
 import { commandAt, hyperfinePieces, suScripts } from './wrapperOptions.ts'
@@ -184,6 +184,9 @@ const gitPieces = (call: Call): Piece[] => {
   if (verb?.verb === 'bisect' && rest[0]?.value === 'run') {
     return [handedRaw(rest.slice(1))]
   }
+  if (verb?.verb === 'for-each-repo') {
+    return forEachRepoPieces(rest)
+  }
   if (verb?.verb === 'filter-branch') {
     return optionValue(rest, FILTERS)
   }
@@ -200,24 +203,29 @@ const gitPieces = (call: Call): Piece[] => {
   }
   return []
 }
-// ssh options that take the next word, so it is not the host.
-const SSH_VALUE_OPT = /^-[BbcDEeFIiJLlmOopQRSWw]$/u
-// localhost, a loopback address, or this machine's own name by substitution.
-const LOCAL_HOST =
-  /^"?(?:[^@]*@)?(?:localhost|127(?:\.\d+){3}|\[?::1\]?|\$\(hostname[^)]*\)|`hostname[^`]*`|\$\{?HOSTNAME\}?)"?$/u
 // ssh to this machine runs its command here, past any check of the typed command: the command is read as typed.
 const sshPieces = (args: Word[]): Piece[] => {
-  const at = args.findIndex(
-    (a, i) => !(a.raw.startsWith('-') || SSH_VALUE_OPT.test(args[i - 1]?.raw ?? '')),
-  )
-  const host = args[at]
-  if (host === undefined || !LOCAL_HOST.test(host.raw)) {
-    return []
-  }
-  const rest = args.slice(at + 1)
-  const command = rest[0]?.raw === '--' ? rest.slice(1) : rest
   // ssh hands the remote shell its arguments joined by spaces, so a quoted argument is the text it holds.
+  const command = localSshCommand(args) ?? []
   return [{ text: command.map((w) => w.value ?? w.raw).join(' '), base: undefined }]
+}
+// git for-each-repo runs the rest of its words as a git command in each listed repository.
+const forEachRepoPieces = (rest: Word[]): Piece[] => {
+  let i = 0
+  while (rest[i]?.value?.startsWith('-') === true) {
+    i += rest[i]?.value === '--config' ? 2 : 1
+  }
+  const command = rest.slice(i)
+  const repo = rest[0]
+  return command.length === 0 || !repo
+    ? []
+    : [
+        {
+          text: `git ${command.map((w) => w.raw).join(' ')}`,
+          base: undefined,
+          dir: { ...repo, value: undefined },
+        },
+      ]
 }
 const fdAttached = (a: Word | undefined) => {
   const v = a?.value ?? ''
@@ -337,11 +345,20 @@ const tmuxPieces = (args: Word[]): Piece[] => {
   }
   return pieces
 }
+// `-c'git push'`: the script rides the flag.
+const FISH_ATTACHED = /^-[ilnNP]*c(?<script>.*\s.*)$/su
 const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'fish') {
     // fish takes `--command=CMD` and `-C CMD` / `--init-command=CMD`; a `-c` after a `-C` is no leading flag.
     const names = ['-C', '--init-command', '--init-cmd', '--command']
-    return optionValue(args, new Set(shellFlags(args).dashC ? names : [...names, '-c']))
+    const attached = args.flatMap((a) => {
+      const text = FISH_ATTACHED.exec(a.value ?? '')?.groups?.script
+      return text === undefined ? [] : [{ text, base: undefined }]
+    })
+    return [
+      ...optionValue(args, new Set(shellFlags(args).dashC ? names : [...names, '-c'])),
+      ...attached,
+    ]
   }
   if (call.name === 'tmux') {
     return tmuxPieces(args)

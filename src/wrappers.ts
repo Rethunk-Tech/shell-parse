@@ -44,6 +44,8 @@ export type WrapperSpec = {
   alias?: string
   // `-c CMD` / `--command CMD` runs CMD in a shell, so the wrapper has no command words.
   shell?: boolean
+  // An option among its own that makes it run nothing (`sudo -l`).
+  idle?: RegExp
   // With `shell`, the -c may also be spelled as su spells it (`-lc`, `-cCMD`, `--session-command`).
   su?: boolean
   // `workspace NAME` may come before `sub` (`yarn workspace web exec cmd`).
@@ -184,6 +186,10 @@ export const WRAPPERS = new Map<string, WrapperSpec>([
       longs: ENV_LONGS,
     },
   ],
+  // fish's `and CMD`, `or CMD` and `not CMD`.
+  ['and', { values: [] }],
+  ['or', { values: [] }],
+  ['not', { values: [] }],
   ['command', { values: [] }],
   ['builtin', { values: [] }],
   ['exec', { values: ['-a'] }],

@@ -10,6 +10,7 @@ const GATE_VERBS = new Set([
   'man',
   'doctor',
   'fix',
+  'limits',
   'record',
   'run',
   'quick',

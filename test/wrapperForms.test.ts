@@ -88,6 +88,31 @@ test('npm, pnpm and bun exec forms run their command', () => {
   }
 })
 
+test('shell, ssh, fish, perf, git, hyperfine and gate options are read as the program reads them', () => {
+  for (const c of [
+    "bash -oc pipefail 'git push'",
+    "bash -oo pipefail errexit -c 'git push'",
+    "bash +c 'git push'",
+    'ssh localhost -p 22 git push',
+    'ssh localhost <<E\ngit push\nE',
+    "fish -c'git push'",
+    "fish -c 'true; and git push'",
+    'perf record --switch-output git push',
+    'git for-each-repo --config=x push',
+    "hyperfine -p'git push' ls",
+    "hyperfine -iw 3 'git push'",
+  ]) {
+    expect([c, argv(c).includes('git push')]).toEqual([c, true])
+  }
+  expect(argv('gate limits')).toEqual(['gate limits'])
+})
+
+test('sudo -l and -e run nothing, and -e writes its files', () => {
+  expect(argv('sudo -l git push')).toEqual(['sudo -l git push'])
+  expect(calls('sudo -e -u bob /etc/x').flatMap((c) => writeTexts(c))).toEqual(['/etc/x'])
+  expect(argv('sudo -E git push')).toEqual(['git push'])
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

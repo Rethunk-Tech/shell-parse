@@ -21,6 +21,7 @@ import {
 import { gitVerb } from './shellCall.ts'
 import { type Call, DYN, type Word, writesRedirect } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
+import { WRAPPERS } from './wrappers.ts'
 
 // Commands that write every path they name.
 const WRITERS = new Set([
@@ -319,6 +320,7 @@ const loopCode = (args: Words) => {
   const code = i >= 0 ? args[i + 1] : undefined
   return code === undefined ? args : [code]
 }
+const SUDO_EDIT = /^(?:-[ABEHKNPSbiknsv]*e[A-Za-z]*|--edit)$/u
 // find's options that come before its starting points; -D takes the next word.
 const FIND_GLOBAL = /^(?:-[HLP]|-O\d*|-D|--)$/u
 const FIND_EXPRESSION = /^(?:-.|[(!,)])/u
@@ -367,6 +369,11 @@ export const argWriteWords = (c: Call): Words => {
   }
   if (c.name === 'gh' && args.some((a) => a.value === 'download')) {
     return flagValues(args, GH_DIR).map(inside).concat(ghDefaultDir(c, args))
+  }
+  // sudoedit mode writes the files it names.
+  if (c.name === 'sudo') {
+    const edits = args.some((a) => SUDO_EDIT.test(a.value ?? ''))
+    return edits ? operandWords(args, new Set(WRAPPERS.get('sudo')?.values)) : []
   }
   if (c.name === 'find') {
     return args
