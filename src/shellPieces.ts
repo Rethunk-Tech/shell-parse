@@ -123,11 +123,27 @@ export const scriptRuns = (call: Call) => {
 // program run by path.
 export const scriptArgs = (call: Call) =>
   SHELLS.has(call.name) ? call.argv.slice(shellFlags(call.argv.slice(1)).i + 2) : call.argv.slice(1)
-// What a pipeline stage feeds the next: its output, none when an echo or printf has a word only the run knows.
-export const feedOf = (call: Call | undefined) =>
-  call && (call.name === 'echo' || call.name === 'printf') && !literalOutput(call)
+const prints = (call: Call) =>
+  (call.name === 'echo' || call.name === 'printf') && literalOutput(call) !== undefined
+const stageOutput = (call: Call) =>
+  (call.name === 'echo' || call.name === 'printf') && !literalOutput(call)
     ? undefined
-    : call && output(call)
+    : output(call)
+// What a pipeline stage feeds the next. A compound stage writes what all its calls write: none unless one call
+// alone makes it up, or every one is a written-out echo or printf whose stdout stays in the pipe.
+export const feedOf = (call: Call | undefined, stage: Call[]): Piece | undefined => {
+  const [first] = stage
+  if (call || stage.length === 1) {
+    const only = call ?? first
+    return only && stageOutput(only)
+  }
+  const joinable = stage.every(
+    (c) => prints(c) && !c.redirects.some((r) => r.op.includes('>') && (r.fd ?? '1') === '1'),
+  )
+  return first && joinable
+    ? { text: stage.map((c) => output(c)?.text ?? '').join(''), base: undefined }
+    : undefined
+}
 // The shell a nested script runs in. A child process gets the exported names only and starts in cwd (`env -C`
 // moves it); the call's prefix assignments reach it. A script read by path knows its own name (`$(dirname "$0")`
 // resolves) and takes the call's words as $1.. ; a sourced file keeps its caller's $0 and parameters.

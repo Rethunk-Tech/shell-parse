@@ -215,9 +215,8 @@ function* pipeline(w: W, ctx: Ctx, cmd: Node): Walking {
     const pipes = [...ctx.pipes, { id, stage }]
     const before = w.out.calls.length
     const call = yield* stmt(w, { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed }, s)
-    // A compound stage (`(echo x) | sh`) returns no call: its last call's output is what it writes on.
-    const last = before < w.out.calls.length ? w.out.calls.at(-1) : undefined
-    feed = feedOf(call ?? last)
+    // A compound stage (`(echo x) | sh`) returns no call: what its calls print is what it writes on.
+    feed = feedOf(call, w.out.calls.slice(before))
   }
 }
 const positionalValue = (ctx: Ctx, n: Node | undefined) => {

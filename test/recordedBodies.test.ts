@@ -26,6 +26,15 @@ test('echo ends its text with a newline unless a leading flag holds n', () => {
   expect(after('echo a -n > f')).toBe('a -n\n')
 })
 
+test('a compound stage feeds every written-out echo, else an opaque shell', () => {
+  const run = (command: string) => commandsOf(sh(command), { cwd: '/s', home: '/h' })
+  const fed = run("(echo 'git push'; echo 'echo hi') | bash").map((c) => c.name)
+  expect(fed).toEqual(['echo', 'echo', 'bash', 'git', 'echo'])
+  for (const c of ["(curl u; echo 'echo hi') | bash", '{ echo a >x; echo b; } | bash']) {
+    expect([c, run(c).find((x) => x.name === 'bash')?.opaqueStdin]).toEqual([c, true])
+  }
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',
