@@ -35,6 +35,11 @@ test('a word that expands to nothing unquoted is dropped', () => {
   expect(one('a=("" x); probe "${a[@]}"')).toEqual(['', 'x'])
 })
 
+test('"${a[*]}" is one word', () => {
+  expect(one('a=(x y); probe "${a[*]}"')).toEqual(['x y'])
+  expect(one('a=(x y); probe ${a[*]} "${a[@]}"')).toEqual(['x', 'y', 'x', 'y'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

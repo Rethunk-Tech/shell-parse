@@ -236,9 +236,9 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const pname = str(one(p, 'Param'), 'Value') ?? ''
   // `${x:=d}` and `${x=d}` may assign x.
   noteAssigned(ctx, p)
-  const all = arrayAll(ctx, p, pname)
-  if (all) {
-    return positionalAll(all, rawOp(p) === '*', quoted) ?? { ...dyn(false), splits: true }
+  const array = arrayAll(ctx, p, pname)
+  if (array) {
+    return positionalAll(array.all, array.star, quoted) ?? { ...dyn(false), splits: true }
   }
   const dflt = withDefault(w, ctx, p, pname)
   if (dflt !== undefined) {
@@ -278,7 +278,8 @@ const arrayAll = (ctx: Ctx, p: Node, name: string) => {
   const idx = many(one(p, 'Index'), 'Parts')
   const at = idx.length === 1 ? str(idx[0], 'Value') : undefined
   const plain = !COMPLEX_PARAM.some((k) => k !== 'Index' && Boolean(p[k]))
-  return plain && (at === '@' || at === '*') ? ctx.scope.arrays?.get(name) : undefined
+  const all = plain && (at === '@' || at === '*') ? ctx.scope.arrays?.get(name) : undefined
+  return all && { all, star: at === '*' }
 }
 const isPlainDefault = (p: Node) => {
   const op = rawOp(one(p, 'Exp'))
