@@ -246,6 +246,21 @@ test('assignments before a declaration are walked and reach only that command', 
   expect(argv('A=0; A=1 declare A; echo $A').at(-1)).toBe('echo ?')
 })
 
+test('a write no run makes leaves the recorded body', () => {
+  const ran = (c: string, disk: Record<string, string> = {}) =>
+    withFiles(c, disk).includes('git stash')
+  // A redirect of a descriptor on a compound with no call is not the outer compound's `> f`.
+  for (const c of ['[[ -n a ]] 2>/dev/null', '(( 1 )) 2>/dev/null', '[[ -n a ]] 2>>/s/log']) {
+    expect([c, ran(`{ echo 'git stash'; ${c}; } > /s/x.sh; bash /s/x.sh`)]).toEqual([c, true])
+  }
+  // Defining a function writes nothing; calling it does.
+  const files = { '/s/x.sh': 'git stash', '/s/w.sh': ': > /s/x.sh' }
+  for (const f of ['f() { [[ a ]]; } > /s/x.sh', 'f() { : > /s/x.sh; }', 'f() { bash /s/w.sh; }']) {
+    expect([f, ran(`${f}; bash /s/x.sh`, files)]).toEqual([f, true])
+    expect([f, ran(`${f}; f; bash /s/x.sh`, files)]).toEqual([f, false])
+  }
+})
+
 test('a child shell sees the exported names and its call prefix assignments, not unexported ones', () => {
   expect(argv(`FOO=bar bash -c 'echo $FOO'`)).toContain('echo bar')
   expect(argv(`SECRET=sshhh; bash -c 'echo $SECRET'`)).toContain('echo ?')

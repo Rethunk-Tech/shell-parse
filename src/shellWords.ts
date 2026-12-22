@@ -60,6 +60,8 @@ export type Ctx = {
   loop: boolean
   // A trial walk of a loop body, whose calls are dropped.
   dry?: boolean
+  // A function definition's walk, which runs nothing.
+  defining?: boolean
   // Every loop around the call runs over a list of words written in the command: a fixed repeat count.
   bounded?: boolean
   background: boolean

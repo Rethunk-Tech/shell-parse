@@ -377,6 +377,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       ctx.bounded,
       ctx.background,
       ctx.via,
+      ctx.defining,
     ],
     [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
     [

@@ -11,6 +11,7 @@
 
 - Assignments before a declaration (`A=$(git push) export B`), which shfmt 3.15.0 lists apart, are walked: their substitutions are listed as calls and the values are in the declaration's `assigns`.
 - A redirect on a compound that no call carries (`[[ -n a ]] > x`, `(( 1 )) > x`, an `if` or `case` whose branch is decided against) is listed as a call with no words, as `> x` alone is, and `>`, `>|` and `&>` record the file as emptied.
+- Defining a function records no file writes (a call to it does), and a compound with no call under a descriptor's redirect (`{ echo x; [[ -n a ]] 2>/dev/null; } > f`) no longer empties the outer redirect's file.
 - A script-file walk over 16 MB is kept only when its key is walked a second time, so a run nothing repeats holds no more memory than before; a repeated one still collapses (#266).
 - `gate -C DIR` runs the command it wraps (and what that runs) in DIR, as `cd DIR &&` would; a computed DIR leaves the directory unknown (#261).
 - curl `-o`/`--output` names the file written, so none of its positional operands (URLs, computed or a bare host) is listed as a write, told from option values by curl 8.18.0's value-taking options, and an attached `-ofile` counts; `-O`, `-D`, `-c` and `--output-dir` are unchanged (#261).

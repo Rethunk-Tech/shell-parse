@@ -51,6 +51,10 @@ const redirected = (call: Call, args: Word[], fed: Piece | undefined) => {
   return args.length === 0 ? decode64(fed?.text ?? '') : undefined
 }
 export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
+  // Defining a function runs nothing: a call to it records what it writes.
+  if (ctx.defining) {
+    return
+  }
   const { script } = w
   script.files = script.files ?? new Map<string, string>()
   script.unknown = script.unknown ?? new Set<string>()
@@ -108,7 +112,8 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
   }
   const fed = own.find((r) => r.body && (r.fd === undefined || r.fd === '0'))?.body ?? ctx.stdin
   const args = call.argv.slice(1).filter((a) => !(a.value ?? '').startsWith('-'))
-  const target = call.redirects.find(stdoutRedirect)
+  // A call with no words has no output for an enclosing compound's redirect: only its own empties a file.
+  const target = (call.argv.length === 0 ? own : call.redirects).find(stdoutRedirect)
   if (call.name === 'tee') {
     const append = call.argv.some((a) => TEE_APPEND.has(a.value ?? ''))
     for (const a of args) {
