@@ -11,10 +11,14 @@ import {
   type Script,
   type Word,
   walkNodes,
+  writesRedirect,
 } from './shellNodes.ts'
 import { onStdin, output } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
+import { opaqueWriter, writeTexts } from './writes.ts'
+
+export { writesRedirect }
 export const COPIERS = new Set(['cp', 'mv', 'ln'])
 const DECODE = new Set(['-d', '-D', '--decode'])
 const WHITESPACE = /\s+/gu
@@ -26,11 +30,6 @@ const decode64 = (text: string) => {
     return
   }
 }
-// A redirect that writes a file: `>`, `>|`, `<>`, `&>` and the stdout+stderr form `>& file`. A descriptor copy or
-// close (`2>&1`, `>&2`, `>&-`) names no file.
-const DESCRIPTOR = /^(?:\d+-?|-)$/u
-export const writesRedirect = (r: Redirect) =>
-  r.op.includes('>') && !(r.op === '>&' && DESCRIPTOR.test(r.target?.value ?? ''))
 const onStdout = (r: Redirect) =>
   r.op.includes('>') && (r.fd ?? (r.op === '<>' ? '0' : '1')) === '1'
 const stdoutRedirect = (r: Redirect) => onStdout(r) && writesRedirect(r)
@@ -284,6 +283,7 @@ const tableOf = (w: W, call: Call) => {
     } else {
       files.delete(to)
       unknown.delete(to)
+      WROTE.set(script, (WROTE.get(script) ?? new Set()).add(to))
       copies.set(to, from)
     }
   }
@@ -367,6 +367,24 @@ const copyFiles = (t: Table, call: Call) => {
     }
   }
 }
+// These change what a file is, not what it holds.
+const KEEPS_BODY = new Set(['chmod', 'chown', 'mkdir', 'touch'])
+// The writes a call makes by its words, not its redirects.
+const argWrites = ({ script, abs, set }: Table, call: Call) => {
+  if (KEEPS_BODY.has(call.name)) {
+    return
+  }
+  const paths = opaqueWriter(call)
+    ? [...(WROTE.get(script) ?? [])]
+    : writeTexts({ ...call, redirects: call.redirects.filter((r) => !writesRedirect(r)) }).map(
+        (text) => abs({ ...(call.argv[0] as Word), value: text }),
+      )
+  for (const path of paths) {
+    if (path !== undefined && WROTE.get(script)?.has(path) === true) {
+      set(path, undefined)
+    }
+  }
+}
 export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
   // Defining a function runs nothing: a call to it records what it writes.
   if (ctx.defining) {
@@ -386,6 +404,7 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     writeOut(t, call, own, () => fed?.text)
   } else {
     writeOut(t, call, own, () => redirected(call, args, fed, input !== undefined))
+    argWrites(t, call)
     if (call.name === 'rm') {
       remove(t, call)
     }

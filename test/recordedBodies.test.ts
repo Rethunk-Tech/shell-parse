@@ -6,8 +6,9 @@ import { sh } from './parse.ts'
 // The body of each file after one walk and after a second walk of the same Script.
 const walked = (command: string) => {
   const script = sh(command)
-  return [0, 1].map(() => {
-    commandsOf(script, { cwd: '/s', home: '/h' })
+  // Another home each time, so the second is a walk and not a replay of the first.
+  return ['/h', '/h2'].map((home) => {
+    commandsOf(script, { cwd: '/s', home })
     return Object.fromEntries(
       [...(script.files ?? [])].concat([...(script.unknown ?? [])].map((p) => [p, '?'])),
     )
@@ -116,4 +117,16 @@ test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',
   )
+})
+
+test('a writer the file ops do not model leaves the file unknown', () => {
+  for (const c of [
+    'echo ok > f; curl -so f https://example.com',
+    'cat > f <<X\nok\nX\nsed -i s/ok/no/ f',
+    'echo ok > f; dd if=g of=f',
+    "echo ok > f; python3 -c 'print(1)'",
+  ]) {
+    expect([c, after(c)]).toEqual([c, '?'])
+  }
+  expect(after('echo ok > f; cat f; grep o f; chmod +x f; sed s/o/x/ f')).toBe('ok\n')
 })

@@ -278,3 +278,8 @@ export type WalkOptions = {
   // The value of a $(...) holding this one call, when its run is known not to matter.
   known?: (call: Call) => string | undefined
 }
+// A redirect that writes a file: `>`, `>|`, `<>`, `&>` and the stdout+stderr form `>& file`. A descriptor copy or
+// close (`2>&1`, `>&2`, `>&-`) names no file.
+const DESCRIPTOR = /^(?:\d+-?|-)$/u
+export const writesRedirect = (r: Redirect) =>
+  r.op.includes('>') && !(r.op === '>&' && DESCRIPTOR.test(r.target?.value ?? ''))

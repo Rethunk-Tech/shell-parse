@@ -2,7 +2,6 @@
 // in-place editor's files, an interpreter's inline script, an output flag's value. It over-reports rather than
 // misses: a writer's option words (`tee -a`) are listed with its paths, so match the result against guarded paths.
 
-import { writesRedirect } from './fileOps.ts'
 import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
 import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
 import {
@@ -20,7 +19,7 @@ import {
   withText,
 } from './outputWords.ts'
 import { gitVerb } from './shellCall.ts'
-import type { Call, Word } from './shellNodes.ts'
+import { type Call, type Word, writesRedirect } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
 
 // Commands that write every path they name.
