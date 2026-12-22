@@ -582,13 +582,13 @@ async function fillScriptFiles(
       continue
     }
     const present = await io.reader.exists(path)
-    const lookedUp = {
+    const found = {
       present,
       program: where.programs.has(path),
       searched: where.searched.has(path),
       written: where.writes?.has(path) === true,
     }
-    if (await runsAnother(io.reader, path, lookedUp)) {
+    if (await runsAnother(io.reader, path, found)) {
       unread.push(path)
       continue
     }
