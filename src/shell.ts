@@ -80,6 +80,7 @@ import {
   UNKNOWN_MARK,
   type W,
   word,
+  ZSH_PREFIXES,
 } from './shellWords.ts'
 import { listOf, MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
 import { drain, driveAsync, overSlice, tick, type Walking, YIELD_EVERY } from './walkSteps.ts'
@@ -436,13 +437,16 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       declareFunction(w, ctx, cmd)
       break
     case 'TimeClause':
-    case 'CoprocClause':
+    case 'CoprocClause': {
+      // A coproc is a child shell: what it changes stays its own.
+      const scope = cmd.Type === 'CoprocClause' ? cloneScope(ctx.scope) : ctx.scope
       yield* stmtsIn(
         w,
-        ctx,
+        { ...ctx, scope },
         [one(cmd, 'Stmt')].filter((s) => s !== undefined),
       )
       break
+    }
     case 'DeclClause': {
       const prefix = assignsOf(w, ctx, many(cmd, 'Assigns'))
       evaluated(w, ctx, many(cmd, 'Args'))
@@ -620,7 +624,9 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
   evaluatedNames(w, ctx, call)
   // Under env, sudo and the like the word is a program in a child process, which changes nothing here.
-  if (call.wrappers.some((x) => x.name !== 'command' && x.name !== 'builtin')) {
+  const forks = (name: string) =>
+    name !== 'command' && name !== 'builtin' && !ZSH_PREFIXES.has(name)
+  if (call.wrappers.some((x) => forks(x.name))) {
     return
   }
   if (call.name === 'cd' || call.name === 'pushd') {

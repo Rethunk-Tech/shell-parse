@@ -74,6 +74,35 @@ test('a redirect on a compound that only defines a function is still listed', ()
   }
 })
 
+test('a prefix word names no program', () => {
+  for (const c of [
+    'time -- git push',
+    'time -p -- git push',
+    'time -- git push | cat',
+    'noglob git push',
+    'nocorrect git push',
+    'noglob set -- push; git $1',
+  ]) {
+    expect([c, run(c).some((x) => x.name === 'git' && x.argv[1]?.value === 'push')]).toEqual([
+      c,
+      true,
+    ])
+  }
+})
+
+test('coproc, a local without a value, export -n and a current-shell substitution scope names', () => {
+  expect(words('X=1; coproc { X=2; }; git $X')).toContain('git 1')
+  expect(words('X=1; f() { local X; git $X; }; f; git $X')).toEqual(
+    expect.arrayContaining(['git ?', 'git 1']),
+  )
+  expect(words('X=1; f() { local X=2; local X; git $X; }; f')).toContain('git 2')
+  for (const c of ['export -n X', 'declare +x X', 'export -n X=2']) {
+    const git = run(`export X=1; ${c}; git push`).find((x) => x.name === 'git')
+    expect([c, git?.env.has('X')]).toEqual([c, false])
+  }
+  expect(words('X=1; echo ${ X=2; }; git $X')).toContain('git 2')
+})
+
 test('a write that may not run leaves the file unknown past its branch', () => {
   for (const c of [
     "echo 'git push' > f; [ -s f ] || echo ok > f",

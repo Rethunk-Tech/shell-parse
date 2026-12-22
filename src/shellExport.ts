@@ -2,12 +2,14 @@
 // local, and set -a mark them; and which names a function's local keeps to its call.
 
 import { type Call, DYN, many, type Node, one, str, type Word } from './shellNodes.ts'
-import { type Ctx, cloneScope, type Scope, type W, word } from './shellWords.ts'
+import { type Ctx, cloneScope, range, type Scope, type W, word } from './shellWords.ts'
 import type { Walking } from './walkSteps.ts'
 
 const EXPORT_FLAG = /^-\w*x/u
 const ALLEXPORT_FLAG = /^-\w*a/u
 const ALLEXPORT_OFF = /^\+\w*a/u
+const UNEXPORT_FLAG = /^\+\w*x/u
+const NO_EXPORT_FLAG = /^-\w*n/u
 
 const exportsAll = (w: W, ctx: Ctx, n: Node) =>
   ctx.scope.allexport === true ||
@@ -24,7 +26,14 @@ const exportsAll = (w: W, ctx: Ctx, n: Node) =>
 
 // The assignments a bare assignment or declaration makes, plus the names `export NAME` marks.
 const markExported = (w: W, ctx: Ctx, n: Node, assigned: Iterable<string>) => {
-  if (!exportsAll(w, ctx, n)) {
+  // `export -n` and `+x` take the names out of the environment.
+  const isExport = str(one(n, 'Variant'), 'Value') === 'export'
+  const unexports = many(n, 'Args').some((a) => {
+    const v = one(a, 'Value')
+    const flag = a.Naked === true && !one(a, 'Name') && v ? range(ctx, v).raw : ''
+    return UNEXPORT_FLAG.test(flag) || (isExport && NO_EXPORT_FLAG.test(flag))
+  })
+  if (!(unexports || exportsAll(w, ctx, n))) {
     return
   }
   const naked = many(n, 'Args').flatMap((a) => {
@@ -32,7 +41,11 @@ const markExported = (w: W, ctx: Ctx, n: Node, assigned: Iterable<string>) => {
     return name === undefined ? [] : [name]
   })
   for (const name of [...assigned, ...naked]) {
-    ctx.scope.exported.add(name)
+    if (unexports) {
+      ctx.scope.exported.delete(name)
+    } else {
+      ctx.scope.exported.add(name)
+    }
   }
 }
 
@@ -82,6 +95,11 @@ const shadowLocals = (w: W, ctx: Ctx, n: Node) => {
     const name = str(one(a, 'Name'), 'Value')
     if (name !== undefined && !saved.has(name)) {
       saved.set(name, { value: ctx.scope.env.get(name), exported: ctx.scope.exported.has(name) })
+      // `local X` starts with no value, whatever the caller's X holds.
+      if (a.Naked === true) {
+        ctx.scope.env.delete(name)
+        ctx.scope.arrays?.delete(name)
+      }
     }
   }
 }

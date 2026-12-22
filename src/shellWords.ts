@@ -356,7 +356,11 @@ const cmdSubst = (w: W, ctx: Ctx, p: Node): Val => {
     // The chain was walked to find its directory: walking it again would run its substitutions twice.
     return { text: pwd.value ?? DYN, expands: true, subst: true }
   }
-  const inner = substCtx(ctx)
+  // `${ CMD; }` and `${| CMD; }` run in this shell.
+  const inner =
+    p.TempFile === true || p.ReplyVar === true
+      ? { ...substCtx(ctx), scope: ctx.scope }
+      : substCtx(ctx)
   const [only] = stmts
   if (
     !only ||
@@ -550,12 +554,23 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
   return bound
 }
 
+export const ZSH_PREFIXES = new Set(['noglob', 'nocorrect'])
+const DASHES = /^--?$/u
 export const peel = (words: Word[]) => {
   const wrappers: Wrapper[] = []
   const assigns = new Map<string, string>()
   let i = 0
   while (i < words.length) {
     const name = nameOf(words[i])
+    // `--` and zsh's `-` stand before a command (`time -- CMD`), as zsh's noglob and nocorrect do.
+    const prefix = ZSH_PREFIXES.has(name)
+    if (i + 1 < words.length && (prefix || (i === 0 && DASHES.test(words[i]?.raw ?? '')))) {
+      if (prefix) {
+        wrappers.push({ name, words: words.slice(i, i + 1) })
+      }
+      i += 1
+      continue
+    }
     const spec = WRAPPERS.get(name)
     if (!spec || (name === 'command' && looksUp(words.slice(i + 1)))) {
       break
