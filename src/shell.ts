@@ -20,7 +20,13 @@ import { aliasText, defineAliases } from './shellAlias.ts'
 import { gitCommand, gitConfigOf, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
-import { bindNames, declareFunction, dropUncalled, setsAllexport } from './shellExport.ts'
+import {
+  bindNames,
+  declareFunction,
+  dropUncalled,
+  isDefinitionCall,
+  setsAllexport,
+} from './shellExport.ts'
 import { braceExpand, fieldsOf } from './shellFields.ts'
 import {
   BODY_LISTS,
@@ -181,9 +187,16 @@ function* stmtsIn(w: W, ctx: Ctx, stmts: Node[]): Walking {
 }
 // Whether a call listed after `last` carries the redirect. Read back to `last` itself, not to an index: a function
 // call retires its definition's calls, which moves the ones after them.
-const carried = ({ calls }: W['out'], last: Call | undefined, r: Redirect) => {
+// Outside a definition, the calls a definition walk made do not count: a call to the function retires them.
+const carried = (
+  { calls }: W['out'],
+  last: Call | undefined,
+  r: Redirect,
+  defining: boolean | undefined,
+) => {
   for (let i = calls.length - 1; i >= 0 && calls[i] !== last; i -= 1) {
-    if (calls[i]?.redirects.includes(r)) {
+    const c = calls[i] as Call
+    if (c.redirects.includes(r) && (defining || !isDefinitionCall(c))) {
       return true
     }
   }
@@ -211,7 +224,7 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
     yield* compound(w, { ...inner, input: stdinOf(own, c) }, cmd)
   }
   // The shell opens a redirect whether or not a command runs under it, so one no call carries is a call with no words.
-  if (own[0] && !carried(w.out, last, own[0])) {
+  if (own[0] && !carried(w.out, last, own[0], c.defining)) {
     const call = callOf(
       inner,
       { argv: [], wrappers: [], tools: w.script.tools },

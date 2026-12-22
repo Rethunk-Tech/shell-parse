@@ -99,6 +99,14 @@ const POSITIONAL_REF = /\$\{?[@*1-9]/u
 // The calls a function's definition walk produced, read with no call site: those that name a positional
 // parameter are unknowns until a call supplies its words.
 const definitionCalls = new WeakMap<Node, Call[]>()
+const fromDefinition = new WeakSet<Call>()
+export const isDefinitionCall = (c: Call) => fromDefinition.has(c)
+const noteDefinition = (body: Node, calls: Call[]) => {
+  definitionCalls.set(body, calls)
+  for (const c of calls) {
+    fromDefinition.add(c)
+  }
+}
 export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
   const name = str(one(cmd, 'Name'), 'Value') ?? ''
   const body = one(cmd, 'Body')
@@ -108,7 +116,7 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
     const expanding = new Set([...ctx.expanding, name])
     // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
     w.stmt({ ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true }, body)
-    definitionCalls.set(body, w.out.calls.slice(before))
+    noteDefinition(body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
   }
 }
@@ -135,7 +143,7 @@ export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
     if (own === undefined) {
       definitionCalls.delete(body)
     } else {
-      definitionCalls.set(
+      noteDefinition(
         body,
         own.flatMap((i) => calls[i] ?? []),
       )

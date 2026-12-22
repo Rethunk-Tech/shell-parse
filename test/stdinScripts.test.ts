@@ -67,6 +67,13 @@ test('-s, -c and stdin scripts take the words after them', () => {
   }
 })
 
+test('a redirect on a compound that only defines a function is still listed', () => {
+  for (const c of ['{ f(){ probe $1; }; } > x; f a', '{ f(){ probe $1; }; } > x; f']) {
+    const targets = run(c).flatMap((x) => x.redirects.map((r) => r.target?.value))
+    expect([c, targets]).toEqual([c, expect.arrayContaining(['x'])])
+  }
+})
+
 test('a write that may not run leaves the file unknown past its branch', () => {
   for (const c of [
     "echo 'git push' > f; [ -s f ] || echo ok > f",
