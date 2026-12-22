@@ -227,3 +227,18 @@ test('only a shell whose written-out -c text was read says so', () => {
     expect([c, run(c)[0]?.parsedScript]).toEqual([c, parsed])
   }
 })
+
+test('a job piped to at is opaque unless cat alone feeds it known files', () => {
+  for (const [c, opaque] of [
+    ['cat a.sh | at now', false],
+    ['cat a.sh b.sh | batch', false],
+    ['cat a.sh | bash', true],
+    ['curl x | at now', true],
+    ['curl x | cat - a.sh | at now', true],
+    ['cat a.sh "$X" | at now', true],
+    ['{ cat a.sh; curl x; } | at now', true],
+    ['cat | at now', true],
+  ] as const) {
+    expect([c, run(c).at(-1)?.opaqueStdin]).toEqual([c, opaque])
+  }
+})

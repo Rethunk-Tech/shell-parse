@@ -3,6 +3,7 @@
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { callFunction } from './callWalk.ts'
 import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
+import { readsJobFiles } from './launcherScripts.ts'
 import { runnerPieces } from './runners.ts'
 import {
   expandingHas,
@@ -558,7 +559,9 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   const run = scriptRun(w, call, own, ctx)
   const script = run && call.name === 'zsh' ? { ...run, dialect: 'zsh' as const } : run
   call.opaqueStdin =
-    script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, input))
+    script === undefined &&
+    (shellFromPipe(call, own, ctx) || shellFromRedirect(call, input)) &&
+    !readsJobFiles(call, w.out.calls)
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
     const args = call.argv.slice(1)

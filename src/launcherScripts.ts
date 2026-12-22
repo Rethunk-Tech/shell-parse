@@ -167,6 +167,18 @@ const SCRIPT_NAMED = /^\.{1,2}\/|\.(?:sh|bash|zsh|ksh|dash|fish)$/iu
 const SCRIPT_PATH = new RegExp(`/|${SCRIPT_NAMED.source}`, 'iu')
 // The job files `at` and `batch` read besides a `<` redirect: an attached `-fFILE` and the file a `cat FILE |`
 // producer feeds.
+// The files `cat FILE... |` alone feeds a call; none when any other text may be in the pipe.
+const cattedFiles = (call: Call, all: readonly Call[]) => {
+  const [producer, ...others] = all.filter((k) =>
+    k.pipes.some((p) => call.pipes.some((q) => q.id === p.id && q.stage === p.stage + 1)),
+  )
+  const files = producer?.argv.slice(1).map((a) => a.value) ?? []
+  const known = files.every((f): f is string => f !== undefined && !f.startsWith('-'))
+  return producer?.name === 'cat' && others.length === 0 && known ? files : []
+}
+/** Whether what `at` or `batch` reads from its pipe is files discovery reads. */
+export const readsJobFiles = (call: Call, all: readonly Call[]) =>
+  (call.name === 'at' || call.name === 'batch') && cattedFiles(call, all).length > 0
 const ATTACHED_F = /^-f(.+)$/u
 const jobFiles = (call: Call, all: readonly Call[]) => {
   if (call.name !== 'at' && call.name !== 'batch') {
@@ -176,14 +188,7 @@ const jobFiles = (call: Call, all: readonly Call[]) => {
     const m = ATTACHED_F.exec(a.value ?? a.raw)
     return m?.[1] === undefined ? [] : [m[1]]
   })
-  const producer = all.find((k) =>
-    k.pipes.some((p) => call.pipes.some((q) => q.id === p.id && q.stage === p.stage + 1)),
-  )
-  const catted =
-    producer?.name === 'cat'
-      ? producer.argv.slice(1).flatMap((a) => (a.value?.startsWith('-') === false ? [a.value] : []))
-      : []
-  return [...attached, ...catted]
+  return [...attached, ...cattedFiles(call, all)]
 }
 export const launcherScripts = (call: Call, all: readonly Call[] = []) => {
   if (CONTAINERS.has(call.name)) {
