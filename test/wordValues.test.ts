@@ -8,6 +8,18 @@ const probed = (command: string) =>
     .map((c) => c.argv.slice(1).map((a) => (a.value === undefined ? '?' : a.value)))
 const one = (command: string) => probed(command).at(-1)
 
+test('quoted, computed and builtin declarations bind', () => {
+  expect(one('A=1; export "A=2"; probe $A')).toEqual(['2'])
+  expect(one('A=1; builtin export A=2; probe $A')).toEqual(['2'])
+  expect(one('A=1; command declare "A=2"; probe $A')).toEqual(['2'])
+  expect(one('f() { local "A=2"; }; A=1; f; probe $A')).toEqual(['1'])
+  expect(one('f() { command local A=2; }; A=1; f; probe $A')).toEqual(['1'])
+  expect(one('A=1; B=1; declare "$n=2"; probe $A $B')).toEqual(['?', '?'])
+  expect(one('A=1; B_x=1; export "B_$n=2"; probe $A $B_x')).toEqual(['1', '?'])
+  expect(one('A=1; declare -p "$n"; export -f "$f"; probe $A')).toEqual(['1'])
+  expect(calls("builtin export A=2; bash -c 'probe $A'").at(-1)?.argv[1]?.value).toBe('2')
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',

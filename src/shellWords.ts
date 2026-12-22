@@ -4,7 +4,7 @@
 import { ansiC } from './ansi.ts'
 import { nthArg } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
-import { evaluated, evaluatedClause, noteAssigned } from './shellEval.ts'
+import { evaluated, evaluatedArithm, evaluatedClause, forget, noteAssigned } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
@@ -410,7 +410,7 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
       return dyn(true)
     default:
       if (p.Type === 'ArithmExp') {
-        evaluated(w, ctx, p)
+        evaluatedArithm(w, ctx, p)
       }
       anyIn(w, ctx, p)
       return dyn(false)
@@ -522,33 +522,83 @@ const literalItems = (w: W, ctx: Ctx, a: Node) => {
     ? words.map((x) => x?.value ?? '')
     : undefined
 }
+const DECLARED_NAME = /^[A-Za-z_]\w*$/u
+const NAME_PART = /^\w*$/u
+const NAME_TAIL = /(?:\[.*\])?\+?$/u
+const APPENDS = /(?:\]|\+)$/u
+const LOOKS_UP_ONLY = /^-\w*[fFp]/u
+// A declaration's word read only once expanded (`"A=2"`): it binds into `bound`, and a computed name leaves
+// every name it could spell unknown.
+export const declaredWord = (ctx: Ctx, text: string, bound: Map<string, string>) => {
+  if (text.startsWith('-') || text.startsWith('+')) {
+    return
+  }
+  const eq = text.indexOf('=')
+  const target = eq < 0 ? text : text.slice(0, eq)
+  const name = target.replace(NAME_TAIL, '')
+  if (!name.includes(DYN)) {
+    if (eq >= 0 && DECLARED_NAME.test(name)) {
+      bound.set(name, APPENDS.test(target) ? DYN : text.slice(eq + 1))
+    }
+    return
+  }
+  const parts = name.split(DYN)
+  if (!parts.every((p) => NAME_PART.test(p))) {
+    return
+  }
+  const spelled = new RegExp(`^${parts.join('\\w*')}$`, 'u')
+  for (const k of [...ctx.scope.env.keys(), ...bound.keys()]) {
+    if (DECLARED_NAME.test(k) && spelled.test(k)) {
+      forget(ctx, k)
+      if (bound.has(k)) {
+        bound.set(k, DYN)
+      }
+    }
+  }
+}
+// Binds what a declaration's word assigns; true for a flag after which its words assign nothing
+// (`declare -p "$v"`, `export -f "$f"`).
+const nakedWord = (w: W, ctx: Ctx, value: Node, bound: Map<string, string> | undefined) => {
+  const { text } = word(w, ctx, value)
+  const lookup = LOOKS_UP_ONLY.test(text)
+  if (!lookup && bound) {
+    declaredWord(ctx, text, bound)
+  }
+  return lookup
+}
+// The value one assignment gives its name; an array's elements are kept in the scope.
+const assigned = (w: W, ctx: Ctx, a: Node, name: string) => {
+  ctx.scope.arrays?.delete(name)
+  const arrayWalked = one(a, 'Array') !== undefined && a.Append !== true
+  const items = arrayWalked ? literalItems(w, ctx, a) : undefined
+  if (items) {
+    ctx.scope.arrays ??= trackedMap('arrays')
+    ctx.scope.arrays.set(name, items)
+    return DYN
+  }
+  if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
+    evaluated(w, ctx, one(a, 'Index'))
+    // A literal-array attempt walked the elements already.
+    anyIn(w, ctx, arrayWalked ? one(a, 'Index') : a)
+    return DYN
+  }
+  const value = one(a, 'Value')
+  return value ? word(w, ctx, value).text : ''
+}
 export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
   const bound = new Map<string, string>()
+  let lookup = false
   for (const a of nodes) {
     const name = str(one(a, 'Name'), 'Value')
     const value = one(a, 'Value')
     if (name === undefined || a.Naked === true) {
       // `export $(git push)`: a naked argument is a word the shell expands, so its substitutions run.
       if (name === undefined && value) {
-        word(w, ctx, value)
+        lookup = nakedWord(w, ctx, value, lookup ? undefined : bound) || lookup
       }
       continue
     }
-    ctx.scope.arrays?.delete(name)
-    const arrayWalked = one(a, 'Array') !== undefined && a.Append !== true
-    const items = arrayWalked ? literalItems(w, ctx, a) : undefined
-    if (items) {
-      ctx.scope.arrays ??= trackedMap('arrays')
-      ctx.scope.arrays.set(name, items)
-      bound.set(name, DYN)
-    } else if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {
-      evaluated(w, ctx, one(a, 'Index'))
-      // A literal-array attempt walked the elements already.
-      anyIn(w, ctx, arrayWalked ? one(a, 'Index') : a)
-      bound.set(name, DYN)
-    } else {
-      bound.set(name, value ? word(w, ctx, value).text : '')
-    }
+    bound.set(name, assigned(w, ctx, a, name))
     if (inOrder) {
       ctx.scope.env.set(name, bound.get(name) ?? '')
     }

@@ -62,15 +62,7 @@ export const noteAssigned = (ctx: Ctx, node: Node) => {
 export const evaluated = (w: W, ctx: Ctx, n: unknown) =>
   walkNodes(n, (node) => {
     noteAssigned(ctx, node)
-    const texts = evalTexts(ctx, node)
-    // A quoted expression (`let "A=2"`) assigns as an unquoted one does.
-    const quoted = node.Type === 'DblQuoted' ? many(node, 'Parts') : []
-    for (const t of [...texts, ...quoted.map((p) => str(p, 'Value') ?? '')]) {
-      for (const [, prefixed, name] of t.matchAll(TEXT_ASSIGN)) {
-        forget(ctx, prefixed ?? name ?? '')
-      }
-    }
-    for (const t of texts) {
+    for (const t of evalTexts(ctx, node)) {
       if (EVALED.test(t)) {
         w.nest(ctx, t)
       }
@@ -95,9 +87,24 @@ const evaluatedTest = (w: W, ctx: Ctx, t: Node | undefined) => {
   }
 }
 
+// Arithmetic also assigns what is written in quotes (`let "A=2"`) or held in a variable (`e=A=2; ((e))`).
+export const evaluatedArithm = (w: W, ctx: Ctx, n: Node) => {
+  walkNodes(n, (node) => {
+    const quoted = node.Type === 'DblQuoted' ? many(node, 'Parts') : []
+    for (const t of [...evalTexts(ctx, node), ...quoted.map((p) => str(p, 'Value') ?? '')]) {
+      for (const [, prefixed, name] of t.matchAll(TEXT_ASSIGN)) {
+        forget(ctx, prefixed ?? name ?? '')
+      }
+    }
+    return false
+  })
+  evaluated(w, ctx, n)
+}
 // Arithmetic, `let` or `[[ ]]`: the code it evaluates.
 export const evaluatedClause = (w: W, ctx: Ctx, node: Node) =>
-  node.Type === 'TestClause' ? evaluatedTest(w, ctx, one(node, 'X')) : evaluated(w, ctx, node)
+  node.Type === 'TestClause'
+    ? evaluatedTest(w, ctx, one(node, 'X'))
+    : evaluatedArithm(w, ctx, node)
 
 export const READS = new Set(['read', 'mapfile', 'readarray'])
 export const READ_VALUES = new Set(['-C', '-c', '-d', '-i', '-n', '-N', '-p', '-t', '-u'])

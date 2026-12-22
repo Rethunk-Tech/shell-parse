@@ -83,6 +83,7 @@ import {
   assignsOf,
   type Ctx,
   cloneScope,
+  declaredWord,
   literalOf,
   peel,
   range,
@@ -604,7 +605,8 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       const prefix = assignsOf(w, ctx, many(cmd, 'Assigns'))
       evaluated(w, ctx, many(cmd, 'Args'))
       const assigns = assignsOf(w, ctx, many(cmd, 'Args'))
-      bindNames(w, ctx, cmd, new Map([...keptPrefix(cmd, prefix), ...assigns]))
+      const node = { ...cmd, Args: [...many(cmd, 'Args'), ...namesOnly(cmd, assigns)] }
+      bindNames(w, ctx, node, new Map([...keptPrefix(cmd, prefix), ...assigns]))
       listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
       noteExportedFunctions(w, ctx, cmd, w.out.calls.at(-1))
       forgetNamerefs(ctx, cmd)
@@ -630,6 +632,47 @@ const keptPrefix = (cmd: Node, prefix: Map<string, string>) => {
     const value = prefix.get(name)
     return value === undefined ? [] : [[name, keeps ? value : DYN]]
   })
+}
+// Stand-in arguments for the names a declaration's quoted words assign, so a local keeps them to its function.
+const namesOnly = (cmd: Node, assigns: Map<string, string>): Node[] => {
+  const written = new Set(many(cmd, 'Args').map((a) => str(one(a, 'Name'), 'Value')))
+  return [...assigns.keys()].flatMap((k) => (written.has(k) ? [] : [{ Name: { Value: k } }]))
+}
+const DECLARES = new Set(['export', 'declare', 'typeset', 'local', 'readonly'])
+const DECLARE_LOOKUP = /^-\w*[fFp]/u
+const DECLARE_GLOBAL = /^-\w*g/u
+// `builtin export A=2`, `command local "A=2"`: the shell parses these as plain calls.
+const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
+  const flags = args.map((a) => a.text).filter((t) => t.startsWith('-') || t.startsWith('+'))
+  if (flags.some((f) => DECLARE_LOOKUP.test(f))) {
+    return
+  }
+  const assigns = new Map<string, string>()
+  const bare: Node[] = []
+  for (const { text } of args) {
+    declaredWord(ctx, text, assigns)
+    if (NAME.test(text)) {
+      bare.push({ Naked: true, Name: { Value: text } })
+    }
+  }
+  const global = flags.some((f) => DECLARE_GLOBAL.test(f))
+  const node = {
+    // `-g` shadows nothing, as readonly does not.
+    Variant: { Value: global ? 'readonly' : variant },
+    Args: [...bare, ...[...assigns.keys()].map((k) => ({ Name: { Value: k } }))],
+  }
+  bindNames(w, ctx, node, assigns)
+  const marks = flags.some((f) => f.startsWith('-') && f.includes('x'))
+  const unmarks = flags.some(
+    (f) => (f.startsWith('+') && f.includes('x')) || (variant === 'export' && f.includes('n')),
+  )
+  for (const k of [...assigns.keys(), ...bare.map((b) => str(one(b, 'Name'), 'Value') ?? '')]) {
+    if (unmarks) {
+      ctx.scope.exported.delete(k)
+    } else if (marks) {
+      ctx.scope.exported.add(k)
+    }
+  }
 }
 const NAMEREF_FLAG = /^-[a-zA-Z]*n/u
 // `declare -n r=x`: an assignment to r later sets x, so neither name keeps a known value.
@@ -834,6 +877,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     ctx.scope.cwd = undefined
   } else if (READS.has(call.name) || call.name === 'printf') {
     forgetAssigned(ctx, call, args)
+  } else if (DECLARES.has(call.name)) {
+    declareCall(w, ctx, call.name, args)
   } else if (call.name === 'set') {
     const values = args.map((a) => a.value)
     ctx.scope.allexport = setsOption(values, 'a', 'allexport') ?? ctx.scope.allexport
