@@ -240,11 +240,24 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
     }
   }
 }
-const JUST_IMPORT = /^import\??[ \t]/mu
-// A file whose text is not the whole of what it runs: a justfile importing another, a broken package.json.
-const partial = (runner: Recipe['runner'], text: string) =>
-  (runner === 'just' && JUST_IMPORT.test(text)) ||
-  (runner === 'npm' && readJson(text) === undefined)
+const JUST_ELSEWHERE = /^(?:import|mod)\??[ \t]/mu
+const JUST_WORD = /^[A-Za-z_][\w-]*$/u
+// True when a recipe of this name takes parameters, so the words after it are its arguments.
+const takesArguments = (text: string, name: string) =>
+  JUST_WORD.test(name) && new RegExp(`^@?${name}[ \\t]+[^:\\s][^:\\n]*:(?!=)`, 'mu').test(text)
+// A workspace selector only the runner can expand.
+const COMPUTED_SELECTOR = new RegExp(`[*?[\\]{}!${DYN}]`, 'u')
+// True when a name the file does not show may still be run: it is defined in a part that was not read.
+const definedElsewhere = (r: Recipe, text: string, found: boolean) => {
+  if (r.workspace !== undefined && !found) {
+    return COMPUTED_SELECTOR.test(r.workspace)
+  }
+  return (
+    r.runner === 'just' &&
+    JUST_ELSEWHERE.test(text) &&
+    !r.after?.some((name) => takesArguments(text, name))
+  )
+}
 // The files' texts run together; undefined when one is unread.
 async function readAll(reader: FileReader, cap: number, files: string[]) {
   const texts: string[] = []
@@ -284,7 +297,8 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   // No file at all leaves make's builtin and file targets alone; a selected workspace not found has its root.
   const found = file !== undefined && (await reader.exists(file))
   const onDisk = found || (r.workspace !== undefined && (await reader.exists(r.file)))
-  if (onDisk && (r.target === DYN || partial(r.runner, text))) {
+  const broken = r.runner === 'npm' && found && readJson(text) === undefined
+  if (onDisk && (r.target === DYN || broken)) {
     return null
   }
   const source =
@@ -295,7 +309,8 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
     return null
   }
   const body = recipeBody(r.runner, source, r.target, r.vars)
-  return body === false || (body === null && r.named && onDisk) ? null : (body ?? '')
+  const hidden = body === null && r.named && onDisk && definedElsewhere(r, text, found)
+  return body === false || hidden ? null : (body ?? '')
 }
 // The files the calls interpret (operands, launcher scripts, python modules) and the recipes they run.
 function interpretedFiles(

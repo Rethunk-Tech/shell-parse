@@ -56,6 +56,8 @@ export type Recipe = {
   workspace?: string
   // Every makefile of a command giving several -f, read as one under the first.
   makefiles?: string[]
+  // The words just is given before this one: its target, or an argument of one of them.
+  after?: string[]
   // The command asks for the target by name, so a file without it was not read whole.
   named: boolean
   key: string
@@ -93,6 +95,7 @@ const recipe = (
     evals,
     named: where.named ?? target !== '',
     ...(makefiles.length > 1 ? { makefiles } : {}),
+    ...(where.after === undefined ? {} : { after: where.after }),
     ...(where.workspace === undefined ? {} : { workspace: where.workspace }),
     key: `${file}#${target}${extra.length > 0 ? `#${extra.join(',')}` : ''}${where.workspace === undefined ? '' : `@${where.workspace}`}`,
   }
@@ -283,8 +286,9 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
   const source = joinPath(dir, file ?? 'justfile')
   return source === undefined
     ? []
-    : (targets.length > 0 ? targets : ['']).map((t) =>
+    : (targets.length > 0 ? targets : ['']).map((t, i) =>
         recipe('just', source, t, {
+          after: targets.slice(0, i),
           names: file === undefined ? JUST_NAMES : [baseName(file)],
           dir: file === undefined ? dir : dirName(source),
           up: file === undefined,
