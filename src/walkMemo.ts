@@ -360,16 +360,22 @@ const keptEnv = (env: ShellEnv | undefined) => {
   envKeys.set(env, key)
   return key
 }
+const textId = (text: string) => {
+  const id = texts.get(text) ?? texts.size + 1
+  texts.set(text, id)
+  return id
+}
 const fileKey = (w: W, ctx: Ctx, text: string) => {
   if (!texts.has(text) && texts.size >= FILE_WALKS) {
     texts.clear()
     fileWalks.clear()
     keptBytes = 0
   }
-  texts.set(text, texts.get(text) ?? texts.size + 1)
   const { scope } = ctx
   return JSON.stringify([
-    texts.get(text),
+    textId(text),
+    // A text already being walked is not walked again, so what a walk lists depends on them.
+    w.chain.map(textId),
     [
       ctx.file,
       ctx.dialect,
@@ -380,6 +386,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       ctx.bounded,
       ctx.background,
       ctx.via,
+      ctx.dry,
       ctx.defining,
     ],
     [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
@@ -595,6 +602,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
       expanded: out.expanded - expanded,
       missing: own,
       declared: declaredSince(w, declaredBefore, calls),
+      pipesIn: ctx.pipes,
     })
   }
 }

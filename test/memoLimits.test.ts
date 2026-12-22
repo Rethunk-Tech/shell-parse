@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { type FileReader, scriptOfFiles } from '../src/readFiles.ts'
-import { commandsOf } from '../src/shell.ts'
+import { commandsOf, scriptOf } from '../src/shell.ts'
 import { CALLS_CUT, type Script } from '../src/shellNodes.ts'
 import { parse } from './parse.ts'
 
@@ -55,6 +55,28 @@ test('a cut walk is not kept', async () => {
     }
   }
 }, 60_000)
+
+test('a kept file walk is not replayed inside a text it recursed to, or out of a trial pass', async () => {
+  const cycle = { 'a.sh': 'bash b.sh\ngit push\n', 'b.sh': 'bash a.sh\n', 'c.sh': 'bash b.sh\n' }
+  const recorded = (command: string) => {
+    const files = new Map(Object.entries(cycle).map(([k, v]) => [`/w/${k}`, v]))
+    const script = scriptOf(command, parse, undefined, { files, cwd: WALK.cwd }) as Script
+    return walk(script).some(isPush)
+  }
+  expect(recorded('bash a.sh')).toBe(true)
+  expect(recorded('bash c.sh')).toBe(true)
+
+  const loop = await read('while true; do bash f.sh; done', {
+    'f.sh': 'x=/t; while read -r y; do rm "$x"; x=/etc/passwd; done\n',
+  })
+  const removed = walk(loop).flatMap((c) => (c.name === 'rm' ? [c.argv[1]?.value] : []))
+  expect(removed).toEqual([undefined])
+
+  // A substitution inside a piped run stays outside the pipe on a replay too.
+  const piped = await read('bash p.sh | cat; bash p.sh | cat', { 'p.sh': 'x=$(git status)\n' })
+  const pipes = walk(piped).flatMap((c) => (c.name === 'git' ? [c.pipes.length] : []))
+  expect(pipes).toEqual([0, 0])
+})
 
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {
