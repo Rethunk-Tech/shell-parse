@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { isPush } from '../src/push.ts'
 import { type FileReader, scriptOfFiles } from '../src/readFiles.ts'
-import { commandsOf, scriptOf } from '../src/shell.ts'
+import { commandsOf, expandRepeats, scriptOf } from '../src/shell.ts'
 import { CALLS_CUT, type Script } from '../src/shellNodes.ts'
 import { parse } from './parse.ts'
 
@@ -116,6 +116,17 @@ test('an edited script is not served the walk of the text it replaced', () => {
     expect(pushed(edited)).toEqual([`o${i}`])
   }
 }, 60_000)
+
+test('expandRepeats keeps every run of repeats that overlap', async () => {
+  const s = await read('for i in a b; do bash x.sh; bash y.sh; done', {
+    'x.sh': 'echo x\n',
+    'y.sh': 'echo y\n',
+  })
+  const echoed = expandRepeats(walk(s)).flatMap((c) =>
+    c.name === 'echo' ? [c.argv[1]?.value] : [],
+  )
+  expect(echoed).toEqual(['x', 'y', 'x', 'y'])
+})
 
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {

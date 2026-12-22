@@ -889,34 +889,33 @@ const walking = memoWalk(function* (script: Script, opts: WalkOptions) {
 })
 const walkScript = (script: Script, opts: WalkOptions) => drain(walking(script, opts))
 
-const extent = (r: Repeat) => r.at + r.calls + (r.after.at(-1) ?? 0)
 /** Every run in order, as a walk without repeats would list it. */
 export const expandRepeats = (list: CallList): Call[] => {
   const out: Call[] = []
-  const spans = [...list.repeats].sort((x, y) => x.at - y.at || extent(y) - extent(x))
-  const emit = (from: number, to: number, among: Repeat[]) => {
-    let i = from
-    while (i < to) {
-      const s = among.find((o) => o.at === i)
-      if (s === undefined) {
-        out.push(list[i] as Call)
-        i += 1
-        continue
-      }
-      const rest = among.filter((o) => o !== s)
-      const inRange = (a: number, b: number) => rest.filter((o) => o.at >= a && extent(o) <= b)
-      const end = s.at + s.calls
-      emit(s.at, end, inRange(s.at, end))
-      let pos = end
-      for (const g of s.after) {
-        emit(pos, end + g, inRange(pos, end + g))
-        emit(s.at, end, inRange(s.at, end))
-        pos = end + g
-      }
-      i = pos
+  // The repeats that run after each listed call, one inside another first. Spans may overlap: one's run can sit
+  // between another and its repeat.
+  const due = new Map<number, Repeat[]>()
+  const inner = [...list.repeats].sort((x, y) => x.at + x.calls - (y.at + y.calls) || y.at - x.at)
+  for (const r of inner) {
+    for (const g of r.after) {
+      const i = r.at + r.calls - 1 + g
+      const at = due.get(i) ?? []
+      at.push(r)
+      due.set(i, at)
     }
   }
-  emit(0, list.length, spans)
+  // A span run again repeats only what lies inside it.
+  const emit = (from: number, calls: number, all: boolean) => {
+    for (let i = from; i < from + calls; i += 1) {
+      out.push(list[i] as Call)
+      for (const r of due.get(i) ?? []) {
+        if (all || (r.at >= from && r.at + r.calls <= from + calls && r.calls < calls)) {
+          emit(r.at, r.calls, false)
+        }
+      }
+    }
+  }
+  emit(0, list.length, true)
   return out
 }
 // Every call the command would run, in order: inside substitutions, subshells, loops, conditionals,
