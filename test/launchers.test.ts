@@ -62,6 +62,30 @@ test('each launcher runs the command past its own options', () => {
   }
 })
 
+const STRINGS: [string, string][] = [
+  ["csh -f -c 'git push' rm", 'git push'],
+  ["tcsh -fc 'git push'", 'git push'],
+  ["nu -I rm -c 'git push'", 'git push'],
+  ["nu --commands='git push'", 'git push'],
+  ['pwsh -WorkingDirectory rm -c git push', 'git push'],
+  ["pwsh -NoProfile -Command 'git push'", 'git push'],
+  ["pwsh -cwa 'git push' rm", 'git push'],
+  ["concurrently -n rm --kill-signal rm 'git pull' 'git push'", 'git push'],
+  ["concurrently -k 'git push' -p rm", 'git push'],
+  ["concurrently -P 'git push' -- rm", 'git push'],
+]
+
+test('a shell or tool given a command string runs it', () => {
+  for (const [command, inner] of STRINGS) {
+    const found = argv(command)
+    expect([command, found.includes(inner), found.some((a) => a.split(' ')[0] === 'rm')]).toEqual([
+      command,
+      true,
+      false,
+    ])
+  }
+})
+
 test('a tmux word ending in an escaped ; ends that tmux command', () => {
   for (const c of [
     'tmux new -d git push\\; kill-server',

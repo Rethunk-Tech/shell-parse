@@ -528,7 +528,53 @@ const capshPieces = (args: Word[]): Piece[] => {
   const at = args.findIndex((a) => a.value === '--')
   return at < 0 ? [] : [{ text: `bash ${handedRaw(args.slice(at + 1)).text}`, base: undefined }]
 }
+const CONCURRENTLY_VALUES = new Set(
+  '-m --max-processes -n --names --name-separator -s --success --hide --show --shell --teardown --kill-signal --ks --kill-timeout -p --prefix -c --prefix-colors -l --prefix-length -t --timestamp-format --restart-tries --restart-after --default-input-target'.split(
+    ' ',
+  ),
+)
+// Each operand of concurrently is a command line; words after `--` are arguments to them.
+const concurrentlyPieces = (args: Word[]) => {
+  const pieces: Word['script'][] = []
+  for (let i = 0; i < args.length && args[i]?.value !== '--'; i += 1) {
+    const v = args[i]?.value
+    if (v?.startsWith('-')) {
+      i += Number(CONCURRENTLY_VALUES.has(v))
+    } else {
+      pieces.push((args[i] as Word).script)
+    }
+  }
+  return pieces
+}
+// `-c` alone or ending a cluster (`-fc`) takes the next word as the script.
+const CSH_C = /^-[bdefFilmnqstvVxX]*c$/u
+const cshPieces = (args: Word[]): Piece[] => {
+  const script = args[args.findIndex((a) => CSH_C.test(a.value ?? '')) + 1]
+  return script && args.some((a) => CSH_C.test(a.value ?? '')) ? [script.script] : []
+}
+// pwsh's parameters are case-insensitive; -Command takes the rest of the line, -CommandWithArgs one word.
+const PWSH_COMMAND = /^-(?:c|command)$/iu
+const PWSH_WITH_ARGS = /^-(?:cwa|commandwithargs)$/iu
+const pwshPieces = (args: Word[]): Piece[] => {
+  const at = args.findIndex(
+    (a) => PWSH_COMMAND.test(a.value ?? '') || PWSH_WITH_ARGS.test(a.value ?? ''),
+  )
+  const rest = at < 0 ? [] : args.slice(at + 1)
+  const [first] = rest
+  if (!first) {
+    return []
+  }
+  if (rest.length === 1 || PWSH_WITH_ARGS.test(args[at]?.value ?? '')) {
+    return [first.script]
+  }
+  return [{ text: rest.map((a) => a.value ?? a.raw).join(' '), base: undefined }]
+}
 const COMMAND_PIECES = new Map<string, (args: Word[]) => Piece[]>([
+  ['concurrently', concurrentlyPieces],
+  ['csh', cshPieces],
+  ['tcsh', cshPieces],
+  ['pwsh', pwshPieces],
+  ['nu', (args) => optionValue(args, new Set(['-c', '--commands', '-e', '--execute']))],
   ['pnpm', pnpmDlxPieces],
   ['sg', sgPieces],
   ['capsh', capshPieces],
