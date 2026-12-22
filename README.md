@@ -43,7 +43,8 @@ const reader: FileReader = {
   exists: (p) =>
     stat(p).then(
       () => true,
-      () => false,
+      // Only a missing path: one that cannot be looked at is reported unread.
+      (e) => !['ENOENT', 'ENOTDIR'].includes(e.code),
     ),
   stat: async (p) => {
     const s = await stat(p)
