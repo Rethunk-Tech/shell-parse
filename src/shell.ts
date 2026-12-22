@@ -17,7 +17,15 @@ import {
 } from './scopeReads.ts'
 import { fileScriptOf } from './scriptFile.ts'
 import { aliasText, defineAliases } from './shellAlias.ts'
-import { gitCommand, gitConfigOf, gitVerb, readsStdin, SHELLS, shellFlags } from './shellCall.ts'
+import {
+  gitCommand,
+  gitConfigOf,
+  gitVerb,
+  noteStdin,
+  readsStdin,
+  SHELLS,
+  shellFlags,
+} from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
 import { evaluated, evaluatedNames, READ_VALUES, READS } from './shellEval.ts'
 import {
@@ -58,7 +66,6 @@ import {
   bindScope,
   callOf,
   feedOf,
-  noteStdin,
   readsScript,
   scriptArgs,
   scriptRuns,
@@ -795,6 +802,7 @@ function* nest(
     yield* walk()
     ctx.scope.cwd = scope.cwd
     ctx.scope.allexport = scope.allexport
+    ctx.scope.noclobber = scope.noclobber
     ctx.scope.positional = scope.positional
     if (bash === undefined) {
       ctx.scope.env.delete('BASH_SOURCE')

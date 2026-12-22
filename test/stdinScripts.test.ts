@@ -133,6 +133,22 @@ test('a first write on an && chain keeps its body past the chain', () => {
   }
 })
 
+test('a script file is read from the stdin redirect that wins', () => {
+  const push = "echo 'git status' > /s/a; echo 'git push' > /s/b; "
+  const listed = (c: string) => {
+    const script = scriptOf(c, parse, undefined, { walk: { cwd: '/s', home: '/h' } })
+    return commandsOf(script as NonNullable<typeof script>, { cwd: '/s', home: '/h' })
+  }
+  expect(listed(`${push}bash < /s/a < /s/b`).map((x) => x.argv[1]?.value)).toContain('push')
+  expect(listed(`${push}bash < /s/a < "$F"`).at(-1)?.opaqueStdin).toBe(true)
+})
+
+test('a kept function walk is not replayed under another stdin or set -C', () => {
+  expect(words("f() { bash; }; f; { eval f; } <<< 'git push'")).toContain('git push')
+  const set = 'g() { echo ok > /s/f; }; g; g; set -C; echo p > /s/f; g'
+  expect(body(set)).toBe('?')
+})
+
 test('a write that may not run leaves the file unknown past its branch', () => {
   for (const c of [
     "echo 'git push' > f; [ -s f ] || echo ok > f",

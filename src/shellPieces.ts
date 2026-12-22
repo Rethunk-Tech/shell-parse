@@ -2,7 +2,7 @@
 import { ansiC, beforeStop } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
 import { noteListed, peek, trackedMap } from './scopeReads.ts'
-import { SHELLS, shellFlags } from './shellCall.ts'
+import { onStdin, SHELLS, shellFlags, stdinRedirect } from './shellCall.ts'
 import {
   type Call,
   DYN,
@@ -92,21 +92,11 @@ const literalOutput = (call: Call): Piece | undefined => {
   }
   return { text, base: undefined }
 }
-export const onStdin = (r: Redirect) => r.op.startsWith('<') && (r.fd ?? '0') === '0'
 // The redirect a command reads stdin from: its own last one, else the nearest compound's.
 export const stdinOf = (own: Redirect[], ctx: Ctx) => own.findLast(onStdin) ?? ctx.input
-// `call.redirects` lists every level's, which does not say which of them is nearest.
-const STDIN = new WeakMap<Call, Redirect>()
-export const noteStdin = (call: Call, input: Redirect | undefined) => {
-  if (input) {
-    STDIN.set(call, input)
-  }
-}
 export const output = (call: Call): Piece | undefined => {
   if (call.name !== 'echo' && call.name !== 'printf') {
-    return call.name === 'cat' && call.argv.length === 1
-      ? (STDIN.get(call) ?? call.redirects.findLast(onStdin))?.body
-      : undefined
+    return call.name === 'cat' && call.argv.length === 1 ? stdinRedirect(call)?.body : undefined
   }
   const { flags, words: args } = split(call)
   const [only] = args
@@ -230,6 +220,7 @@ export const bindScope = (
   if (!o.sameShell) {
     scope.env = trackedMap('env', exportedEnv(parent))
     scope.cwd = o.cwd
+    scope.noclobber = undefined
   }
   for (const [k, v] of o.assigns ?? []) {
     scope.env.set(k, v)

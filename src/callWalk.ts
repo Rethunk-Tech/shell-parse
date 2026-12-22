@@ -66,6 +66,7 @@ type Entry = FileWalk & {
   ops: Ops
   cwd: string | undefined
   allexport: boolean | undefined
+  noclobber: boolean | undefined
 }
 const kept = new WeakMap<W, { byKey: Map<string, Entry[]>; count: number }>()
 
@@ -97,7 +98,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
     ],
     [ctx.outer, ctx.pipes.map((p) => p.stage), w.chain.map((t) => textId(w, t))],
     [...scope.exported].map((k) => [k, peek(scope.env, k)]),
-    [scope.cwd, scope.allexport],
+    [scope.cwd, scope.allexport, scope.noclobber],
   ])
 }
 
@@ -163,6 +164,7 @@ const apply = (w: W, ctx: Ctx, e: Entry) => {
   }
   scope.cwd = e.cwd
   scope.allexport = e.allexport
+  scope.noclobber = e.noclobber
   mergeReads(e.scoped, ctx.fdepth + e.relF, ctx.depth + e.relD)
 }
 
@@ -179,6 +181,7 @@ const replayable = (f: Frame, scope: Scope) =>
     (n) => !(present(scope, 'exported', n) && !wasExported(f, n) && was(f, 'env').has(n)),
   )
 
+const modesOf = ({ cwd, allexport, noclobber }: Scope) => ({ cwd, allexport, noclobber })
 type Called = { body: Node; name: string; positional: string[] }
 function* walkedCall(
   w: W,
@@ -287,8 +290,7 @@ function* walkedCall(
       aliases: [...wrote.aliases].map((n) => [n, final(scope.aliases, n)]),
       arrays: [...wrote.arrays].map((n) => [n, final(scope.arrays, n)]),
     },
-    cwd: scope.cwd,
-    allexport: scope.allexport,
+    ...modesOf(scope),
   }
   const list = store.byKey.get(key) ?? []
   list.unshift(entry)
@@ -307,7 +309,7 @@ export function* callFunction(
   const { body, name } = call
   const positional = positionalOf(call.argv)
   const run = () => runFunction(w, ctx, body, positional)
-  if (ctx.stdin !== undefined || ctx.redirects.length > 0) {
+  if (ctx.stdin !== undefined || ctx.input !== undefined || ctx.redirects.length > 0) {
     yield* run()
   } else {
     yield* walkedCall(w, ctx, { body, name, positional }, run)

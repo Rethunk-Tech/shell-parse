@@ -1,5 +1,6 @@
 // Script files a command writes before it runs them: what a redirect, tee, cp, mv, ln or base64 -d leaves in
 // a file, so the run is read as the body that will be there.
+import { onStdin } from './shellCall.ts'
 import {
   type Call,
   DYN,
@@ -13,7 +14,7 @@ import {
   walkNodes,
   writesRedirect,
 } from './shellNodes.ts'
-import { onStdin, output, stdinOf } from './shellPieces.ts'
+import { output, stdinOf } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
 import { opaqueWriter, writeTexts } from './writes.ts'

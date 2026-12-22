@@ -1,6 +1,6 @@
 // What a call's words say: its git verb, shell flags and the script file a shell runs.
 
-import type { Call, Word } from './shellNodes.ts'
+import type { Call, Redirect, Word } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
 
 // git's own subcommands, which no alias can shadow: anything else may be an alias worth looking up.
@@ -120,11 +120,21 @@ export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'mksh', 'ash'
 const NO_FILE = /^(?:-[a-z]*[cn]|\+[a-z]*c)/u
 const noFile = (a: Word, k: number, pre: Word[]) =>
   NO_FILE.test(a.value ?? '') || (a.value === 'noexec' && pre[k - 1]?.value === '-o')
+export const onStdin = (r: Redirect) => r.op.startsWith('<') && (r.fd ?? '0') === '0'
+// `call.redirects` lists every level's, which does not say which of them is nearest.
+const STDIN = new WeakMap<Call, Redirect>()
+export const noteStdin = (call: Call, input: Redirect | undefined) => {
+  if (input) {
+    STDIN.set(call, input)
+  }
+}
+export const stdinRedirect = (call: Call) => STDIN.get(call) ?? call.redirects.findLast(onStdin)
 // The script file a shell or source call runs, as an absolute path, when its name is literal.
 export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   const { i, dashS } = shellFlags(call.argv.slice(1))
   const at = i + 1
-  const fed = call.redirects.find((r) => r.op === '<' && (r.fd === undefined || r.fd === '0'))
+  const input = stdinRedirect(call)
+  const fed = input?.op === '<' ? input : undefined
   // `bash < file`, `bash -s < file` and `bash - < file` run the file as `bash file` does; with -s or `-` the
   // operands are positional parameters, so with no `<` file the script comes from a pipe or the terminal.
   const fromStdin =

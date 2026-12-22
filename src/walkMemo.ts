@@ -400,6 +400,8 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       [...scope.env],
       [...scope.exported],
       scope.allexport,
+      scope.noclobber,
+      ctx.input?.body?.text,
       scope.cwd,
       scope.positional,
       [...(scope.arrays ?? [])],
