@@ -54,6 +54,9 @@ export type Recipe = {
   evals: string[]
   // The workspace a package manager's -w / --filter names (a package name or path), whose package.json holds the script.
   workspace?: string
+  // A selector covering several packages (-ws, -r, a --filter pattern): `all` when each of them must show the
+  // script, `some` when one without it only runs nothing.
+  every?: 'all' | 'some'
   // Every makefile of a command giving several -f, read as one under the first.
   makefiles?: string[]
   // The words just is given before this one: its target, or an argument of one of them.
@@ -97,7 +100,8 @@ const recipe = (
     ...(makefiles.length > 1 ? { makefiles } : {}),
     ...(where.after === undefined ? {} : { after: where.after }),
     ...(where.workspace === undefined ? {} : { workspace: where.workspace }),
-    key: `${file}#${target}${extra.length > 0 ? `#${extra.join(',')}` : ''}${where.workspace === undefined ? '' : `@${where.workspace}`}`,
+    ...(where.every === undefined ? {} : { every: where.every }),
+    key: `${file}#${target}${extra.length > 0 ? `#${extra.join(',')}` : ''}${where.workspace === undefined ? '' : `@${where.workspace}`}${where.every === undefined ? '' : `@@${where.every}`}`,
   }
 }
 const MAKE_VAR_WORD = /^(?<name>[A-Za-z_][\w.-]*)=/u
@@ -296,12 +300,57 @@ const justRecipes = (words: string[], dir: string): Recipe[] => {
       )
 }
 // Each package manager's options that take the next word, and the ones that name the directory it runs in.
-const NPM_VALUE_FLAGS: Record<string, string[]> & { npm: string[] } = {
-  npm: ['--prefix', '-C', '--workspace', '-w', '--userconfig', '--cache', '--registry'],
-  pnpm: ['-C', '--dir', '--filter', '-F', '--workspace-dir', '--config'],
-  yarn: ['--cwd', '--cache-folder', '--registry'],
-  bun: [...BUN_VALUE_FLAGS],
+const NAME_GAP = /\s+/u
+const longs = (names: string) => names.split(NAME_GAP).map((n) => `--${n}`)
+const NPM_VALUE_FLAGS: Record<string, string[]> = {
+  npm: [
+    '-C',
+    '-w',
+    '-c',
+    '-m',
+    '-L',
+    '--reg',
+    ...longs(`access allow-directory allow-file allow-git allow-remote allow-scripts audit-level auth-type
+before ca cache cache-max cache-min cafile call cert cidr cpu depth diff diff-dst-prefix diff-src-prefix
+diff-unified editor expect-result-count expires fetch-retries fetch-retry-factor fetch-retry-maxtimeout
+fetch-retry-mintimeout fetch-timeout git globalconfig heading https-proxy include init-author-email
+init-author-name init-author-url init-license init-module init-type init-version install-strategy key libc
+local-address location lockfile-version loglevel logs-dir logs-max maxsockets message min-release-age
+min-release-age-exclude name node-gyp node-options noproxy omit only orgs orgs-permission os otp
+pack-destination package packages packages-and-scopes-permission password prefix preid provenance-file proxy
+registry replace-registry-host save-prefix sbom-format sbom-type scope scopes script-shell searchexclude
+searchlimit searchopts searchstaleness shell tag tag-version-prefix token-description umask user-agent
+userconfig viewer which workspace`),
+  ],
+  pnpm: [
+    '-C',
+    '-F',
+    ...longs(
+      'dir filter filter-prod workspace-dir config workspace-concurrency resume-from env-file loglevel reporter workspace-packages',
+    ),
+  ],
+  yarn: longs(`cwd cache-folder registry use-yarnrc link-folder global-folder modules-folder
+preferred-cache-folder mutex proxy https-proxy network-concurrency network-timeout otp`),
+  bun: [
+    ...BUN_VALUE_FLAGS,
+    '-d',
+    '-e',
+    '-l',
+    '-p',
+    ...longs(`title unhandled-rejections console-depth watch-kill-signal require import install conditions
+main-fields extension-order tsconfig-override define drop loader jsx-factory jsx-fragment jsx-import-source
+jsx-runtime port fetch-preconnect max-http-header-size dns-result-order user-agent eval print`),
+  ],
 }
+// The flags that select every package, and a --filter value that may select several.
+const NPM_EVERY_FLAGS: Record<string, Set<string>> = {
+  npm: new Set(['-ws', '--ws', '--workspaces']),
+  pnpm: new Set(['-r', '--recursive']),
+}
+const SELECTS_SEVERAL = /[*?[\]{}!]|\.\.\./u
+const PNPM_RECURSIVE = new Set(['recursive', 'multi'])
+// Words a manager takes as its own command, so no package needs a script of that name.
+const NOT_SCRIPTS = new Set(['dlx', 'list', 'ls', 'dedupe', 'prune', 'licenses'])
 // Every npm long option, value or boolean: nopt resolves an abbreviation against all of them, so `--pre` is
 // ambiguous (prefix, prefer-offline, preid) and names none.
 const NPM_LONGS =
@@ -376,29 +425,50 @@ const npmFlag = (name: string, word: string) => {
 const npmOptions = (name: string, words: string[], dir: string) => {
   let where = dir
   const workspaces: string[] = []
+  let several = false
   const read = (k: number) => {
+    several ||= NPM_EVERY_FLAGS[name]?.has(words[k] ?? '') === true
     const { flag, attached, valued } = npmFlag(name, words[k] ?? '')
     if (!valued) {
       return 1
     }
     const value = attached ?? words[k + 1]
-    if (NPM_WORKSPACE_FLAGS.has(flag) && value !== undefined) {
+    if ((NPM_WORKSPACE_FLAGS.has(flag) || flag === '--filter-prod') && value !== undefined) {
+      several ||= name !== 'npm' && SELECTS_SEVERAL.test(value)
       workspaces.push(value)
     }
     where = NPM_DIR_FLAGS.has(flag) ? (joinPath(where, value ?? '') ?? where) : where
     return attached === undefined ? 2 : 1
   }
-  let i = 0
-  while (i < words.length && words[i]?.startsWith('-')) {
-    i += read(i)
+  // The first word from `k` that is neither an option nor an option's value.
+  const skip = (k: number) => {
+    let at = k
+    while (at < words.length && words[at]?.startsWith('-')) {
+      at += read(at)
+    }
+    return at
+  }
+  let i = skip(0)
+  if (name === 'pnpm' && PNPM_RECURSIVE.has(words[i] ?? '')) {
+    several = true
+    i = skip(i + 1)
+  }
+  // `yarn workspaces run SCRIPT`, and `foreach [flags] run SCRIPT`.
+  if (name === 'yarn' && words[i] === 'workspaces') {
+    several = true
+    const run = words.indexOf('run', i)
+    i = run < 0 ? skip(i + 2) : run
   }
   if (name === 'npm') {
     const end = words.indexOf('--', i)
     for (let k = i + 1; k < (end < 0 ? words.length : end); ) {
       k += read(k)
     }
+    return { where, workspaces, several, words: words.slice(i) }
   }
-  return { where, workspaces, words: words.slice(i) }
+  // The others take their own options between `run` and the script's name.
+  const script = NPM_RUN.has(words[i] ?? '') ? skip(i + 1) : i + 1
+  return { where, workspaces, several, words: [...words.slice(i, i + 1), ...words.slice(script)] }
 }
 // The scripts a package manager command runs.
 const npmTargets = (name: string, [head, ...rest]: string[]) => {
@@ -407,14 +477,19 @@ const npmTargets = (name: string, [head, ...rest]: string[]) => {
     return []
   }
   if (NPM_RUN.has(head)) {
-    const at = rest.findIndex(
-      (w, k) => !(w.startsWith('-') || npmFlag(name, rest[k - 1] ?? '').valued),
-    )
+    const at = rest.findIndex((w, k) => {
+      const { valued, attached } = npmFlag(name, rest[k - 1] ?? '')
+      return !(w.startsWith('-') || (valued && attached === undefined))
+    })
     const script = rest[at] ?? ''
     return at < 0 || script.includes(`${DYN}/`) ? [] : [script]
   }
   if (lifecycle !== undefined) {
     return lifecycle
+  }
+  // With no restart script of its own, restart runs stop and start.
+  if (head === 'restart' && (name === 'npm' || name === 'pnpm')) {
+    return ['stop', 'restart', 'start']
   }
   if (name === 'npm') {
     if (head === DYN) {
@@ -441,11 +516,26 @@ const npmRecipes = (name: string, words: string[], dir: string): Recipe[] => {
     NPM_RUN.has(opts.words[0] ?? '') &&
     !opts.words.includes('--if-present') &&
     !(name === 'bun' && (t.includes('/') || t.includes('.')))
+  const every = (t: string) => {
+    const head = opts.words[0] ?? ''
+    const own =
+      !NPM_RUN.has(head) &&
+      (NPM_LIFECYCLE_VERBS[NPM_VERB_ALIASES[head] ?? head] !== undefined ||
+        BUN_COMMANDS.has(t) ||
+        NOT_SCRIPTS.has(t))
+    return own || opts.words.includes('--if-present') || head === 'restart' ? 'some' : 'all'
+  }
+  const selected = opts.several || opts.workspaces.length === 0 ? [undefined] : opts.workspaces
   return source === undefined
     ? []
     : [...new Set(npmTargets(name, opts.words))].flatMap((t) =>
-        (opts.workspaces.length > 0 ? opts.workspaces : [undefined]).map((workspace) =>
-          recipe('npm', source, t, { up: true, workspace, named: named(t) }),
+        selected.map((workspace) =>
+          recipe('npm', source, t, {
+            up: true,
+            workspace,
+            named: named(t),
+            every: opts.several ? every(t) : undefined,
+          }),
         ),
       )
 }

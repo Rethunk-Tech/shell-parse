@@ -65,6 +65,8 @@ const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch'])
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
+// A workspace pattern patternDirs cannot expand: any wildcard but a whole or last `*`.
+const PARTIAL_PATTERN = /[?[\]{}]|\*(?!\/*$)|[^/]\*/u
 const DOT_SLASH = /^\.\//u
 const TRAILING_SLASHES = /\/+$/u
 
@@ -157,6 +159,50 @@ async function workspaceFile(reader: FileReader, cap: number, r: Recipe, selecto
     }
   }
   return
+}
+// The package.json of every workspace the nearest root lists; undefined when a pattern cannot be expanded.
+async function workspacePackages(reader: FileReader, cap: number, r: Recipe) {
+  for (const dir of ancestors(r.dir)) {
+    const patterns = workspacePatterns(
+      unbom((await readCapped(reader, joinPath(dir, 'package.json') ?? '', cap)) ?? ''),
+      (await readCapped(reader, joinPath(dir, 'pnpm-workspace.yaml') ?? '', cap)) ?? '',
+    )
+    if (patterns.length === 0) {
+      continue
+    }
+    const files: string[] = []
+    for (const pattern of patterns) {
+      if (PARTIAL_PATTERN.test(pattern)) {
+        return
+      }
+      for (const rel of await patternDirs(reader, dir, pattern)) {
+        const file = joinPath(joinPath(dir, rel) ?? dir, 'package.json')
+        if (file !== undefined && (await reader.exists(file))) {
+          files.push(file)
+        }
+      }
+    }
+    return files
+  }
+  return
+}
+// The script of every selected package run together; null when one that must show it does not, or is unread,
+// undefined when that may only be because a sibling call has yet to write the workspaces.
+async function everyRecipe(reader: FileReader, cap: number, r: Recipe, lone: boolean) {
+  const files = await workspacePackages(reader, cap, r)
+  const bodies: string[] = []
+  for (const file of files ?? []) {
+    const text = await readCapped(reader, file, cap)
+    const body = text === undefined ? false : recipeBody('npm', unbom(text), r.target)
+    if (body === false || (body === null && r.every === 'all')) {
+      return null
+    }
+    bodies.push(body ?? '')
+  }
+  if (files?.length) {
+    return bodies.filter(Boolean).join('\n')
+  }
+  return !lone && !(await reader.exists(r.file)) ? undefined : null
 }
 const MAKE_INCLUDE = /^[ \t]*(?:-include|sinclude|include)[ \t]+(?<paths>.+)$/u
 const WORDS = /\s+/u
@@ -435,7 +481,8 @@ async function readRecipes(
   out: { lone: boolean; unread: string[]; missing: string[] },
 ) {
   for (const r of recipes) {
-    const body = await readRecipe(io.reader, io.cap, r, out.lone)
+    const read = r.every ? everyRecipe : readRecipe
+    const body = await read(io.reader, io.cap, r, out.lone)
     if (body === undefined) {
       out.missing.push(r.key)
     } else if (body === null) {
