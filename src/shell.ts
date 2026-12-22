@@ -34,6 +34,7 @@ import {
   declareFunction,
   dropUncalled,
   isDefinitionCall,
+  noteExportedFunctions,
   setsOption,
 } from './shellExport.ts'
 import { braceExpand, fieldsOf } from './shellFields.ts'
@@ -604,6 +605,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       const assigns = assignsOf(w, ctx, many(cmd, 'Args'))
       bindNames(w, ctx, cmd, new Map([...keptPrefix(cmd, prefix), ...assigns]))
       listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
+      noteExportedFunctions(w, ctx, cmd, w.out.calls.at(-1))
       forgetNamerefs(ctx, cmd)
       break
     }

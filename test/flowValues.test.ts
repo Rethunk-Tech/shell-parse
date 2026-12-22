@@ -54,6 +54,15 @@ test('a recursive call past a branch a known positional pruned is walked once mo
   expect(texts('f() { probe; f; }; f').filter((t) => t === 'probe')).toHaveLength(2)
 })
 
+test("export -f keeps the function's calls, whose caller the walk cannot see", () => {
+  const body = 'f(){ probe push; }; g(){ probe other; }; '
+  for (const exported of ['export -f f', 'declare -fx f', 'export -f -- f']) {
+    expect(texts(`${body}${exported}; make all`)).toContain('probe push')
+    expect(texts(`${body}${exported}; make all`)).not.toContain('probe other')
+  }
+  expect(texts(`${body}export -f "$x"; make all`)).toContain('probe other')
+})
+
 test('what follows a conditional return, break or continue may not run', () => {
   expect(texts('f() { [ -n "$1" ] || return; A=2; }; A=1; f; echo $A')).toContain('echo ?')
   expect(texts('A=1; for i in 1; do [ -z "" ] && continue; A=2; done; echo $A')).toContain('echo ?')

@@ -184,10 +184,37 @@ const mayRunAnyFunction = (c: Call) =>
 // Functions the shell itself calls (bash's not-found handler, zsh's hook functions and TRAP handlers).
 const HOOK_FUNCTION =
   /^(?:command_not_found_handl[er]|precmd|preexec|chpwd|periodic|zshaddhistory|zshexit|TRAP[A-Z0-9]+)$/u
+// The names `export -f` hands to children, held by the declaration's argv, which a replayed call shares. An
+// absent name is one only the run knows.
+const exportedFunctions = new WeakMap<Word[], (string | undefined)[]>()
+export const noteExportedFunctions = (w: W, ctx: Ctx, n: Node, call: Call | undefined) => {
+  const variant = str(one(n, 'Variant'), 'Value') ?? ''
+  const args = many(n, 'Args')
+  const flags = args.map((a) => {
+    const v = one(a, 'Value')
+    return a.Naked === true && !one(a, 'Name') && v ? range(ctx, v).raw : ''
+  })
+  const has = (flag: RegExp) => flags.some((f) => flag.test(f))
+  if (call && has(FUNCTION_FLAG) && (variant === 'export' || has(EXPORT_FLAG))) {
+    exportedFunctions.set(
+      call.argv,
+      args.flatMap((a) => {
+        const v = one(a, 'Value')
+        const name = str(one(a, 'Name'), 'Value') ?? (v && word(w, ctx, v).value)
+        return name?.startsWith('-') ? [] : [name]
+      }),
+    )
+  }
+}
 // A function no word of the run names never runs, so the calls its definition walk guessed are dropped.
 export const dropUncalled = (w: W) => {
+  const exported = new Set(w.out.calls.flatMap((c) => exportedFunctions.get(c.argv) ?? []))
   const open = (definedIn.get(w) ?? []).filter(
-    (d) => definitionCalls.has(d.body) && !HOOK_FUNCTION.test(d.name),
+    (d) =>
+      definitionCalls.has(d.body) &&
+      !HOOK_FUNCTION.test(d.name) &&
+      !exported.has(d.name) &&
+      !exported.has(undefined),
   )
   if (open.length === 0 || w.out.calls.some(mayRunAnyFunction)) {
     return
