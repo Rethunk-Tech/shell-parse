@@ -85,14 +85,34 @@ test('named, pattern and double-colon rules all make a target, in file order', a
   expect(script.files?.get('/w/Makefile#all')).toBe('echo p a.done\necho one\necho two')
 })
 
+test('each source takes the assignment made before it', async () => {
+  const script = await runWith(
+    'bash x.sh',
+    memory({
+      '/w/x.sh': 'D=/w/a\nsource "$D/s.sh"\ncd "$E"\nE=/w/b\nsource "$E/s.sh"\n',
+      '/w/a/s.sh': 'echo a\n',
+      '/w/b/s.sh': 'echo b\n',
+    }),
+  )
+  expect(script.files?.get('/w/x.sh')).toBe(
+    "D=/w/a\nsource '/w/a/s.sh'\ncd \"$E\"\nE=/w/b\nsource '/w/b/s.sh'\n",
+  )
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
     const reader: FileReader = {
       ...memory({ '/w/pipe': '' }),
       stat: async () => ({ kind: 'other', size: 0 }),
-      read: async () => String(++reads),
-      readHead: async () => new Uint8Array(++reads),
+      read: async () => {
+        reads += 1
+        return ''
+      },
+      readHead: async () => {
+        reads += 1
+        return new Uint8Array()
+      },
     }
     expect([command, unreadScripts(await runWith(command, reader))]).toEqual([command, ['/w/pipe']])
     expect(reads).toBe(0)

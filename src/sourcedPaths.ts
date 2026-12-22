@@ -110,22 +110,28 @@ const locate = (value: string, own: OwnPath): string | undefined => {
   }
   return substDir(parts, own)
 }
-// The last assignment of `name` that runs before the byte `before` in a script's text.
-const assignedIn = (text: string, name: string, before: number | undefined) => {
-  let found: string | undefined
+// A script's assignments by name, each with the byte its line starts at, in order.
+const assignmentsIn = (text: string) => {
+  const found = new Map<string, { at: number; value: string }[]>()
   let at = 0
   for (const line of text.split('\n')) {
-    if (before !== undefined && at > before) {
-      break
+    const { name, value } = ASSIGN.exec(line)?.groups ?? {}
+    if (name !== undefined && value !== undefined) {
+      const list = found.get(name)
+      if (list) {
+        list.push({ at, value })
+      } else {
+        found.set(name, [{ at, value }])
+      }
     }
     at += line.length + 1
-    const m = ASSIGN.exec(line)?.groups
-    if (m?.name === name && m.value !== undefined) {
-      found = m.value
-    }
   }
   return found
 }
+type Assignments = ReturnType<typeof assignmentsIn>
+// The last assignment of `name` that runs before the byte `before`.
+const assignedIn = (all: Assignments, name: string, before: number | undefined) =>
+  all.get(name)?.findLast((a) => before === undefined || a.at <= before)?.value
 // The script's own directory or file, for a variable that is one of them spelled whole; undefined otherwise.
 const ownWord = (whole: string, own: OwnPath) => {
   if (OWN_DIR.test(whole)) {
@@ -138,8 +144,9 @@ const ownWord = (whole: string, own: OwnPath) => {
 export const sourcedPath = (
   text: string,
   word: string,
-  at: { offset: number | undefined; own: OwnPath },
+  at: { offset: number | undefined; own: OwnPath; assignments?: Assignments },
 ): string | undefined => {
+  let { assignments } = at
   const raw = unquote(word)
   // A whole-word substitution (`cd "$(git rev-parse --show-toplevel)"`) names the place itself.
   if (raw.startsWith('$(')) {
@@ -152,7 +159,8 @@ export const sourcedPath = (
       return own
     }
     const name = (braced ?? bare ?? '').trim()
-    const value = name === '' ? undefined : assignedIn(text, name, at.offset)
+    assignments ??= assignmentsIn(text)
+    const value = name === '' ? undefined : assignedIn(assignments, name, at.offset)
     const found = value === undefined ? undefined : locate(value, at.own)
     if (found === undefined) {
       unknown = true
@@ -179,9 +187,12 @@ export const spellSources = (text: string, own: OwnPath) => {
     }
   }
   let out = text
+  const assignments = assignmentsIn(text)
   // Back to front, so each replacement leaves the offsets before it untouched.
   for (const { at, word } of known.reverse()) {
-    const path = word.includes('$') ? sourcedPath(text, word, { offset: at, own }) : undefined
+    const path = word.includes('$')
+      ? sourcedPath(text, word, { offset: at, own, assignments })
+      : undefined
     if (path === undefined) {
       continue
     }
