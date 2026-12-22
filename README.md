@@ -67,4 +67,4 @@ const script = await scriptOfFiles('bash x.sh', parse, reader, undefined, {
 })
 ```
 
-Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It reads the trees of shfmt 3.7 and newer; `${VAR:-d}` defaults resolve with 3.13 or newer (`scripts/shfmt` pins the tested release).
+Install it with `pnpm add @rethunk/shell-parse`. Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It needs shfmt 3.13 or newer; `scripts/shfmt` pins the tested release.
