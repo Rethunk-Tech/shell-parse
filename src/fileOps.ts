@@ -1,6 +1,17 @@
 // Script files a command writes before it runs them: what a redirect, tee, cp, mv, ln or base64 -d leaves in
 // a file, so the run is read as the body that will be there.
-import { type Call, DYN, type Piece, type Redirect, type Script, type Word } from './shellNodes.ts'
+import {
+  type Call,
+  DYN,
+  type Node,
+  one,
+  opName,
+  type Piece,
+  type Redirect,
+  type Script,
+  type Word,
+  walkNodes,
+} from './shellNodes.ts'
 import { output } from './shellPieces.ts'
 import { type Ctx, joinPath, nameOf, type W } from './shellWords.ts'
 import { noteRead } from './walkMemo.ts'
@@ -38,6 +49,34 @@ const firstAppend = (script: Script, key: string) => {
   seen.add(key)
   return true
 }
+// A redirect object is one opening of its file for one walk: the calls under a compound's redirect share it,
+// so this counts the writes through it, and only the first truncates.
+const OPENINGS = new WeakMap<Redirect, number>()
+// Whether a redirected compound or a function body holds a branch, so which calls write through it is not certain.
+const BRANCHES = new WeakMap<Script, { nested: number; found: boolean }>()
+const BRANCHING = new Set(['IfClause', 'WhileClause', 'CaseClause'])
+const branches = (script: Script) => {
+  let known = BRANCHES.get(script)
+  if (known?.nested !== script.nested.size) {
+    let found = false
+    const inside = (n: Node) => {
+      found ||= BRANCHING.has(String(n.Type)) || (n.Type === 'BinaryCmd' && opName(n) !== '|')
+      return found
+    }
+    for (const root of [script.file, ...script.nested.values()]) {
+      walkNodes(root, (n) => {
+        const compound = n.Redirs !== undefined && one(n, 'Cmd')?.Type !== 'CallExpr'
+        if (compound || n.Type === 'FuncDecl') {
+          walkNodes(n, inside)
+        }
+        return found
+      })
+    }
+    known = { nested: script.nested.size, found }
+    BRANCHES.set(script, known)
+  }
+  return known.found
+}
 // What a call's `> file` leaves in the file, when the call is one whose output is written out.
 const redirected = (call: Call, args: Word[], fed: Piece | undefined) => {
   // A redirect with no command (`> file`) writes nothing, so the file is empty.
@@ -67,7 +106,7 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     const path = word?.value === undefined ? undefined : joinPath(dir, word.value)
     return path?.startsWith('/') === true ? path : undefined
   }
-  const set = (path: string | undefined, text: string | undefined, append = false) => {
+  const set = (path: string | undefined, text: string | undefined, append = false, nth = 0) => {
     if (path === undefined) {
       return
     }
@@ -97,7 +136,7 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
       return
     }
     // A re-walk of the same call site must not add the same body a second time.
-    if (firstAppend(script, `${path}\u0000${call.start ?? -1}\u0000${text}`)) {
+    if (firstAppend(script, `${path}\u0000${call.start ?? -1}\u0000${nth}\u0000${text}`)) {
       files.set(path, before + text)
     }
     unknown.delete(path)
@@ -115,6 +154,24 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
       unknown.delete(to)
       copies.set(to, from)
     }
+  }
+  // The call's write through its stdout redirect, after the compounds around it have opened theirs.
+  const writeOut = (into: Redirect | undefined, text: () => string | undefined) => {
+    for (const r of call.redirects) {
+      if (r !== into &&!own.includes(r) && stdoutRedirect(r) && !OPENINGS.has(r)) {
+        OPENINGS.set(r, 1)
+        if (!appending(r)) {
+          set(abs(r.target), '')
+        }
+      }
+    }
+    if (into === undefined) {
+      return
+    }
+    const nth = OPENINGS.get(into) ?? 0
+    OPENINGS.set(into, nth + 1)
+    const unsure = !own.includes(into) && ((call.loop && call.bounded !== true) || branches(script))
+    set(abs(into.target), unsure ? undefined : text(), appending(into) || nth > 0, nth)
   }
   const fed = own.find((r) => r.body && (r.fd === undefined || r.fd === '0'))?.body ?? ctx.stdin
   const args = call.argv.slice(1).filter((a) => !(a.value ?? '').startsWith('-'))
@@ -134,7 +191,7 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
         copy(abs(a), to)
       }
     }
-  } else if (target !== undefined) {
-    set(abs(target.target), redirected(call, args, fed), appending(target))
+  } else {
+    writeOut(target, () => redirected(call, args, fed))
   }
 }

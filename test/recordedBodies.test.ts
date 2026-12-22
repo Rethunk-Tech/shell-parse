@@ -35,6 +35,23 @@ test('a compound stage feeds every written-out echo, else an opaque shell', () =
   }
 })
 
+test('a redirect on a compound is one opening: every call writes through it', () => {
+  expect(after('{ echo a; echo b; } > f')).toBe('a\nb\n')
+  expect(after('echo old > f; { echo a; echo a; } >> f')).toBe('old\na\na\n')
+  expect(after('for w in a b; do echo $w; done > f')).toBe('a\nb\n')
+  expect(after('echo old > f; { echo a > g; } > f')).toBe('')
+  for (const c of [
+    '{ curl -s u; echo ok; } > f',
+    'echo old > f; { curl -s u; echo ok; } >> f',
+    '{ echo a; false && echo b; } > f',
+    'if x; then echo a; else echo b; fi > f',
+    'for w in $x; do echo a; done > f',
+    'g() { true || echo b; }; { echo a; g; } > f',
+  ]) {
+    expect([c, after(c)]).toEqual([c, '?'])
+  }
+})
+
 test('an append survives a second walk of the write before it', () => {
   expect(after("printf 'echo a\\n' > f; printf 'git push\\n' >> f; bash f")).toBe(
     'echo a\ngit push\n',
