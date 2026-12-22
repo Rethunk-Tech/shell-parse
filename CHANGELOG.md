@@ -4,6 +4,7 @@
 
 ### Added
 
+- The walk works out more words from known ones: `$(dirname X)`, `$(basename X [SUF])`, `$(pwd)`, `$(cd -- X && pwd)`, `$(echo X)` and `$(printf FMT X)` with `%s`; `$(command -v NAME)` and `$(which NAME)` as a program name NAME (`Call.name`, with no `value`); arrays grown by `+=(...)`, `${a[@]+"${a[@]}"}`, and literal slices of `$@` and arrays. Fewer unknown program names also means a function nothing calls is listed less often.
 - `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
 - `setYielder`: a host with no global timer (a sandboxed hooks worker) passes the sleep an async walk waits on when it hands the event loop back.
 - `Call.parsedScript` marks a shell whose written-out `-c` text was read whole, so a guard can judge the calls in it and not the shell.
@@ -18,6 +19,7 @@
 ### Fixed
 
 - A command that runs many script files is read in fewer walks: a script text is parsed where the walk meets it, and a function's walk is kept between walks of one script.
+- A child shell (`bash -c`, a script run by path) no longer sees its caller's arrays.
 - A script an earlier call in the command rewrites is reported unread, not read as it stood; one reached through a link the command makes is read.
 - Text on stdin is followed as bash follows it: the last redirect wins, a compound's reaches the shells inside it, `-s` and `-c` scripts take the words after them, and `su`, `sudo -i`, `chroot`, `script` and `at` read theirs. `cat FILE | at` reads FILE.
 - A script the command writes is judged by its text as it ran (`Call.readFile`), not by what a later call may have written, nor by the listing of a function that is also called.

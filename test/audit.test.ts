@@ -51,7 +51,7 @@ test("echo -e and printf %b read \\0nnn octal, $'..' stops at a NUL, and a shell
   expect(pushes('printf %b "\\147it push" | sh')).toBe(true)
   expect(pushes('echo -e "\\147it push" | sh')).toBe(false)
   expect(text("echo $'ab\\0cd'")).toBe('ab')
-  for (const c of ['sh < <(echo hi)', 'sh < "$F"', 'bash -s < $(echo f)']) {
+  for (const c of ['sh < <(echo hi)', 'sh < "$F"', 'bash -s < $(cat f)']) {
     expect([c, calls(c).at(-1)?.opaqueStdin]).toEqual([c, true])
   }
   expect(calls('sh < ./x.sh').at(-1)?.opaqueStdin).toBe(false)

@@ -83,6 +83,8 @@ export type RepeatSpan = { first: Call; last: Call; cuts: Call[] }
 
 // A value only the run knows: a variable never bound in the command, a substitution's output.
 export const DYN = '\u0000'
+// An unknown path to the program named after it.
+export const PROGRAM_MARK = `${DYN}\u0001`
 // $!, the PID of a job this command started.
 export const LAST_JOB = '\u0001!'
 
@@ -108,8 +110,8 @@ const REDIRECT_OPS = ['>', '>>', '<', '<>', '<&', '>&', '>|', '<<', '<<-', '<<<'
 for (const [i, op] of REDIRECT_OPS.entries()) {
   CODE_OPS.set(FIRST_REDIRECT + i, op)
 }
-// ${X:-d} and ${X-d} defaults arrive as text only (shfmt 3.13 and later).
-const KNOWN_OPS = new Set([...CODE_OPS.values(), ':-', '-'])
+// ${X:-d}, ${X-d} and ${X+d} arrive as text only (shfmt 3.13 and later).
+const KNOWN_OPS = new Set([...CODE_OPS.values(), ':-', '-', '+'])
 const decodeOp = (v: unknown) => {
   const op = isNumber(v) ? CODE_OPS.get(v) : v
   return isString(op) && KNOWN_OPS.has(op) ? op : ''

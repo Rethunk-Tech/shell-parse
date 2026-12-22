@@ -1128,7 +1128,7 @@ test('an unquoted brace list or a variable that splits is words no one can name;
   expect(spelled('git {reset,--hard}')).toEqual(['git ?'])
   expect(spelled('echo "{a,b}" \'{a,b}\'')).toEqual(['echo {a,b} {a,b}'])
   expect(spelled("x='/tmp/a /home/u'; rm -rf $x")).toContain('rm -rf /tmp/a /home/u')
-  expect(spelled('x="$(echo a b)"; rm -rf $x')).toContain('rm -rf ?')
+  expect(spelled('x="$(cat f)"; rm -rf $x')).toContain('rm -rf ?')
   expect(spelled('x=\'a b\'; echo "$x"')).toContain('echo a b')
   expect(spelled('IFS=,; x=git,reset,--hard; $x')).toContain('?')
   expect(spelled('x=a; echo $x')).toContain('echo a')
@@ -1187,7 +1187,7 @@ test('mapfile and readarray -C run the callback as shell code', () => {
 
 test('an alias ending in a blank expands the next word; a value only the run knows is unknown; hash -p binds a name', () => {
   expect(spelled("alias k='git ' r='reset --hard'\nk r")).toContain('git reset --hard')
-  expect(calls('alias x="$(echo git stash)"\nx').at(-1)?.argv[0]?.splits).toBe(true)
+  expect(calls('alias x="$(cat f)"\nx').at(-1)?.argv[0]?.splits).toBe(true)
   expect(spelled('hash -p /usr/bin/git g; g stash')).toContain('/usr/bin/git stash')
 })
 

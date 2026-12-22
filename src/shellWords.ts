@@ -2,7 +2,7 @@
 // and the wrappers that run another command.
 
 import { ansiC } from './ansi.ts'
-import { nthArg } from './positionals.ts'
+import { nthArg, splitAt } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedArithm, evaluatedClause, forget, noteAssigned } from './shellEval.ts'
 import { globs, knownFields, positionalAll, splits } from './shellFields.ts'
@@ -18,6 +18,7 @@ import {
   opName,
   type Piece,
   type Pipe,
+  PROGRAM_MARK,
   type Redirect,
   type RepeatSpan,
   rawOp,
@@ -30,6 +31,7 @@ import {
   walkNodes,
 } from './shellNodes.ts'
 import { isCdFlag, joinPath } from './shellPath.ts'
+import { substValue } from './substValue.ts'
 import type { Walking } from './walkSteps.ts'
 import { ASSIGN_WORD, commandAt, envSplitAt } from './wrapperOptions.ts'
 import { WRAPPERS } from './wrappers.ts'
@@ -186,7 +188,15 @@ const SHORT_GROUP = /^-[a-zA-Z]+$/u
 export const hasShort = (arg: string, letters: string) =>
   SHORT_GROUP.test(arg) && [...arg.slice(1)].some((l) => letters.includes(l))
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
-export const nameOf = (w: Word | undefined) => (w?.value === undefined ? '' : baseName(w.value))
+const PROGRAM_NAME = /^[\w.+-]+$/u
+// A `$(command -v NAME)` word has no known value and still names its program.
+export const nameOf = (w: Word | undefined) => {
+  if (w?.value !== undefined) {
+    return baseName(w.value)
+  }
+  const named = w?.text.startsWith(PROGRAM_MARK) ? w.text.slice(PROGRAM_MARK.length) : ''
+  return PROGRAM_NAME.test(named) ? named : ''
+}
 
 export { joinPath }
 
@@ -265,10 +275,15 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const pname = str(one(p, 'Param'), 'Value') ?? ''
   // `${x:=d}` and `${x=d}` may assign x.
   noteAssigned(ctx, p)
-  const array = arrayAll(ctx, p, pname)
-  if (array) {
+  const list = listAll(ctx, p, pname)
+  if (list) {
     const ifs = ctx.scope.env.get('IFS')
-    return positionalAll(array.all, array.star, quoted, ifs) ?? { ...dyn(false), splits: true }
+    return (
+      positionalAll(list.all, list.star, quoted || list.quoted === true, ifs) ?? {
+        ...dyn(false),
+        splits: true,
+      }
+    )
   }
   const dflt = withDefault(w, ctx, p, pname)
   if (dflt !== undefined) {
@@ -283,10 +298,6 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   const name = isSourceZero(p) ? 'BASH_SOURCE' : pname
   const given = ctx.scope.positional
-  if (given !== undefined && (name === '@' || name === '*')) {
-    const ifs = ctx.scope.env.get('IFS')
-    return positionalAll(given, name === '*', quoted, ifs) ?? { ...dyn(false), splits: true }
-  }
   const inFunction = given !== undefined && POSITIONAL.test(name)
   const env = inFunction
     ? nthArg(given, Number(name))
@@ -307,13 +318,47 @@ const pwdOf = (ctx: Ctx, name: string) =>
   name === 'PWD' && ctx.scope.cwd !== undefined && !ctx.scope.cwd.includes(DYN)
     ? ctx.scope.cwd
     : DYN
-// `${a[@]}` / `${a[*]}` of an array assigned from written-out words.
-const arrayAll = (ctx: Ctx, p: Node, name: string) => {
+// `${a[@]}` / `${a[*]}` of an array assigned from written-out words, `$@` / `$*`, and their literal slices.
+const listAll = (ctx: Ctx, p: Node, name: string) => {
   const idx = many(one(p, 'Index'), 'Parts')
   const at = idx.length === 1 ? str(idx[0], 'Value') : undefined
-  const plain = !COMPLEX_PARAM.some((k) => k !== 'Index' && Boolean(p[k]))
-  const all = plain && (at === '@' || at === '*') ? ctx.scope.arrays?.get(name) : undefined
-  return all && { all, star: at === '*' }
+  const params = name === '@' || name === '*'
+  if (COMPLEX_PARAM.some((k) => k !== 'Index' && k !== 'Slice' && k !== 'Exp' && Boolean(p[k]))) {
+    return
+  }
+  let all: string[] | undefined
+  if (params) {
+    all = ctx.scope.positional
+  } else if (at === '@' || at === '*') {
+    all = ctx.scope.arrays?.get(name)
+  }
+  if (all === undefined) {
+    return
+  }
+  const star = (params ? name : at) === '*'
+  const exp = one(p, 'Exp')
+  if (exp) {
+    // `${a[@]+"${a[@]}"}`: the array itself, or no word when it has no element.
+    const itself = range(ctx, one(exp, 'Word') ?? {}).raw === `"\${${name}[@]}"`
+    return at === '@' && rawOp(exp) === '+' && itself ? { all, star, quoted: true } : undefined
+  }
+  const slice = one(p, 'Slice')
+  if (!slice) {
+    return { all, star }
+  }
+  const offset = slice.Offset === undefined ? undefined : count(one(slice, 'Offset'))
+  const length = slice.Length === undefined ? all.length : count(one(slice, 'Length'))
+  // ${@:0} holds $0, and past a word that may be several no position is known.
+  const from = params ? (offset ?? 0) - 1 : offset
+  if (from === undefined || from < 0 || length === undefined || splitAt(all) !== undefined) {
+    return
+  }
+  return { all: all.slice(from, from + length), star }
+}
+const DIGITS = /^(?:0|[1-9]\d*)$/u
+const count = (n: Node | undefined) => {
+  const text = literalOf(n)
+  return text !== undefined && DIGITS.test(text) ? Number(text) : undefined
 }
 const isPlainDefault = (p: Node) => {
   const op = rawOp(one(p, 'Exp'))
@@ -366,6 +411,12 @@ const chainCalls = (stmts: Node[]): Node[] | undefined => {
   }
   return out
 }
+// A function or alias of the name runs instead of the program.
+const shadows = (w: W, ctx: Ctx) => (name: string) =>
+  ctx.scope.funcs.has(name) ||
+  ctx.scope.aliases.has(name) ||
+  w.script.env?.functions.has(name) === true ||
+  w.script.env?.aliases.has(name) === true
 // `cd PATH && pwd`: the directory a chain of one-operand cds then a plain pwd reaches.
 const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: boolean } => {
   const calls = chainCalls(stmts)
@@ -375,15 +426,22 @@ const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: bo
   }
   const [pwd, ...flags] = many(last, 'Args').map(literalOf)
   const plainCd = (c: Node) => {
-    const [name, arg, ...rest] = many(c, 'Args')
+    const [name, ...args] = many(c, 'Args')
+    const ended = literalOf(args[0]) === '--'
+    const [arg, ...rest] = ended ? args.slice(1) : args
     return (
       literalOf(name) === 'cd' &&
       arg !== undefined &&
       rest.length === 0 &&
-      !isCdFlag(literalOf(arg))
+      (ended || !isCdFlag(literalOf(arg)))
     )
   }
-  if (pwd !== 'pwd' || !flags.every((f) => f === '-P' || f === '-L') || !calls.every(plainCd)) {
+  if (
+    ['cd', 'pwd'].some(shadows(w, ctx)) ||
+    pwd !== 'pwd' ||
+    !flags.every((f) => f === '-P' || f === '-L') ||
+    !calls.every(plainCd)
+  ) {
     return { walked: false }
   }
   const inner = substCtx(ctx)
@@ -391,7 +449,7 @@ const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: bo
   const cwd = inner.scope.cwd
   return { value: cwd?.includes(DYN) === false ? cwd : undefined, walked: true }
 }
-const cmdSubst = (w: W, ctx: Ctx, p: Node): Val => {
+const cmdSubst = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const stmts = many(p, 'Stmts')
   const pwd = cdPwdValue(w, ctx, stmts)
   if (pwd.walked) {
@@ -414,7 +472,19 @@ const cmdSubst = (w: W, ctx: Ctx, p: Node): Val => {
     return dyn(true)
   }
   const call = w.stmt(inner, only)
-  return { text: (call && w.opts.known?.(call)) ?? DYN, expands: true, subst: true }
+  const given = call && w.opts.known?.(call)
+  if (given !== undefined) {
+    return { text: given, expands: true, subst: true }
+  }
+  const text = (call && substValue(call, shadows(w, ctx))) ?? DYN
+  const ifs = ctx.scope.env.get('IFS')
+  if (!quoted && splits(text, ifs)) {
+    return { ...dyn(true), splits: true, fields: knownFields(text, ifs) }
+  }
+  if (!quoted && globs(text)) {
+    return dyn(true)
+  }
+  return { text, expands: true, subst: true, empty: !quoted && text === '' }
 }
 const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean }): Val => {
   const { quoted, lead } = at
@@ -444,7 +514,7 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
     case 'ParamExp':
       return param(w, ctx, p, quoted)
     case 'CmdSubst':
-      return cmdSubst(w, ctx, p)
+      return cmdSubst(w, ctx, p, quoted)
     case 'ProcSubst':
       w.stmts(substCtx(ctx), many(p, 'Stmts'))
       return dyn(true)
@@ -613,12 +683,14 @@ const nakedWord = (w: W, ctx: Ctx, value: Node, bound: Map<string, string> | und
 }
 // The value one assignment gives its name; an array's elements are kept in the scope.
 const assigned = (w: W, ctx: Ctx, a: Node, name: string) => {
+  // `a+=(...)` extends an array already known.
+  const before = a.Append === true && !one(a, 'Index') ? ctx.scope.arrays?.get(name) : []
   ctx.scope.arrays?.delete(name)
-  const arrayWalked = one(a, 'Array') !== undefined && a.Append !== true
+  const arrayWalked = one(a, 'Array') !== undefined && before !== undefined
   const items = arrayWalked ? literalItems(w, ctx, a) : undefined
-  if (items) {
+  if (before && items) {
     ctx.scope.arrays ??= trackedMap('arrays')
-    ctx.scope.arrays.set(name, items)
+    ctx.scope.arrays.set(name, [...before, ...items])
     return DYN
   }
   if (a.Append === true || one(a, 'Array') || one(a, 'Index')) {

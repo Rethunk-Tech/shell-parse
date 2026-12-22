@@ -147,11 +147,11 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
   }
   for (const keys of [to.arrays?.keys() ?? [], after.arrays?.keys() ?? []]) {
     for (const k of keys) {
-      const now = peek(to.arrays ?? new Map<string, string[]>(), k)?.join('\0')
-      const was = peek(after.arrays ?? new Map<string, string[]>(), k)?.join('\0')
+      const now = JSON.stringify(peek(to.arrays ?? new Map<string, string[]>(), k))
+      const was = JSON.stringify(peek(after.arrays ?? new Map<string, string[]>(), k))
       const changed =
         (now !== was || touchedName('arrays', k)) &&
-        to.arrays?.get(k)?.join('\0') !== after.arrays?.get(k)?.join('\0')
+        JSON.stringify(to.arrays?.get(k)) !== JSON.stringify(after.arrays?.get(k))
       if (changed && !(keepFresh && !after.arrays?.has(k))) {
         to.arrays?.delete(k)
         to.env.set(k, DYN)
