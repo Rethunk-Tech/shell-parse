@@ -159,6 +159,16 @@ function* stmtsIn(w: W, ctx: Ctx, stmts: Node[]): Walking {
     yield* stmt(w, ctx, s)
   }
 }
+// Whether a call listed after `last` carries the redirect. Read back to `last` itself, not to an index: a function
+// call retires its definition's calls, which moves the ones after them.
+const carried = ({ calls }: W['out'], last: Call | undefined, r: Redirect) => {
+  for (let i = calls.length - 1; i >= 0 && calls[i] !== last; i -= 1) {
+    if (calls[i]?.redirects.includes(r)) {
+      return true
+    }
+  }
+  return false
+}
 function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
   w.steps += 1
   if (w.steps % YIELD_EVERY === 0 && overSlice()) {
@@ -176,9 +186,12 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
   if (cmd?.Type === 'CallExpr') {
     return yield* callExpr(w, inner, cmd, own)
   }
+  const last = w.out.calls.at(-1)
   if (cmd) {
     yield* compound(w, inner, cmd)
-  } else if (own.length > 0) {
+  }
+  // The shell opens a redirect whether or not a command runs under it, so one no call carries is a call with no words.
+  if (own[0] && !carried(w.out, last, own[0])) {
     const call = callOf(
       inner,
       { argv: [], wrappers: [], tools: w.script.tools },
@@ -186,7 +199,7 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
       range(c, s),
     )
     w.out.calls.push(call)
-    // `> file` alone still truncates file; an append leaves what is there for the file ops to add to.
+    // `> file` alone (or on `[[ a ]]`) still truncates file; an append leaves what is there for the file ops to add to.
     if (own.some((r) => r.op === '>' || r.op === '>|' || r.op === '&>')) {
       recordFileOps(w, call, own, inner)
     }
@@ -384,11 +397,15 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
         [one(cmd, 'Stmt')].filter((s) => s !== undefined),
       )
       break
-    case 'DeclClause':
+    case 'DeclClause': {
+      const prefix = assignsOf(w, ctx, many(cmd, 'Assigns'))
       evaluated(w, ctx, many(cmd, 'Args'))
-      bindAll(w, ctx, cmd, assignsOf(w, ctx, many(cmd, 'Args')))
+      const assigns = assignsOf(w, ctx, many(cmd, 'Args'))
+      bindNames(w, ctx, cmd, new Map([...keptPrefix(cmd, prefix), ...assigns]))
+      listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
       forgetNamerefs(ctx, cmd)
       break
+    }
     default: {
       // A compound shape not named above still runs the statement lists it holds.
       const bodies = BODY_LISTS.flatMap((key) => many(cmd, key))
@@ -401,6 +418,15 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
   }
 }
 
+// `A=1 export A` keeps A=1 after the command, as readonly and local do; declare and typeset keep it only in a function.
+const keptPrefix = (cmd: Node, prefix: Map<string, string>) => {
+  const keeps = !['declare', 'typeset'].includes(str(one(cmd, 'Variant'), 'Value') ?? '')
+  return many(cmd, 'Args').flatMap((a): [string, string][] => {
+    const name = str(one(a, 'Name'), 'Value') ?? ''
+    const value = prefix.get(name)
+    return value === undefined ? [] : [[name, keeps ? value : DYN]]
+  })
+}
 const NAMEREF_FLAG = /^-[a-zA-Z]*n/u
 const forget = (ctx: Ctx, name: string) => {
   ctx.scope.env.set(name, DYN)
@@ -422,8 +448,7 @@ const forgetNamerefs = (ctx: Ctx, cmd: Node) => {
   }
 }
 const SUBSCRIPT = /\[.*$/u
-const bindAll = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
-  bindNames(w, ctx, n, assigns)
+const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
   w.out.calls.push(
     callOf(ctx, { argv: [], wrappers: [], tools: w.script.tools }, assigns, range(ctx, n)),
   )
@@ -437,7 +462,8 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
   if (words.length === 0) {
-    return bindAll(w, ctx, cmd, assigns)
+    bindNames(w, ctx, cmd, assigns)
+    return listAssigns(w, ctx, cmd, assigns)
   }
   const peeled = peel(words)
   for (const [k, v] of peeled.assigns) {

@@ -189,6 +189,63 @@ test('a redirect with no command truncates the file it names', () => {
   expect(withFiles('> /s/x.sh; bash /s/x.sh', {})).not.toContain('pkill node')
 })
 
+test('a redirect on a compound no call carries is listed as a call with no words', () => {
+  const targets = (c: string) =>
+    calls(c, { cwd: '/s', home: '/h' }).map((k) => [
+      k.argv.map((a) => a.text).join(' '),
+      ...k.redirects.map((r) => `${r.op}${r.target?.text}`),
+    ])
+  for (const c of [
+    '[[ -n a ]]',
+    '(( 1 ))',
+    'let a=1',
+    'case a in esac',
+    'if [[ -n a ]]; then (( 1 )); fi',
+    '{ [[ -n a ]]; }',
+    '( (( 1 )) )',
+    'while (( 0 )); do (( 1 )); done',
+  ]) {
+    for (const op of ['>', '>>', '&>', '>|']) {
+      expect([c, op, targets(`${c} ${op} x`)]).toEqual([c, op, [['', `${op}x`]]])
+    }
+  }
+  // A branch decided against leaves no call to carry it.
+  for (const c of [
+    '{ if [[ $1 = a ]]; then echo; fi; } > x',
+    'case $1 in a) echo ;; esac > x',
+    'if [[ $1 = a ]]; then echo; fi > x',
+  ]) {
+    expect([c, targets(`set -- b; ${c}`).slice(1)]).toEqual([c, [['', '>x']]])
+  }
+  // A substitution's call writes to the substitution, not to x.
+  expect(targets('[[ -n $(date) ]] > x')).toEqual([['date'], ['', '>x']])
+  expect(targets('{ [[ a ]] > y; } > x')).toEqual([['', '>y', '>x']])
+  // A call that carries it is the one report, also when the function's definition calls are retired.
+  expect(targets('{ echo a; } > x')).toEqual([['echo a', '>x']])
+  expect(targets('f() { if [[ $1 = a ]]; then echo $1; cat $1; fi; }; { f b; } > x')).toEqual([
+    ['f b', '>x'],
+  ])
+  expect(withFiles('[[ a ]] > /s/x.sh; bash /s/x.sh', { '/s/x.sh': 'pkill node' })).not.toContain(
+    'pkill node',
+  )
+})
+
+test('assignments before a declaration are walked and reach only that command', () => {
+  for (const v of ['export', 'declare', 'local', 'readonly', 'typeset']) {
+    expect([v, argv(`A=$(git push origin main) ${v} B`)]).toEqual([v, ['git push origin main', '']])
+    const [touch] = calls(`A=$(touch y > x) ${v} B`)
+    expect([v, touch?.redirects.map((r) => r.target?.text)]).toEqual([v, ['x']])
+    const [decl, echo] = calls(`A=1 ${v} B=2; echo "$A" "$B"`)
+    expect([v, Object.fromEntries(decl?.assigns ?? [])]).toEqual([v, { A: '1', B: '2' }])
+    expect([v, echo?.argv.map((a) => a.text)]).toEqual([v, ['echo', DYN, '2']])
+  }
+  expect(argv('A=1 export B=$A; echo "$B"').at(-1)).toBe('echo ?')
+  // bash keeps the value when export, readonly or local names the same variable.
+  expect(argv(`A=0; A=1 export A; bash -c 'echo $A'`)).toContain('echo 1')
+  expect(argv('A=0; A=1 readonly A; echo $A').at(-1)).toBe('echo 1')
+  expect(argv('A=0; A=1 declare A; echo $A').at(-1)).toBe('echo ?')
+})
+
 test('a child shell sees the exported names and its call prefix assignments, not unexported ones', () => {
   expect(argv(`FOO=bar bash -c 'echo $FOO'`)).toContain('echo bar')
   expect(argv(`SECRET=sshhh; bash -c 'echo $SECRET'`)).toContain('echo ?')
