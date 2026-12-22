@@ -241,7 +241,7 @@ const editedFiles = (args: Words) => {
     } else if (cluster) {
       scripted ||= (SCRIPT_LETTERS[name] ?? '').includes(cluster.letter)
       skipValue = cluster.rest === ''
-    } else if (SCRIPT_FLAGS.test(v.split('=')[0] ?? '')) {
+    } else if (v.startsWith('--') && SCRIPT_FLAGS.test(v.split('=')[0] ?? '')) {
       scripted = true
     } else if (!v.startsWith('-') || v === '-') {
       files.push(a)
