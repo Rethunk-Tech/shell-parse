@@ -10,6 +10,8 @@ type Runner = 'make' | 'npm' | 'just'
 type Rule = {
   names: string[]
   deps: string[]
+  // Prerequisites after `|`: run like the others, but not part of `$^`.
+  orderOnly: string[]
   lines: string[]
   // How a line of the rule reads once its target is known.
   render: (line: string, target: string, rule: Rule) => string
@@ -83,6 +85,7 @@ const MAKE_TARGET_VAR = new RegExp(
 )
 const MAKE_DEFINE = /^\s*define\s+(?<name>[A-Za-z_][\w.-]*)/u
 const MAKE_IF = /^\s*(?:ifeq|ifneq|ifdef|ifndef)\b/u
+const MAKE_CONDITIONAL = /^ *(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b/u
 const LITERAL_OPS = new Set(['=', ':=', '::='])
 const MAKE_ENDEF = /^\s*endef\b/u
 const MAKE_ENDIF = /^\s*endif\b/u
@@ -164,6 +167,33 @@ const topLevelShells = (text: string, vars: ReadonlyMap<string, string>) =>
       ...[MAKE_BANG.exec(line)?.groups?.cmd].filter((cmd) => cmd !== undefined),
     ])
     .map((cmd) => makeLine(cmd, { vars, target: '', deps: [] }))
+// A rule line's names and prerequisites, with the recipe line that follows a `;`.
+const headerRule = (
+  header: Record<string, string | undefined>,
+  vars: ReadonlyMap<string, string>,
+  render: Rule['render'],
+): Rule => {
+  const rest = header.rest ?? ''
+  const semi = rest.indexOf(';')
+  const deps = semi < 0 ? rest : rest.slice(0, semi)
+  const inline = semi < 0 ? undefined : rest.slice(semi + 1)
+  const [normal = '', ...after] = deps.split('|')
+  const words = (list: string) =>
+    list
+      .split(SPACES)
+      .flatMap((d) => expandVars(d, vars).split(SPACES))
+      .filter(Boolean)
+  return {
+    names: (header.names ?? '')
+      .trimEnd()
+      .split(SPACES)
+      .map((n) => expandVars(n, vars)),
+    deps: words(normal),
+    orderOnly: words(after.join(' ')),
+    lines: inline === undefined ? [] : [inline.trim()],
+    render,
+  }
+}
 const makeRules = (text: string, overrides: readonly string[]) => {
   const vars = overrides.includes('*')
     ? new Map<string, string>()
@@ -181,25 +211,10 @@ const makeRules = (text: string, overrides: readonly string[]) => {
         : MAKE_RULE.exec(line)?.groups
     if (line.startsWith('\t') && open) {
       open.lines.push(line.slice(1))
+    } else if (MAKE_CONDITIONAL.test(line)) {
+      // A conditional leaves the recipe open; which branch runs is not known, so all of them are kept.
     } else if (header) {
-      const rest = header.rest ?? ''
-      const semi = rest.indexOf(';')
-      const deps = semi < 0 ? rest : rest.slice(0, semi)
-      const inline = semi < 0 ? undefined : rest.slice(semi + 1)
-      open = {
-        names: (header.names ?? '')
-          .trimEnd()
-          .split(SPACES)
-          .map((n) => expandVars(n, vars)),
-        deps:
-          deps
-            .split('|')[0]
-            ?.split(SPACES)
-            .flatMap((d) => expandVars(d, vars).split(SPACES))
-            .filter(Boolean) ?? [],
-        lines: inline === undefined ? [] : [inline.trim()],
-        render,
-      }
+      open = headerRule(header, vars, render)
       rules.push(open)
     } else if (line.trim() !== '' && !line.trimStart().startsWith('#')) {
       open = undefined
@@ -228,6 +243,7 @@ const justRules = (text: string) => {
       open = {
         names: [header.name ?? ''],
         deps: [...deps.matchAll(JUST_DEP)].map((m) => m[1] ?? ''),
+        orderOnly: [],
         lines: [],
         render: (l) => l,
       }
@@ -293,7 +309,10 @@ const rulesFor = ({ rules, named, patterns }: Index, target: string): Rule[] =>
         return [r]
       }
       const [stem] = r.names.map((n) => stemOf(n, target)).filter((st) => st !== undefined)
-      return stem === undefined ? [] : [{ ...r, deps: r.deps.map((d) => d.replaceAll('%', stem)) }]
+      const stemmed = (d: string) => d.replaceAll('%', stem ?? '')
+      return stem === undefined
+        ? []
+        : [{ ...r, deps: r.deps.map(stemmed), orderOnly: r.orderOnly.map(stemmed) }]
     })
 
 // The target's own lines after those of its prerequisites, each once.
@@ -307,7 +326,9 @@ const ruleBody = (index: Index, target: string, seen: Set<string>, depth: number
   }
   seen.add(target)
   return [
-    ...found.flatMap((rule) => rule.deps.flatMap((d) => ruleBody(index, d, seen, depth + 1))),
+    ...found.flatMap((rule) =>
+      [...rule.deps, ...rule.orderOnly].flatMap((d) => ruleBody(index, d, seen, depth + 1)),
+    ),
     ...found.flatMap((rule) => rule.lines.map((l) => rule.render(l, target, rule))),
   ]
 }

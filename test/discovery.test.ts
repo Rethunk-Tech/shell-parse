@@ -181,6 +181,18 @@ test('a run-time word keeps the known targets; an unknown target is unread', asy
   }
 })
 
+test('a conditional inside a recipe keeps every branch', async () => {
+  const makefile = 'ship:\n\techo 1\nifdef X\n\techo 2\nelse\n\techo 3\nendif\n\techo 4\n'
+  const script = await runWith('make ship', memory({ '/w/Makefile': makefile }))
+  expect(script.files?.get('/w/Makefile#ship')).toBe('echo 1\necho 2\necho 3\necho 4')
+})
+
+test('order-only prerequisites run, and stay out of $^', async () => {
+  const makefile = 'ship: a | b\n\techo $^\na:\n\techo a\nb:\n\techo b\n'
+  const script = await runWith('make ship', memory({ '/w/Makefile': makefile }))
+  expect(script.files?.get('/w/Makefile#ship')).toBe('echo a\necho b\necho a')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
