@@ -93,6 +93,30 @@ test('a brace range is counted before it is built, padded and tilde-expanded', a
   expect(await echoed('~/{a,b}')).toEqual(['/h/a', '/h/b'])
 })
 
+// The outer script is kept after the text table emptied under it; no later text may take its id.
+test('an edited script is not served the walk of the text it replaced', () => {
+  const pushed = (files: Record<string, string>) => {
+    const script = scriptOf('bash s.sh', parse, undefined, {
+      files: new Map(Object.entries(files).map(([k, v]) => [`/w/${k}`, v])),
+      cwd: WALK.cwd,
+    }) as Script
+    // The options scriptOf walked with, so one walk serves both.
+    const calls = commandsOf(script, { cwd: WALK.cwd })
+    return calls.flatMap((c) => (c.name === 'git' ? [c.argv[2]?.value] : []))
+  }
+  for (let i = 0; i < 200; i += 1) {
+    pushed({ 's.sh': `echo filler${i}\n` })
+  }
+  const subs = Array.from({ length: 100 }, (_, i) => [`f${i}.sh`, `echo sub${i}\n`])
+  const runs = subs.map(([name]) => `bash ${name}\n`).join('')
+  pushed({ 's.sh': runs, ...Object.fromEntries(subs) })
+  for (let i = 0; i < 300; i += 1) {
+    // The files the replaced walk read still stand, so only its key tells the two apart.
+    const edited = { 's.sh': `git push o${i}\n`, ...Object.fromEntries(subs) }
+    expect(pushed(edited)).toEqual([`o${i}`])
+  }
+}, 60_000)
+
 test('a repeat never collapses onto a run outside the walk being kept', async () => {
   const s = await read('bash outer.sh; bash outer.sh; echo z > log; bash p.sh', {
     'outer.sh': 'bash inner.sh\necho y > log\n',

@@ -360,9 +360,15 @@ const keptEnv = (env: ShellEnv | undefined) => {
   envKeys.set(env, key)
   return key
 }
+// Never reset: a walk kept after the table empties must not share an id with a later text.
+let lastText = 0
 const textId = (text: string) => {
-  const id = texts.get(text) ?? texts.size + 1
-  texts.set(text, id)
+  let id = texts.get(text)
+  if (id === undefined) {
+    lastText += 1
+    id = lastText
+    texts.set(text, id)
+  }
   return id
 }
 const fileKey = (w: W, ctx: Ctx, text: string) => {
