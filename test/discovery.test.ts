@@ -258,6 +258,13 @@ test('a -f naming a default makefile is keyed apart from the default', async () 
   expect(script.files?.get('/w/Makefile#ship#-f')).toBe('git push')
 })
 
+test('a script is binary only when a NUL comes before its first newline', async () => {
+  const script = await runWith('./ship', memory({ '/w/ship': '# bell \u0007 \u0000\ngit push\n' }))
+  expect(script.files?.get('/w/ship')).toBe('')
+  const text = await runWith('./ship', memory({ '/w/ship': '# bell \u0007\n\u0000\ngit push\n' }))
+  expect(text.files?.get('/w/ship')).toContain('git push')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

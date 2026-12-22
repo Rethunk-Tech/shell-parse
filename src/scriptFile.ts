@@ -14,14 +14,9 @@ const SH_SHEBANG = new RegExp(
   `^#![ \\t]*(?:\\S*\\/)?(?:env[ \\t]+(?:-\\S+[ \\t]+)*)?(?:busybox[ \\t]+)?(?:${[...SHELLS].filter((name) => name !== 'fish').join('|')})(?:[ \\t].*)?$`,
   'u',
 )
-// A file with no `#!` is run by the shell that was asked to run it, unless it is a binary.
-const BINARY_SNIFF = 512
-const TEXT_CONTROLS = new Set([9, 10, 12, 13, 27])
-const isBinary = (text: string) =>
-  [...text.slice(0, BINARY_SNIFF)].some((ch) => {
-    const code = ch.charCodeAt(0)
-    return code === 0xff_fd || code === 0x7f || (code < 0x20 && !TEXT_CONTROLS.has(code))
-  })
+// A file with no `#!` is run by the shell that was asked to run it, unless it is a binary: bash calls it one
+// when a NUL comes before its first newline.
+const isBinary = (text: string) => text.split('\n', 1)[0]?.includes('\u0000') === true
 
 // `uv run x.py` runs the file with Python, whatever its text holds.
 const PYTHON_FILE = /\.pyw?$/u
