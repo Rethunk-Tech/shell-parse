@@ -23,6 +23,9 @@
 - A script missing from a directory an earlier copy, move, unpack or clone fills is reported unwritten; one in a worktree the command adds is read from the checkout git runs in.
 - A write that may not run, or by a program the file records do not model, leaves the file unknown; `cp`, `mv`, `ln`, appends, `set -C`, `printf` and `echo` record what bash leaves in the file.
 - Unquoted heredoc bodies, brace ranges and `printf` escapes expand as bash expands them.
+- A value is the one that surely holds: `return`, `break` and `continue` end a path, a failed `||` or `if` side leaves nothing behind, and a function's prefix assignments, `shift` and `set` end with it.
+- A sourced file takes the words it is given, and `$N` past an unquoted unknown word is unknown.
+- Namerefs, `declare -i/-l/-u`, `export "$NAME=x"`, quoted globs, `${x:-''}` and empty array elements read as bash reads them; what cannot be known is unknown, not stale.
 - Makefiles, justfiles and package scripts: globs and skipped includes, several `-f` files, conditional lines, order-only prerequisites, `.DEFAULT_GOAL`, just `&&` dependencies and aliases are read, a recipe runs in the directory its runner uses, and what cannot be read is reported unread.
 - npm, pnpm, yarn and bun value options, `exec` forms, `restart` and multi-package selectors are read.
 - Wrapper options are read as the programs read them (`env`, `sudo`, `su`, `runuser`, `script`, `fd`, `tmux`, `ssh`, `perf`, `hyperfine`, `gate`), more launchers are known (`setarch`, `fakeroot`, `xvfb-run`), and `command -v` in a cluster runs nothing.

@@ -407,6 +407,9 @@ const rereads = (w: W, key: string, file: Node | undefined) =>
   file !== undefined &&
   w.chain.indexOf(key) === w.chain.lastIndexOf(key) &&
   prunedWithin(w, many(file, 'Stmts'))
+// Set in a scope where `shopt -s nocasematch` may be on: a pattern that differs only in case then matches.
+const NOCASE = '\0nocasematch'
+const sameFolded = (a: string, b: string) => a !== b && a.toLowerCase() === b.toLowerCase()
 const positionalValue = (ctx: Ctx, n: Node | undefined) => {
   if (!(n && POSITIONAL_WORD.test(range(ctx, n).raw))) {
     return
@@ -579,13 +582,14 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       const items = many(cmd, 'Items')
       const value = positionalValue(ctx, one(cmd, 'Word'))
       const patterns = items.map((item) => many(item, 'Patterns').map((p) => literalWord(ctx, p)))
+      const folds = ctx.scope.env.has(NOCASE)
       const decidable =
         value !== undefined &&
         items.every(
           (item, i) =>
             (item.Op === ';;' || item.Op === undefined) &&
             patterns[i]?.length &&
-            patterns[i]?.every((p) => p !== undefined),
+            patterns[i]?.every((p) => p !== undefined && !(folds && sameFolded(p, value))),
         )
       if (decidable) {
         notePruned(w, cmd)
@@ -806,6 +810,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
         args: scriptArgs(call),
         params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
         cwd: pieceCwd(call.cwd, script),
+        fed: handedOn(SHELLS.has(call.name) && dashC, ctx, input),
         assigns: here ? undefined : assigns,
       }),
     )
@@ -820,6 +825,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       via: call.name,
       outer,
       cwd: pieceCwd(call.cwd, piece),
+      fed: handedOn(PASSES_STDIN.has(call.name), ctx, input),
     })
   }
   const name = words[0]?.value ?? ''
@@ -941,6 +947,8 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     forgetAssigned(ctx, call, args)
   } else if (DECLARES.has(call.name)) {
     declareCall(w, ctx, call.name, args)
+  } else if (call.name === 'shopt' && args.some((v) => v.value === 'nocasematch')) {
+    ctx.scope.env.set(NOCASE, '')
   } else if (call.name === 'set') {
     const values = args.map((a) => a.value)
     ctx.scope.allexport = setsOption(values, 'a', 'allexport') ?? ctx.scope.allexport
@@ -1015,6 +1023,10 @@ const handBack = (
     to.env.set('BASH_SOURCE', bash)
   }
 }
+// Programs that hand the command they are given their own stdin.
+const PASSES_STDIN = new Set(['ssh', 'flock', 'script', 'su', 'runuser', 'sg'])
+const handedOn = (passes: boolean, { stdin }: Ctx, input: Redirect | undefined) =>
+  passes ? { stdin, input } : undefined
 function* nest(
   w: W,
   ctx: Ctx,
@@ -1028,6 +1040,7 @@ function* nest(
     params,
     assigns,
     cwd = ctx.scope.cwd,
+    fed,
   }: {
     sameShell: boolean
     via: string | undefined
@@ -1041,6 +1054,8 @@ function* nest(
     assigns?: Map<string, string>
     // null: the directory is unknown (a computed `gate -C`), where undefined takes this shell's.
     cwd?: string | undefined | null
+    // The stdin the text's commands read: the call's own, unless the text itself came from it.
+    fed?: Pick<Ctx, 'stdin' | 'input'> | undefined
   },
 ): Walking {
   // A zsh run's text, and a file it sources or an eval it runs, parses as zsh; a child shell starts over as bash.
@@ -1100,7 +1115,7 @@ function* nest(
     background: ctx.background || piece.background === true,
   }
   const input = sameShell ? ctx.input : undefined
-  const run = { ...inner, nested: true, stdin: undefined, redirects: [], input }
+  const run = { ...inner, nested: true, stdin: undefined, redirects: [], input, ...fed }
   const walk = function* (): Walking {
     w.chain.push(key)
     try {

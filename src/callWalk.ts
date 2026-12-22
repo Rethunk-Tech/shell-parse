@@ -114,7 +114,9 @@ const holds = (e: Entry, w: W, ctx: Ctx) => {
     [...maps.funcs].every(([n, v]) => {
       const cur = peek(scope.funcs, n)
       const read = v as { body: Node } | undefined
-      return cur?.body === read?.body && (cur === undefined || isOpen(cur.body) === e.open.get(n))
+      return (
+        cur?.body === read?.body && (cur === undefined || isOpen(w, cur.body) === e.open.get(n))
+      )
     }) &&
     e.guards.every(([kind, n, had]) => present(scope, kind, n) === had) &&
     readsHold(w.script, e.reads) &&
@@ -203,7 +205,7 @@ function* walkedCall(
   const before = { at: out.calls.length, last: out.calls.at(-1), pipes: out.pipes }
   const { expanded, missing } = out
   const inherited = [...scope.funcs.values()].map((f) => f.body)
-  const open = inherited.map(isOpen)
+  const open = inherited.map((b) => isOpen(w, b))
   const declaredBefore = declaredCount(w)
   out.missing = new Set()
   const files = readsFrom(before.at)
@@ -228,7 +230,7 @@ function* walkedCall(
   if (
     store.count >= KEPT_ENTRIES ||
     out.calls[before.at - 1] !== before.last ||
-    !inherited.every((b, i) => isOpen(b) === open[i]) ||
+    !inherited.every((b, i) => isOpen(w, b) === open[i]) ||
     !within(script, world) ||
     out.expanded > MAX_EXPANSIONS ||
     declaredCount(w) !== declaredBefore ||
@@ -258,7 +260,7 @@ function* walkedCall(
     open: new Map(
       [...frame.reads.maps.funcs].flatMap(([n, v]) => {
         const f = v as { body: Node } | undefined
-        return f ? [[n, isOpen(f.body)] as [string, boolean]] : []
+        return f ? [[n, isOpen(w, f.body)] as [string, boolean]] : []
       }),
     ),
     relF,

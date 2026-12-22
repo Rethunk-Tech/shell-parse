@@ -408,7 +408,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       splitAt(scope.positional),
       [...(scope.arrays ?? [])],
     ],
-    [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
+    [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(w, f.body)]), [...scope.aliases]],
     [
       w.opts.cwd,
       w.opts.home,
@@ -554,7 +554,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   const before = { at: out.calls.length, last: out.calls.at(-1), pipes: out.pipes }
   const { expanded, missing } = out
   const inherited = [...ctx.scope.funcs.values()].map((f) => f.body)
-  const open = inherited.map(isOpen)
+  const open = inherited.map((b) => isOpen(w, b))
   const declaredBefore = declaredCount(w)
   out.missing = new Set()
   const reads = readsFrom(before.at)
@@ -588,7 +588,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   const spans = spansIn(w, calls)
   if (
     out.calls[before.at - 1] === before.last &&
-    inherited.every((body, i) => isOpen(body) === open[i]) &&
+    inherited.every((body, i) => isOpen(w, body) === open[i]) &&
     within(script, world) &&
     out.expanded <= MAX_EXPANSIONS &&
     // At the call cap the walk may be cut, and a replay would not carry the mark.

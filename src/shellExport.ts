@@ -118,11 +118,17 @@ export const bindNames = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>)
 const POSITIONAL_REF = /\$\{?[@*1-9]/u
 // The calls a function's definition walk produced, read with no call site: those that name a positional
 // parameter are unknowns until a call supplies its words.
-const definitionCalls = new WeakMap<Node, Call[]>()
+// Per walk: a caller may keep one parse of a text, and two walks of it at once would share its nodes.
+const definitionsOf = new WeakMap<W, Map<Node, Call[]>>()
+const definitionCalls = (w: W) => {
+  const known = definitionsOf.get(w) ?? new Map<Node, Call[]>()
+  definitionsOf.set(w, known)
+  return known
+}
 const fromDefinition = new WeakSet<Call>()
 export const isDefinitionCall = (c: Call) => fromDefinition.has(c)
-const noteDefinition = (body: Node, calls: Call[]) => {
-  definitionCalls.set(body, calls)
+const noteDefinition = (w: W, body: Node, calls: Call[]) => {
+  definitionCalls(w).set(body, calls)
   for (const c of calls) {
     fromDefinition.add(c)
   }
@@ -136,7 +142,7 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
     const expanding = new Set([...ctx.expanding, name])
     // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
     w.stmt({ ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true }, body)
-    noteDefinition(body, w.out.calls.slice(before))
+    noteDefinition(w, body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
   }
 }
@@ -148,22 +154,25 @@ export type Declared = {
   body: Node
   calls: number[] | undefined
 }
-export const isOpen = (body: Node) => definitionCalls.has(body)
+export const isOpen = (w: W, body: Node) => definitionCalls(w).has(body)
 export const declaredCount = (w: W) => definedIn.get(w)?.length ?? 0
 export const declaredSince = (w: W, from: number, calls: Call[]): Declared[] => {
   const at = new Map(calls.map((c, i) => [c, i]))
   return (definedIn.get(w) ?? []).slice(from).map(({ name, body }) => ({
     name,
     body,
-    calls: definitionCalls.get(body)?.flatMap((c) => at.get(c) ?? []),
+    calls: definitionCalls(w)
+      .get(body)
+      ?.flatMap((c) => at.get(c) ?? []),
   }))
 }
 export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
   for (const { body, calls: own } of declared) {
     if (own === undefined) {
-      definitionCalls.delete(body)
+      definitionCalls(w).delete(body)
     } else {
       noteDefinition(
+        w,
         body,
         own.flatMap((i) => calls[i] ?? []),
       )
@@ -211,7 +220,7 @@ export const dropUncalled = (w: W) => {
   const exported = new Set(w.out.calls.flatMap((c) => exportedFunctions.get(c.argv) ?? []))
   const open = (definedIn.get(w) ?? []).filter(
     (d) =>
-      definitionCalls.has(d.body) &&
+      definitionCalls(w).has(d.body) &&
       !HOOK_FUNCTION.test(d.name) &&
       !exported.has(d.name) &&
       !exported.has(undefined),
@@ -230,7 +239,7 @@ export const dropUncalled = (w: W) => {
   }
   const dead = new Set<Call>()
   for (const { name, body } of open) {
-    const own = definitionCalls.get(body) ?? []
+    const own = definitionCalls(w).get(body) ?? []
     if ((naming.get(name) ?? 0) === own.filter((c) => words.get(c)?.has(name)).length) {
       for (const c of own) {
         dead.add(c)
@@ -244,8 +253,8 @@ export const dropUncalled = (w: W) => {
 // A call that runs the function reads its positional parameters from the call site, which replaces the
 // definition's guesses.
 export const retireDefinition = (w: W, body: Node) => {
-  const defined = definitionCalls.get(body) ?? []
-  definitionCalls.delete(body)
+  const defined = definitionCalls(w).get(body) ?? []
+  definitionCalls(w).delete(body)
   const dead = new Set(defined.filter((c) => c.argv.some((a) => POSITIONAL_REF.test(a.raw))))
   if (dead.size === 0) {
     return

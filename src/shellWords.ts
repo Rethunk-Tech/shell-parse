@@ -124,7 +124,20 @@ const QUOTED_ESC = /\\([$`"\\])/gu
 // An unquoted brace list or range expands to several words before the command runs.
 const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
 const EVALUATING = new Set(['ArithmCmd', 'CStyleLoop', 'LetClause', 'TestClause'])
-const COMPLEX_PARAM = ['Exp', 'Index', 'Length', 'Excl', 'Repl', 'Slice', 'Names', 'Width']
+const COMPLEX_PARAM = [
+  'Exp',
+  'Index',
+  'Length',
+  'Excl',
+  'Repl',
+  'Slice',
+  'Names',
+  'Width',
+  'Flags',
+  'Modifiers',
+  'IsSet',
+  'NestedParam',
+]
 const LOOKUP = /^-[A-Za-z]*[vV]/u
 // `command`'s own options end at `--` or the first other word; any of them holding v or V only looks the name up.
 const looksUp = (words: Word[]) => {
