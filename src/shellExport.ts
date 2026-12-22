@@ -1,7 +1,7 @@
 // Which shell variables reach a child's environment: export, an -x flag on declare, typeset or
 // local, and set -a mark them; and which names a function's local keeps to its call.
 
-import { type Call, DYN, many, type Node, one, str, type Word } from './shellNodes.ts'
+import { type Call, many, type Node, one, str, type Word } from './shellNodes.ts'
 import { type Ctx, cloneScope, range, type Scope, type W, word } from './shellWords.ts'
 import type { Walking } from './walkSteps.ts'
 
@@ -264,7 +264,6 @@ export const retireDefinition = (w: W, body: Node) => {
     }
   }
 }
-export const positionalOf = (argv: Word[]) => argv.slice(1).map((a) => a.value ?? DYN)
 // A function runs in its caller's shell, and the names its locals shadow come back when it returns.
 export function* runFunction(
   w: W,
