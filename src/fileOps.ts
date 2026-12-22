@@ -397,19 +397,27 @@ const argWrites = ({ script, abs, set }: Table, call: Call) => {
     }
   }
 }
-export type Recorded = { files: Map<string, string>; copies: Map<string, string> }
-export const recorded = ({ files, copies }: Script): Recorded => ({
+export type Recorded = {
+  files: Map<string, string>
+  copies: Map<string, string>
+  unknown: Set<string>
+}
+export const recorded = ({ files, copies, unknown }: Script): Recorded => ({
   files: new Map(files),
   copies: new Map(copies),
+  unknown: new Set(unknown),
 })
-// What was written since `was` may not have been: either outcome leaves those files unknown.
-export const forgetSince = (script: Script, was: Recorded) => {
+const onRecord = ({ files, copies, unknown }: Recorded, path: string) =>
+  files.has(path) || copies.has(path) || unknown.has(path)
+// What was written since `was` may not have been: either outcome leaves those files unknown. With `earlierOnly`,
+// a path nothing was on record for keeps what was written.
+export const forgetSince = (script: Script, was: Recorded, earlierOnly = false) => {
   for (const [now, before] of [
     [script.files, was.files],
     [script.copies, was.copies],
   ] as const) {
     for (const [path, value] of now ?? []) {
-      if (before.get(path) !== value) {
+      if (before.get(path) !== value && !(earlierOnly && !onRecord(was, path))) {
         noteRead(script, path)
         script.files?.delete(path)
         script.copies?.delete(path)

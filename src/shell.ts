@@ -389,7 +389,8 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
         // The first command always ran; a later one may not have.
         const first = yield* andOr(w, ctx, cmd)
         forgetChanged(ctx.scope, first.scope, true)
-        forgetSince(w.script, first.files)
+        // A chain ending in `||` had its left side settled there.
+        forgetSince(w.script, first.files, true)
       }
       break
     case 'Subshell':

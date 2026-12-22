@@ -1,7 +1,7 @@
 // What a shell reads as its script on stdin, the words it takes, and what the files it wrote hold.
 import { expect, test } from 'bun:test'
-import { commandsOf } from '../src/shell.ts'
-import { sh } from './parse.ts'
+import { commandsOf, scriptOf } from '../src/shell.ts'
+import { parse, sh } from './parse.ts'
 
 const run = (command: string) => commandsOf(sh(command), { cwd: '/s', home: '/h' })
 const words = (command: string) =>
@@ -119,6 +119,18 @@ test('recorded bodies follow printf, noclobber, mv and unwritten compound redire
   expect(body('set -C; echo b >| f')).toBe('b\n')
   expect(body('echo a > f; mv f g', '/s/g')).toBe('a\n')
   expect(words('{ cat <<A <<B | sh; } <<O\nx\nA\ngit push\nB\nls\nO')).toContain('git push')
+})
+
+test('a first write on an && chain keeps its body past the chain', () => {
+  for (const c of [
+    "cd $X/tmp && echo 'git push' > s.sh\nchmod +x s.sh; ./s.sh",
+    "T=$X/d; cd $T && true && echo 'git push' > s.sh\nsh s.sh $T",
+    "x && echo 'git push' > /s/f; bash /s/f",
+  ]) {
+    const script = scriptOf(c, parse, undefined, { walk: { cwd: '/s', home: '/h' } })
+    const runs = commandsOf(script as NonNullable<typeof script>, { cwd: '/s', home: '/h' })
+    expect([c, runs.some((x) => x.name === 'git')]).toEqual([c, true])
+  }
 })
 
 test('a write that may not run leaves the file unknown past its branch', () => {
