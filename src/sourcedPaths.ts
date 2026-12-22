@@ -138,6 +138,28 @@ const wholeValue = (rest: string) => {
 const WRITTEN = /(?<![\w$-])([A-Za-z_]\w*)\+?=/gu
 const READ = /(?<![\w-])read[ \t]+([^\n;&|<>#]*)/gu
 const NAME = /[A-Za-z_]\w*/gu
+const LOCAL = /^[ \t]+local[ \t]+(?<names>.*)$/u
+const FUNCTION_END = /^[)}]/u
+// The text with each name a function declares `local` renamed until the line that closes the function: such a
+// name is not the script's own, whatever the function assigns to it. Every offset stays as it was.
+const hideLocals = (text: string) => {
+  let names = new Set<string>()
+  const lines = text.split('\n').map((line) => {
+    if (FUNCTION_END.test(line)) {
+      names = new Set()
+    }
+    for (const word of LOCAL.exec(line)?.groups?.names?.split(SPACE) ?? []) {
+      const name = word.match(NAME)?.[0]
+      if (name !== undefined && word.startsWith(name)) {
+        names.add(name)
+      }
+    }
+    return names.size === 0
+      ? line
+      : line.replace(NAME, (name) => (names.has(name) ? '_'.repeat(name.length) : name))
+  })
+  return lines.join('\n')
+}
 const assignmentsIn = (text: string) => {
   const times = new Map<string, number>()
   const note = (name: string) => times.set(name, (times.get(name) ?? 0) + 1)
@@ -217,18 +239,19 @@ const SOURCE_LINE =
 // is: it stays unread.
 export const spellSources = (text: string, own: OwnPath) => {
   const known: { at: number; word: string }[] = []
-  for (const m of text.matchAll(SOURCE_LINE)) {
+  const shown = hideLocals(text)
+  for (const m of shown.matchAll(SOURCE_LINE)) {
     const word = m.groups?.word
     if (m.index !== undefined && word !== undefined) {
       known.push({ at: m.index, word })
     }
   }
   let out = text
-  const assignments = assignmentsIn(text)
+  const assignments = assignmentsIn(shown)
   // Back to front, so each replacement leaves the offsets before it untouched.
   for (const { at, word } of known.reverse()) {
     const path = word.includes('$')
-      ? sourcedPath(text, word, { offset: at, own, assignments })
+      ? sourcedPath(shown, word, { offset: at, own, assignments })
       : undefined
     if (path === undefined) {
       continue

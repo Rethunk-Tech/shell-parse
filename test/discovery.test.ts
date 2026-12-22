@@ -269,6 +269,10 @@ test('a sourced path comes only from a value the script surely holds', async () 
   ]) {
     expect([head, await spelled(head)]).toEqual([head, ''])
   }
+  const own = `f() {\n  local R\n  R=$(mktemp -d)\n  cd "$R/y"\n}\nR=/w/lib`
+  const text = await spelled(own)
+  expect(text).toContain("source '/w/lib/x.sh'")
+  expect(text).toContain('cd "$R/y"')
   const git = { '/w/.git': '', '/w/s/.git': '' }
   expect(await spelled('R=$(git rev-parse --show-toplevel)', git)).toContain("source '/w/x.sh'")
 })
