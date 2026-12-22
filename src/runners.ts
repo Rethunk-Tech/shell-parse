@@ -62,7 +62,8 @@ const runnerWords = (args: Word[], from: number) => {
   }
   return args.slice(i)
 }
-const SCRIPT_C = /^-[a-zA-Z]*c$/u
+// A script cluster ending its flags in `c`: letters before it take no value; the command is attached or next.
+const SCRIPT_C = /^-[^-cIOBTmoEt]*c(?<cmd>.*)$/su
 export const RUN_FLAG = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 export const FD_EXEC = new Set(['-x', '--exec', '-X', '--exec-batch'])
 // `-HX rm`: the exec flag ends a short-option cluster; `--exec=rm` carries its first word attached.
@@ -137,6 +138,26 @@ const optionValue = (words: Word[], names: Set<string>) =>
     }
     return next ? [next.script] : []
   })
+// util-linux script runs `-c` through a shell, and so the words after `--`, joined by spaces.
+const scriptPieces = (args: Word[]): Piece[] => {
+  const end = args.findIndex((a) => a.value === '--')
+  const pieces = args.slice(0, end < 0 ? undefined : end).flatMap((a, i): Piece[] => {
+    const v = a.value ?? ''
+    const long = longOptName(v, SCRIPT_LONGS) === '--command'
+    if (long && v.includes('=')) {
+      return [{ text: v.slice(v.indexOf('=') + 1), base: undefined }]
+    }
+    const cmd = long ? '' : SCRIPT_C.exec(v)?.groups?.cmd
+    if (cmd) {
+      return [{ text: cmd, base: undefined }]
+    }
+    const next = args[i + 1]
+    return cmd === '' && next ? [next.script] : []
+  })
+  const after = end < 0 ? [] : args.slice(end + 1)
+  const text = after.map((w) => w.value ?? w.raw).join(' ')
+  return [...pieces, { text, base: undefined }]
+}
 // The scripts a git subcommand hands a shell: foreach, rebase --exec, bisect run, filter-branch filters, a
 // diff tool's command, and a local transport's helper programs.
 const gitPieces = (call: Call): Piece[] => {
@@ -427,17 +448,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   } else if (call.name === 'flock') {
     pieces.push(...optionValue(args, new Set(['-c', '--command'])))
   } else if (call.name === 'script') {
-    // util-linux script runs `-c` through a shell, usually grouped as `-qc CMD` for a pty.
-    args.forEach((a, i) => {
-      const v = a.value ?? ''
-      const next = args[i + 1]
-      const long = longOptName(v, SCRIPT_LONGS) === '--command'
-      if (long && v.includes('=')) {
-        pieces.push({ text: v.slice(v.indexOf('=') + 1), base: undefined })
-      } else if ((long || SCRIPT_C.test(v)) && next && !v.includes('=')) {
-        pieces.push(next.script)
-      }
-    })
+    pieces.push(...scriptPieces(args))
   } else if (call.name === 'parallel') {
     const end = values.findIndex((v) => v === ':::' || v === '::::')
     const at = parallelCommandAt(values)

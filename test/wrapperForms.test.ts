@@ -43,6 +43,13 @@ test('env records the assignments after -- and runs the word past them', () => {
   expect([call?.name, call?.env.get('A')]).toEqual(['git', '1'])
 })
 
+test('script reads an attached -c command and the words after --', () => {
+  expect(argv("script -qc'git push' /dev/null")).toContain('git push')
+  expect(argv('script -q /dev/null -- git push')).toContain('git push')
+  // `-O` takes the rest of its word.
+  expect(argv("script -Oc 'git push'")).toHaveLength(1)
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])
