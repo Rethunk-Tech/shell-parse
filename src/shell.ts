@@ -561,6 +561,17 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
     script === undefined && (shellFromPipe(call, own, ctx) || shellFromRedirect(call, input))
   const outer = [...ctx.outer, ...call.wrappers.map((x) => x.name)]
   if (script) {
+    const args = call.argv.slice(1)
+    const { i, dashC } = shellFlags(args)
+    if (
+      SHELLS.has(call.name) &&
+      dashC &&
+      args[i]?.value !== undefined &&
+      ctx.depth < MAX_DEPTH &&
+      w.script.nested.get(nestedKey(script.text, script.dialect)) !== undefined
+    ) {
+      call.parsedScript = true
+    }
     yield* nest(w, ctx, script, {
       sameShell: call.name === 'eval',
       via: ctx.via,

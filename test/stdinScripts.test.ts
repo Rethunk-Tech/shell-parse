@@ -213,3 +213,17 @@ test('a file written on a chain that ends the shell when it fails is known after
   expect(body('true && echo a > f || exit 1')).toBe('a\n')
   expect(body('true && echo a > f || echo b')).toBe('?')
 })
+
+test('only a shell whose written-out -c text was read says so', () => {
+  for (const [c, parsed] of [
+    ["bash -c 'echo hi'", true],
+    ["sh -ec 'touch f'", true],
+    ['bash -c "$X"', undefined],
+    ["bash -c 'echo ('", undefined],
+    ['bash s.sh', undefined],
+    ["bash <<< 'echo hi'", undefined],
+    ['eval echo hi', undefined],
+  ] as const) {
+    expect([c, run(c)[0]?.parsedScript]).toEqual([c, parsed])
+  }
+})

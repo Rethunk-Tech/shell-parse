@@ -251,6 +251,8 @@ export type Call = {
   stdinArgs: boolean
   // A shell reading its script from a pipe whose producer is not a written-out echo, printf or heredoc.
   opaqueStdin: boolean
+  // A shell whose written-out -c text was read whole: what it does is in the calls that follow.
+  parsedScript?: boolean
   // The text a pipe feeds this call when its producer is a written-out echo, printf or heredoc cat.
   fed?: Piece | undefined
   pipes: Pipe[]
