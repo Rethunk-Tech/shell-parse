@@ -41,6 +41,11 @@ const pkg = (scripts: Record<string, string>, more: object = {}) =>
   JSON.stringify({ ...more, scripts })
 const ship = pkg({ ship: 'git push' })
 
+test('git config alias.NAME.command binds NAME', async () => {
+  expect((await run('git config alias.P.command push; git P', {})).pushes).toBe(true)
+  expect((await run('git config alias.p.command log; git p', {})).pushes).toBe(false)
+})
+
 test('a recipe runs in the directory its runner uses', async () => {
   const call = (command: string) =>
     commandsOf(scriptOf(command, parse, undefined, { cwd: '/w' }) as Script, WALK)[0] as never

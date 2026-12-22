@@ -54,7 +54,8 @@ export const aliasText = (w: W, ctx: Ctx, alias: string, args: Word[]) => {
 }
 
 // `git config alias.NAME VALUE` binds a git alias for the calls after it, kept in the alias table under `git alias.NAME`.
-const GIT_ALIAS_KEY = /^alias\.(?<name>.+)$/isu
+// `alias.NAME.command` binds NAME as `alias.NAME` does.
+const GIT_ALIAS_KEY = /^alias\.(?<name>.+?)(?:\.command)?$/isu
 const defineGitAlias = (scope: Scope, call: Call) => {
   const verb = gitVerb(call)
   if (verb?.verb !== 'config') {
