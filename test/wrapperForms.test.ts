@@ -152,3 +152,11 @@ test('command -v among any of its options looks a command up and runs nothing', 
   expect(argv('command -p git push')).toContain('git push')
   expect(argv('command -- ls -v')).toContain('ls -v')
 })
+
+test('rg --pre and --hostname-bin and bat --pager run their value', () => {
+  const names = (cmd: string) => calls(cmd).map((c) => c.name)
+  expect(names('rg --pre ./x.sh foo')).toContain('x.sh')
+  expect(names('rg --hostname-bin=./h foo')).toContain('h')
+  expect(names('rg --pre-glob ./x foo')).toEqual(['rg'])
+  expect(names('bat --pager "git push" f')).toContain('git')
+})

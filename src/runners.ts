@@ -373,6 +373,12 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'nix-shell') {
     return optionValue(args, new Set(['--run', '--command']))
   }
+  if (call.name === 'rg') {
+    return optionValue(args, new Set(['--pre', '--hostname-bin']))
+  }
+  if (call.name === 'bat' || call.name === 'batcat') {
+    return optionValue(args, new Set(['--pager']))
+  }
   if (call.name === 'fd' || call.name === 'fdfind') {
     return fdPieces(args)
   }
