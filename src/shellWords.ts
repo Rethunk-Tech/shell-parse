@@ -120,7 +120,19 @@ const QUOTED_ESC = /\\([$`"\\])/gu
 const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
 const EVALUATING = new Set(['ArithmCmd', 'LetClause', 'TestClause'])
 const COMPLEX_PARAM = ['Exp', 'Index', 'Length', 'Excl', 'Repl', 'Slice', 'Names', 'Width']
-const LOOKUP = /^-[vV]/u
+const LOOKUP = /^-[A-Za-z]*[vV]/u
+// `command`'s own options end at `--` or the first other word; any of them holding v or V only looks the name up.
+const looksUp = (words: Word[]) => {
+  for (const { value } of words) {
+    if (value === '--' || !value?.startsWith('-')) {
+      return false
+    }
+    if (LOOKUP.test(value)) {
+      return true
+    }
+  }
+  return false
+}
 const POSITIONAL = /^[1-9]$/u
 export const srcOf = (text: string, base: number | undefined): Src => ({
   text,
@@ -521,7 +533,7 @@ export const peel = (words: Word[]) => {
   while (i < words.length) {
     const name = nameOf(words[i])
     const spec = WRAPPERS.get(name)
-    if (!spec || (name === 'command' && LOOKUP.test(words[i + 1]?.value ?? ''))) {
+    if (!spec || (name === 'command' && looksUp(words.slice(i + 1)))) {
       break
     }
     const env = name === 'env' ? assigns : undefined
