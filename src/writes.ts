@@ -343,20 +343,55 @@ const configWords = (args: Words) => {
   }
   return words
 }
+const CONFIG_READ_VERBS = new Set(['get', 'list'])
+// The directory git's leading -C options move to, or ''.
+const gitDir = (c: Call) => {
+  const end = c.name === 'git' ? (gitVerb(c)?.at ?? 0) : 0
+  let dir = ''
+  for (let i = 1; i < end; i++) {
+    const next = c.argv[i + 1]
+    if (c.argv[i]?.value === '-C' && next !== undefined) {
+      dir = dir === '' || next.text.startsWith('/') ? next.text : `${dir}/${next.text}`
+    }
+  }
+  return dir
+}
+const HOMED = /^[/~]/u
+const movedTo = (dir: string, path: string) =>
+  dir === '' || HOMED.test(path) ? path : `${dir}/${path}`
 // git writes a file the flag names: --output on any read, and config --file when it sets a key.
 const gitWrites = (c: Call, args: Words) => {
   if (c.name !== 'git') {
     return []
   }
   const output = [...flagValues(args, GIT_OUTPUT), ...gitOutputs(c, args)]
-  if (
-    gitVerb(c)?.verb !== 'config' ||
-    args.some((a) => CONFIG_READS.has(a.value ?? '')) ||
-    configWords(args).length < 2
-  ) {
-    return output
+  const verb = gitVerb(c)
+  const keys = verb?.verb === 'config' ? configWords(args.slice(verb.at - 1)) : []
+  const sets =
+    keys.length >= 2 &&
+    !CONFIG_READ_VERBS.has(keys[0] ?? '') &&
+    !args.some((a) => CONFIG_READS.has(a.value ?? ''))
+  const found = sets ? [...output, ...flagValues(args, CONFIG_FILE_FLAGS)] : output
+  const dir = gitDir(c)
+  return dir === '' ? found : found.map((w) => withText(w, movedTo(dir, w.text)))
+}
+const PATCH_DRY = /^--dry-run$/u
+const RSYNC_DRY = /^--(?:dry-run|list-only)$/u
+const APPLY_CHECKS = /^--(?:check|stat|numstat|summary)$/u
+// Whether the call only reports what it would write.
+const dryRun = (c: Call) => {
+  const args = c.argv.slice(1).map((a) => a.value ?? '')
+  if (c.name === 'patch') {
+    return args.some((v) => PATCH_DRY.test(v))
   }
-  return [...output, ...flagValues(args, CONFIG_FILE_FLAGS)]
+  if (c.name === 'rsync') {
+    return args.some((v) => RSYNC_DRY.test(v) || valueAt(v, 'nefTBM@')?.letter === 'n')
+  }
+  return (
+    gitVerb(c)?.verb === 'apply' &&
+    !args.includes('--apply') &&
+    args.some((v) => APPLY_CHECKS.test(v))
+  )
 }
 
 // The destination directory `-t` or `--target-directory` names for a copier, mover or installer, its text
@@ -425,6 +460,9 @@ const findDeletes = (args: Words): Words => {
 /** The words of a call's arguments that name or feed what it writes. */
 export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)
+  if (dryRun(c)) {
+    return []
+  }
   if (WRITERS.has(c.name)) {
     return writerWords(c, args)
   }
@@ -500,8 +538,12 @@ const applyRoot = (c: Call) => {
   const { flags, inCwd } = treeFlags(c)
   const takes = c.name === 'patch' ? 'BDFgioprVYz' : ''
   const found = flagValues(c.argv.slice(1), new Set(flags), takes)[0]
-  const dir = found?.value ?? (inCwd ? c.cwd : undefined)
-  if (dir === undefined || dir === '') {
+  const moved = gitDir(c)
+  const named = found?.value
+  const here = moved === '' ? c.cwd : joinPath(c.cwd, moved)
+  const unnamed = inCwd ? here : undefined
+  const dir = named === undefined ? unnamed : movedTo(moved, named)
+  if (dir === undefined || dir === '' || dryRun(c)) {
     return []
   }
   return [dir]

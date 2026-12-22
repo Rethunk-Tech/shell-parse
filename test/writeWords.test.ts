@@ -86,6 +86,21 @@ test('inline code is found after an option with a separate value', () => {
   expect(wrong(rows)).toEqual([])
 })
 
+test('git -C moves its outputs, and a dry run or check writes nothing', () => {
+  const rows: Row[] = [
+    ['git -C d archive -o a HEAD', ['d/a'], ['a']],
+    ['git -C d -C e diff --output=a', ['d/e/a']],
+    ['git -C d apply p', ['/s/d/x']],
+    ['patch --dry-run F p', [], ['F']],
+    ['rsync -an a F', [], ['F']],
+    ['git apply --check --directory=r p', [], ['r/x']],
+    ['git config --file F get a.b', [], ['F']],
+    ['perl -c F', [], ['F']],
+    ['node --check F', [], ['F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})
+
 test('a writer fed its paths by xargs or find writes an unknown file', () => {
   const rows: [string, boolean][] = [
     ['rg -l x | xargs sed -i s/a/b/', true],

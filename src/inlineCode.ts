@@ -9,7 +9,9 @@ export const AWK = /^[gm]?awk$/u
 export const isInlineRunner = (name: string) => INTERPRETER.test(name) || AWK.test(name)
 // The flags that make an interpreter's next words its code: python -c, node/bun -e/-p/--eval/--print,
 // perl/ruby -e (also bundled, -ne), php -r, `deno eval`; awk's program is always inline.
-const INLINE_FLAG = /^(?:(?:--eval|--print)(?:=[\s\S]*)?|-[a-zA-Z]*[ceEpr])$/u
+const INLINE_FLAG = /^(?:(?:--eval|--print)(?:=[\s\S]*)?|-[a-zA-Z]*[eEpr])$/u
+// -c is code only to python; elsewhere it checks syntax or names a config.
+const PY_INLINE_FLAG = /^-[a-zA-Z]*c$/u
 // A short-flag cluster read left to right: a code letter makes what follows (attached or the next word) code,
 // a letter that takes a value (`-Mstrict`, `-I dir`) ends the cluster as no code. `p` loops in perl and `r`
 // requires a library outside php, so they count only as the cluster's last letter.
@@ -28,7 +30,8 @@ const codeLetterAt = (v: string, name: string) => {
       return -1
     }
     if (
-      'ceE'.includes(ch) ||
+      'eE'.includes(ch) ||
+      (ch === 'c' && PYTHON_NAME.test(name)) ||
       (ch === 'r' && name === 'php') ||
       (ch === 'p' && !LETTER.test(v[i + 1] ?? ''))
     ) {
@@ -73,7 +76,9 @@ const inlineBeforeScript = (args: Call['argv'], name: string) => {
       i += 1
       continue
     }
-    if (INLINE_FLAG.test(v) || (!v.startsWith('--') && codeLetterAt(v, name) >= 0)) {
+    const python = PYTHON_NAME.test(name) && PY_INLINE_FLAG.test(v)
+    const lettered = !v.startsWith('--') && codeLetterAt(v, name) >= 0
+    if (python || lettered || INLINE_FLAG.test(v)) {
       return true
     }
   }
