@@ -115,6 +115,91 @@ export const gitOutputs = (c: Call, args: Words) => {
       return []
   }
 }
+// The short options of GNU tar that take a value.
+const TAR_TAKES = 'bCfFgHIKLNTVX'
+const DASHLESS = /^[A-Za-z]+$/u
+// tar's `czf F` spelling: each value letter takes one of the following words, in order.
+const tarArgs = (args: Words): Words => {
+  const [first, ...rest] = args
+  const mode = first?.value
+  if (first === undefined || mode === undefined || !DASHLESS.test(mode)) {
+    return args
+  }
+  const out: Words = []
+  let taken = 0
+  for (const letter of mode) {
+    out.push(withText(first, `-${letter}`))
+    const value = TAR_TAKES.includes(letter) ? rest[taken] : undefined
+    if (value !== undefined) {
+      out.push(value)
+      taken += 1
+    }
+  }
+  return out.concat(rest.slice(taken))
+}
+// Whether a long option or a letter of a short cluster is given, read up to the cluster's value letter.
+const given = (args: Words, long: readonly string[], letters: string, takes: string) =>
+  args.some((a) => {
+    const v = a.value ?? ''
+    if (v.startsWith('--')) {
+      return longOptName(v, long) !== undefined
+    }
+    const value = valueAt(v, takes)
+    const head = value === undefined ? v : v.slice(0, v.indexOf(value.letter))
+    return head.startsWith('-') && [...letters].some((l) => head.includes(l))
+  })
+const tarWrites = (args: Words) => {
+  const read = tarArgs(args)
+  const named = (flags: string[]) => flagValues(read, new Set(flags), TAR_TAKES)
+  const logs = named(['-g', '--listed-incremental', '--index-file'])
+  if (given(read, ['--create', '--append', '--update'], 'cru', TAR_TAKES)) {
+    return named(['-f', '--file'])
+      .filter((w) => w.text !== '-')
+      .concat(logs)
+  }
+  if (
+    !given(read, ['--extract', '--get'], 'x', TAR_TAKES) ||
+    given(read, ['--to-stdout'], 'O', TAR_TAKES)
+  ) {
+    return logs
+  }
+  const dirs = named(['-C', '--directory', '--one-top-level'])
+  const base = args[0]
+  return (dirs.length === 0 && base ? [withText(base, '.')] : dirs).map(inside).concat(logs)
+}
+const unzipWrites = (args: Words) => {
+  const base = args.find((a) => !(a.value ?? '').startsWith('-'))
+  if (base === undefined || given(args, [], 'cltpvzZ', 'dP')) {
+    return []
+  }
+  const dirs = flagValues(args, new Set(['-d']), 'P')
+  return (dirs.length === 0 ? [withText(base, '.')] : dirs).map(inside)
+}
+const GZ = /\.gz$/u
+const gzipWrites = (name: string, args: Words) => {
+  if (given(args, ['--stdout', '--list', '--test', '--help', '--version'], 'cltLVh', 'S')) {
+    return []
+  }
+  const unpack = name === 'gunzip' || given(args, ['--decompress', '--uncompress'], 'd', 'S')
+  return operandWords(args, new Set(['-S', '--suffix'])).flatMap((w) => [
+    w,
+    withText(w, unpack ? w.text.replace(GZ, '') : `${w.text}.gz`),
+  ])
+}
+// The files an archiver or compressor creates or replaces.
+export const archiveWrites = (name: string, args: Words) => {
+  switch (name) {
+    case 'tar':
+      return tarWrites(args)
+    case 'unzip':
+      return unzipWrites(args)
+    case 'gzip':
+    case 'gunzip':
+      return gzipWrites(name, args)
+    default:
+      return []
+  }
+}
 export const GH_DIR = new Set(['-D', '--dir'])
 // gh release/run download writes its assets into -D, or the call's directory.
 export const GH_TAKES = 'RpAODn'

@@ -5,6 +5,7 @@
 import { ADJOINING_LITERALS, heredocWrites, READ_ONLY_OPEN } from './heredocWrites.ts'
 import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
 import {
+  archiveWrites,
   CURL_OUT,
   CURL_REMOTE_NAME,
   CURL_TAKES,
@@ -159,8 +160,35 @@ const SCRIPT_FLAGS = /^(?:-e|-E|-f|--expression|--file|--from-file)$/u
 const OPERAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   split: new Set(['-a', '-b', '-C', '-l', '-n', '-t', '--suffix-length', '--line-bytes']),
   uniq: new Set(['-f', '--skip-fields', '-s', '--skip-chars', '-w', '--check-chars']),
-  xxd: new Set(['-c', '-g', '-l', '-s', '-o']),
-  zip: new Set(['-n', '-t', '-P', '-b', '-s']),
+  xxd: new Set(['-c', '-g', '-l', '-s', '-o', '-cols', '-len', '-seek']),
+  zip: new Set(['-n', '-t', '-P', '-b', '-s', '-O', '--out', '-lf', '--logfile-path']),
+}
+const ZIP_OUT = new Set(['-O', '--out', '--output-file'])
+const ZIP_LOG = new Set(['-lf', '--logfile-path'])
+// zip writes its archive, or only the --out copy of it.
+const zipWrites = (args: Words, words: Words) => {
+  const out = flagValues(args, ZIP_OUT, 'nbtPs')
+  return (out.length === 0 ? words.slice(0, 1) : out).concat(flagValues(args, ZIP_LOG))
+}
+// A resize geometry or count among mogrify's words is an option's value, not an image.
+const GEOMETRY = /^\d*x?\d+[%!<>^]?$/u
+const NO_FILE = /^(?:info|null):/u
+const IMAGE_FORMAT = /^[A-Za-z0-9]{2,}:/u
+// magick writes its last operand, mogrify every image it is given.
+const magickWrites = (args: Words, words: Words) => {
+  if (words[0]?.value === 'identify') {
+    return []
+  }
+  if (words[0]?.value === 'mogrify') {
+    return words
+      .slice(1)
+      .filter((w) => !GEOMETRY.test(w.text))
+      .concat(flagValues(args, new Set(['-path'])).map(inside))
+  }
+  const last = words.at(-1)
+  return words.length < 2 || last === undefined || NO_FILE.test(last.text)
+    ? []
+    : [withText(last, last.text.replace(IMAGE_FORMAT, ''))]
 }
 // The files an in-place editor rewrites: its operands, never its script, so a script that merely names a
 // path writes nothing there. With no -e/-f the first operand is the script.
@@ -232,10 +260,12 @@ const programWrites = (program: string, awk: boolean) => [
     : []),
 ]
 
-// ed's `w FILE`, `W FILE` and `wq FILE`; sqlite3's writefile('FILE', ...), `.once FILE` and `.output FILE`.
+// ed's `w FILE`, `W FILE` and `wq FILE`; sqlite3's writefile('FILE', ...), VACUUM INTO, and the dot commands
+// that name a file.
 const ED_WRITE = /(?<![A-Za-z_\\])[wW]q?[ \t]+(?<file>[^\s!][^\n]*)/gu
 const SQL_WRITE =
-  /\bwritefile\s*\(\s*(?<q>['"])(?<file>(?:(?!\k<q>).)+)\k<q>|(?<![\w.])\.(?:once|output)[ \t]+(?:-\w+[ \t]+)*(?<dot>"[^"]+"|'[^']+'|[^\s;]+)/gu
+  /(?:\bwritefile\s*\(|\b[vV][aA][cC][uU][uU][mM]\s+(?:\w+\s+)?[iI][nN][tT][oO])\s*(?<q>['"])(?<file>(?:(?!\k<q>).)+)\k<q>|(?<![\w.])\.(?:once|out(?:put)?|log|save|clone|backup(?:[ \t]+(?:main|temp))?)[ \t]+(?:-\w+[ \t]+)*(?<dot>"[^"]+"|'[^']+'|[^\s;]+)/gu
+const SQL_CHANGES = /\b(?:create|insert|update|delete|drop|alter|replace|vacuum)\b/iu
 const QUOTED = /^(["'])(.*)\1$/u
 const onStdin = (r: Call['redirects'][number]) => r.fd === undefined || r.fd === '0'
 // The text a heredoc, here-string or written-out pipe feeds a call's stdin.
@@ -254,11 +284,16 @@ const stdinWrites = (c: Call) => {
     return []
   }
   const sql = [...stdinTexts(c), ...c.argv.slice(1).map((a) => a.value ?? a.text)]
-  return sql.flatMap((t) =>
+  const named = sql.flatMap((t) =>
     [...t.matchAll(SQL_WRITE)].map((m) =>
       (m.groups?.file ?? m.groups?.dot ?? '').replace(QUOTED, '$2'),
     ),
   )
+  const args = c.argv.slice(1)
+  // The first operand is the database, written when the SQL changes it.
+  const db = operandWords(args, new Set(['-cmd', '-init', '-separator', '-newline', '-nullvalue']))
+  const changes = !args.some((a) => a.value === '-readonly') && sql.some((t) => SQL_CHANGES.test(t))
+  return changes ? [...named, ...db.slice(0, 1).map((w) => w.text)] : named
 }
 const scriptWritten = (c: Call) =>
   editorScripts(c)
@@ -272,6 +307,7 @@ const OUTPUT_FLAGS: Record<string, { flags: ReadonlySet<string>; takes?: string 
   openssl: { flags: new Set(['-out']) },
   shuf: { flags: new Set(['-o', '--output']), takes: 'in' },
   sort: { flags: new Set(['-o', '--output']), takes: 'kStT' },
+  tree: { flags: new Set(['-o']), takes: 'LPIHT' },
 }
 const flagSet = (flags: string) => new Set(flags.split(' '))
 // The flags of each copier, and of ln, whose next word is a value and so no operand.
@@ -409,21 +445,23 @@ const targetWord = (c: Call) => {
 // The word a command writes as an operand: split's PREFIX (its last), zip's archive (its first), uniq's
 // second (its output), and the file xxd -r decodes into.
 const operandWrite = (c: Call, args: Words) => {
-  const words = operandWords(args, OPERAND_VALUE_FLAGS[c.name])
+  // xxd's options do not cluster, so -ps is no -s awaiting a value.
+  const read = c.name === 'xxd' ? args.filter((a) => a.value !== '-ps') : args
+  const words = operandWords(read, OPERAND_VALUE_FLAGS[c.name])
   const last = words.at(-1)
   switch (c.name) {
     case 'magick':
     case 'convert':
+      return magickWrites(args, words)
     case 'split':
       return words.length < 2 || last === undefined ? [] : [last]
     case 'uniq':
-      return words.slice(1, 2)
     case 'xxd':
-      return args.some((a) => (a.value ?? '').startsWith('-r')) ? words.slice(1, 2) : []
+      return words.slice(1, 2)
     case 'zip':
-      return words.slice(0, 1)
+      return zipWrites(args, words)
     default:
-      return []
+      return archiveWrites(c.name, args)
   }
 }
 // perl/ruby -n and -p run their code over each operand file, reading it: only the code can name a write.

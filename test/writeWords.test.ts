@@ -101,6 +101,30 @@ test('git -C moves its outputs, and a dry run or check writes nothing', () => {
   expect(wrong(rows)).toEqual([])
 })
 
+test('archivers and other output programs name what they write', () => {
+  const rows: Row[] = [
+    ['tar -cf F a', ['F']],
+    ['tar czf F a', ['F']],
+    ['tar --create --file=F a', ['F']],
+    ['tar -xf a -C D', ['D/x']],
+    ['tar -tf a', [], ['a', './x']],
+    ['unzip a -d D', ['D/x']],
+    ['unzip -l a', [], ['./x']],
+    ['gzip F', ['F', 'F.gz']],
+    ['gzip -c F', [], ['F']],
+    ['zip a.zip --out F', ['F'], ['a.zip']],
+    ['tree -oF', ['F']],
+    ['xxd -ps a F', ['F']],
+    ['magick mogrify -resize 5 F G', ['F', 'G']],
+    ['magick identify F', [], ['F']],
+    ["sqlite3 F 'create table t(a)'", ['F']],
+    ['sqlite3 a ".backup main F"', ['F']],
+    ['sqlite3 a "vacuum into \'F\'"', ['F']],
+    ['sqlite3 a "select 1"', [], ['a']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})
+
 test('a writer fed its paths by xargs or find writes an unknown file', () => {
   const rows: [string, boolean][] = [
     ['rg -l x | xargs sed -i s/a/b/', true],
