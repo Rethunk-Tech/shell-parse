@@ -234,6 +234,8 @@ const justHeader = (line: string) => {
     ? undefined
     : { name, deps: line.slice(colon + 1) }
 }
+const JUST_ASSIGN = /^(?:export[ \t]+)?[A-Za-z_][\w-]*[ \t]*:=(.*)$/gmu
+const BACKTICKS = /`([^`\n]*)`/gu
 const JUST_ALIAS = /^alias[ \t]+([A-Za-z_][\w-]*)[ \t]*:=[ \t]*([A-Za-z_][\w-]*)/gmu
 const justRules = (text: string) => {
   const rules: Rule[] = []
@@ -241,10 +243,9 @@ const justRules = (text: string) => {
   for (const line of text.split('\n')) {
     const header = INDENTED.test(line) ? undefined : justHeader(line)
     if (header) {
-      const deps = (header.deps ?? '').split('&&')[0] ?? ''
       open = {
         names: [header.name ?? ''],
-        deps: [...deps.matchAll(JUST_DEP)].map((m) => m[1] ?? ''),
+        deps: [...(header.deps ?? '').matchAll(JUST_DEP)].map((m) => m[1] ?? ''),
         orderOnly: [],
         lines: [],
         render: (l) => l,
@@ -265,7 +266,10 @@ const justRules = (text: string) => {
       const readable = !shebang || isShShebang(r.lines[0] ?? '')
       return { ...r, lines: readable ? r.lines.map(justLine) : [] }
     }),
-    pre: [] as string[],
+    // Backticks in an assignment run when just reads the file, whichever recipe runs.
+    pre: [...text.matchAll(JUST_ASSIGN)].flatMap((m) =>
+      [...(m[1] ?? '').matchAll(BACKTICKS)].map((b) => b[1] ?? ''),
+    ),
     goals: [] as string[],
   }
 }

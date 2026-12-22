@@ -209,6 +209,12 @@ test('.DEFAULT_GOAL names the target a bare make runs', async () => {
   expect(unreadScripts(computed)).toEqual(['/w/Makefile'])
 })
 
+test('just runs the dependencies after && and the backticks of an assignment', async () => {
+  const justfile = 'v := `echo v`\nship: a && b\n  echo ship\na:\n  echo a\nb:\n  echo b\n'
+  const script = await runWith('just ship', memory({ '/w/justfile': justfile }))
+  expect(script.files?.get('/w/justfile#ship')).toBe('echo v\necho a\necho b\necho ship')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
