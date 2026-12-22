@@ -61,8 +61,8 @@ test('reading the harness walks each state of the script once', async () => {
   await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
   const calls = commandsOf(script as NonNullable<typeof script>, opts)
   expect(calls.length).toBe(9467)
-  // Three walks before any file is read, then one per state the reading changed.
-  expect(walksRun() - before).toBe(7)
+  // One walk before any file is read, then one per state the reading changed: a text is parsed as the walk meets it.
+  expect(walksRun() - before).toBe(4)
 })
 
 test('the same vars in another key order are served from the memo', () => {
@@ -92,4 +92,24 @@ test('two walks at once of one kept parse give what each gives alone', async () 
   const alone = commandsOf(make(), opts).length
   const both = await Promise.all([1, 2].map(() => commandsOfAsync(make(), opts)))
   expect(both.map((c) => c.length)).toEqual([alone, alone])
+})
+
+test('a text is parsed where the walk meets it, and one that does not parse is asked for once', async () => {
+  const asked: string[] = []
+  const slow = async (text: string) => {
+    asked.push(text)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    return text === 'if (' ? undefined : parse(text)
+  }
+  const before = walksRun()
+  const nested = `f() { bash -c 'bash -c "echo $1; ls"'; }; f a; f b`
+  const [one, two] = await Promise.all([scriptOfAsync(nested, slow), scriptOfAsync(nested, slow)])
+  expect(walksRun() - before).toBeLessThanOrEqual(4)
+  const names = (s: typeof one) => s && commandsOf(s).map((c) => c.name)
+  expect(names(one)).toEqual(names(scriptOf(nested, parse)))
+  expect(names(two)).toEqual(names(one))
+  asked.length = 0
+  const bad = await scriptOfAsync(`for i in 1 2 3; do bash -c 'if ('; done`, slow)
+  expect([...(bad?.nested ?? [])].map(([, tree]) => tree)).toEqual([undefined])
+  expect(asked.filter((t) => t === 'if (').length).toBe(1)
 })

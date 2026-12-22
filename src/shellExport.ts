@@ -133,7 +133,7 @@ const noteDefinition = (w: W, body: Node, calls: Call[]) => {
     fromDefinition.add(c)
   }
 }
-export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
+export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
   const name = str(one(cmd, 'Name'), 'Value') ?? ''
   const body = one(cmd, 'Body')
   if (body) {
@@ -141,7 +141,10 @@ export const declareFunction = (w: W, ctx: Ctx, cmd: Node) => {
     const before = w.out.calls.length
     const expanding = new Set([...ctx.expanding, name])
     // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
-    w.stmt({ ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true }, body)
+    yield* w.walkStmt(
+      { ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true },
+      body,
+    )
     noteDefinition(w, body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
   }

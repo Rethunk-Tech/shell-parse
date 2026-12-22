@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- A command that runs many script files is read in fewer walks: a script text is parsed where the walk meets it, and a function's walk is kept between walks of one script.
 - A script an earlier call in the command rewrites is reported unread, not read as it stood; one reached through a link the command makes is read.
 - Text on stdin is followed as bash follows it: the last redirect wins, a compound's reaches the shells inside it, `-s` and `-c` scripts take the words after them, and `su`, `sudo -i`, `chroot`, `script` and `at` read theirs. `cat FILE | at` reads FILE.
 - A script the command writes is judged by its text as it ran (`Call.readFile`), not by what a later call may have written, nor by the listing of a function that is also called.

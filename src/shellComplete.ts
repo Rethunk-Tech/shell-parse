@@ -1,7 +1,7 @@
 // Completes a parsed command: parses every script it runs that the first parse did not reach.
 
 import type { Node, Script } from './shellNodes.ts'
-import type { Walking } from './walkSteps.ts'
+import type { Answer, Walking } from './walkSteps.ts'
 
 const MAX_PASSES = 6
 
@@ -11,13 +11,13 @@ const MAX_PASSES = 6
 export function* completing(
   script: Script,
   missingOf: (script: Script) => Walking<{ missing: Set<string>; cut: boolean }>,
-): Generator<string | undefined, Script, Node | undefined> {
+): Generator<string | undefined, Script, Answer | undefined> {
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const { missing, cut } = yield* missingOf(script)
     // A text already asked for stays as its parse left it (undefined when it did not parse).
     const fresh = [...missing].filter((t) => !script.nested.has(t))
     for (const t of fresh) {
-      script.nested.set(t, yield t)
+      script.nested.set(t, (yield t)?.tree)
     }
     if (cut) {
       return script

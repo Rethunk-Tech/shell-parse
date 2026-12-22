@@ -3,10 +3,14 @@
 // message events (a host's heartbeat) run however long the script is.
 
 import { parkFrames } from './scopeReads.ts'
+import type { Node } from './shellNodes.ts'
 import { reading } from './walkMemo.ts'
 
-// The input type is unknown so a walk can be delegated to from a generator that is also sent parses.
-export type Walking<T = void> = Generator<undefined, T, unknown>
+// What a completing driver sends back for a key: the text's tree, undefined when it does not parse.
+export type Answer = { tree: Node | undefined }
+// Yields undefined to hand the loop back, or the key of a text not parsed yet, which a completing driver answers
+// with its tree (any other driver answers nothing, and the walk lists the text as missing).
+export type Walking<T = void> = Generator<string | undefined, T, unknown>
 
 // Statements between looks at the clock.
 export const YIELD_EVERY = 16
@@ -47,13 +51,19 @@ export const drain = <T>(walk: Walking<T>): T => {
 // waits, so the walk-wide read stacks it is inside are set aside and put back.
 export const tick = async () => {
   yields += 1
+  await aside(yielder)
+}
+export const aside = async <T>(wait: () => Promise<T>): Promise<T> => {
   const parked = parkFrames()
   const kept = reading.splice(0)
-  await yielder()
-  reading.splice(0)
-  reading.push(...kept)
-  parked()
-  sliceFrom = performance.now()
+  try {
+    return await wait()
+  } finally {
+    reading.splice(0)
+    reading.push(...kept)
+    parked()
+    sliceFrom = performance.now()
+  }
 }
 
 export const driveAsync = async <T>(walk: Walking<T>): Promise<T> => {
@@ -62,6 +72,8 @@ export const driveAsync = async <T>(walk: Walking<T>): Promise<T> => {
     if (step.done) {
       return step.value
     }
-    await tick()
+    if (step.value === undefined) {
+      await tick()
+    }
   }
 }

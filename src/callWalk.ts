@@ -12,7 +12,7 @@ import {
   wasExported,
 } from './scopeReads.ts'
 import { declaredCount, isOpen, retireDefinition, runFunction } from './shellExport.ts'
-import type { Node, Word } from './shellNodes.ts'
+import type { Node, Script, Word } from './shellNodes.ts'
 import type { Ctx, Scope, W } from './shellWords.ts'
 import {
   addedTo,
@@ -63,17 +63,30 @@ type Entry = FileWalk & {
   allexport: boolean | undefined
   noclobber: boolean | undefined
 }
-const kept = new WeakMap<W, { byKey: Map<string, Entry[]>; count: number }>()
+type Store = { byKey: Map<string, Entry[]>; count: number; texts: Map<string, number> }
+// Per script, not per walk: reading a command's files walks it again each round, and most bodies walk the same.
+const kept = new WeakMap<Script, Store>()
+const storeOf = ({ script }: W) => {
+  const store: Store = kept.get(script) ?? { byKey: new Map(), count: 0, texts: new Map() }
+  kept.set(script, store)
+  return store
+}
 
 // The texts a walk is inside are whole scripts: a key holds a number for each.
-const texts = new WeakMap<W, Map<string, number>>()
 const textId = (w: W, text: string) => {
-  const ids = texts.get(w) ?? new Map<string, number>()
-  texts.set(w, ids)
+  const ids = storeOf(w).texts
   const id = ids.get(text) ?? ids.size
   ids.set(text, id)
   return id
 }
+// What a whole walk is given that no read of the scope reports.
+const givenOf = ({ opts, script }: W) => [
+  opts.cwd,
+  opts.home,
+  idOf(opts.known),
+  idOf(script.env),
+  (script.tools ?? []).map(idOf),
+]
 const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
   const { scope } = ctx
   return JSON.stringify([
@@ -94,6 +107,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
     [ctx.outer, ctx.pipes.map((p) => p.stage), w.chain.map((t) => textId(w, t))],
     [...scope.exported].map((k) => [k, peek(scope.env, k)]),
     [scope.cwd, scope.allexport, scope.noclobber],
+    givenOf(w),
   ])
 }
 
@@ -188,8 +202,7 @@ function* walkedCall(
 ): Walking {
   const { script, out } = w
   const key = keyOf(w, ctx, { body, name, positional })
-  const store = kept.get(w) ?? { byKey: new Map<string, Entry[]>(), count: 0 }
-  kept.set(w, store)
+  const store = storeOf(w)
   const hit = store.byKey.get(key)?.find((e) => holds(e, w, ctx))
   if (hit) {
     apply(w, ctx, hit)

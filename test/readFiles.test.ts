@@ -234,7 +234,7 @@ test('a chain of sourced scripts is found a round at a time', async () => {
   const walks = walksRun() - before
   expect(pushes(script)).toBe(true)
   expect([...(script.files?.keys() ?? [])]).toEqual(['/w/a.sh', '/w/b.sh', '/w/c.sh', '/w/d.sh'])
-  expect(walks).toBe(10)
+  expect(walks).toBe(6)
 })
 
 test('no walk follows one cut at the call cap', async () => {
@@ -255,7 +255,7 @@ test('no walk follows one cut at the call cap', async () => {
   const walks = walksRun() - before
   expect(script.nested.has(CALLS_CUT)).toBe(true)
   expect([script.files?.has('/w/next.sh'), script.files?.has('/w/last.sh')]).toEqual([false, false])
-  expect(walks).toBe(4)
+  expect(walks).toBe(3)
   // The completion parsed the cut walk's texts after it; the walk is final, so a later read is the memo's.
   const again = walksRun()
   commandsOf(script, WALK)

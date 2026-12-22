@@ -6,6 +6,7 @@ import {
   type Call,
   type CallList,
   MAX_CALLS,
+  type Node,
   type Pipe,
   type Repeat,
   type RepeatSpan,
@@ -106,6 +107,8 @@ type Recorded = {
   files: [string, string][]
   unknown: string[]
   copies: [string, string][]
+  // Texts the walk had parsed as it met them.
+  nested?: [string, Node | undefined][]
 }
 const recorded = (s: Script, was: number[]): Recorded => ({
   files: [...(s.files ?? [])].slice(was[0]),
@@ -125,6 +128,9 @@ const replay = (s: Script, r: Recorded) => {
   }
   for (const [k, v] of r.copies) {
     s.copies.set(k, v)
+  }
+  for (const [k, v] of r.nested ?? []) {
+    s.nested.set(k, v)
   }
 }
 
@@ -161,6 +167,7 @@ export const memoWalk = <T extends { calls: Call[] }>(
       return seen.out
     }
     const before = sizes(script)
+    const parsed = script.nested.size
     const out = yield* walk(script, opts)
     const size = kept === undefined ? 0 : bytesOf(out.calls)
     // A replay elsewhere would not carry the cut mark, so a cut walk is not kept.
@@ -169,7 +176,8 @@ export const memoWalk = <T extends { calls: Call[] }>(
         recent.delete(heavy.recent as string)
         heavy.recent = kept
       }
-      recent.set(kept, { out, added: recorded(script, before) })
+      const nested = [...script.nested].slice(parsed)
+      recent.set(kept, { out, added: { ...recorded(script, before), nested } })
       if (recent.size > KEPT) {
         recent.delete(recent.keys().next().value as string)
       }

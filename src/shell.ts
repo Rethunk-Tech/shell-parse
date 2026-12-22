@@ -106,7 +106,16 @@ import {
   ZSH_PREFIXES,
 } from './shellWords.ts'
 import { listOf, MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
-import { drain, driveAsync, overSlice, tick, type Walking, YIELD_EVERY } from './walkSteps.ts'
+import {
+  type Answer,
+  aside,
+  drain,
+  driveAsync,
+  overSlice,
+  tick,
+  type Walking,
+  YIELD_EVERY,
+} from './walkSteps.ts'
 import { known } from './zshTypes.ts'
 
 // A function never runs inside itself, so its depth is the number of distinct functions chained: a harness script has dozens.
@@ -608,7 +617,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       break
     }
     case 'FuncDecl':
-      declareFunction(w, ctx, cmd)
+      yield* declareFunction(w, ctx, cmd)
       break
     case 'TimeClause':
     case 'CoprocClause': {
@@ -1023,6 +1032,15 @@ const handBack = (
     to.env.set('BASH_SOURCE', bash)
   }
 }
+// Has a text not parsed yet parsed where the walk meets it, when the walk is a completing one.
+function* askFor(w: W, ctx: Ctx, key: string): Walking {
+  if (ctx.depth < MAX_DEPTH && !w.script.nested.has(key)) {
+    const answer = (yield key) as Answer | undefined
+    if (answer) {
+      w.script.nested.set(key, answer.tree)
+    }
+  }
+}
 // Programs that hand the command they are given their own stdin.
 const PASSES_STDIN = new Set(['ssh', 'flock', 'script', 'su', 'runuser', 'sg'])
 const handedOn = (passes: boolean, { stdin }: Ctx, input: Redirect | undefined) =>
@@ -1062,6 +1080,7 @@ function* nest(
   const dialect = piece.dialect ?? (sameShell || runs === 'source' ? ctx.dialect : undefined)
   const text = piece.text.replaceAll(DYN, UNKNOWN_MARK)
   const key = nestedKey(text, dialect)
+  yield* askFor(w, ctx, key)
   const file = w.script.nested.get(key)
   // A text that runs itself (a script file naming its own path) repeats what the walk is reading. A child shell
   // is read once more, its positionals unknown, when a known one ruled a branch of the text out.
@@ -1376,7 +1395,7 @@ const complete = (script: Script, parse: Parse, opts?: WalkOptions) => {
       continue
     }
     const { text, dialect } = fromNestedKey(step.value)
-    step = run.next(known(parsed(text, dialect) ?? parse(text, dialect), dialect))
+    step = run.next({ tree: known(parsed(text, dialect) ?? parse(text, dialect), dialect) })
   }
   return step.value
 }
@@ -1390,7 +1409,9 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
       continue
     }
     const { text, dialect } = fromNestedKey(step.value)
-    step = run.next(known(parsed(text, dialect) ?? (await parse(text, dialect)), dialect))
+    step = run.next({
+      tree: known(parsed(text, dialect) ?? (await aside(() => parse(text, dialect))), dialect),
+    })
   }
   return step.value
 }
