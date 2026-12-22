@@ -297,6 +297,26 @@ test('a script built from other files past the cap is not built', async () => {
   expect([...unreadScripts(script), ...unwrittenScripts(script)]).toEqual(['/w/x.sh'])
 })
 
+test('an operand the runner finds somewhere else is unread when the path is missing', async () => {
+  const base = memory({ '/w/ship.js': '', '/w/dir/__main__.py': '' })
+  const reader: FileReader = {
+    ...base,
+    exists: async (p) => p === '/w/dir' || base.exists(p),
+    stat: async (p) => (p === '/w/dir' ? { kind: 'dir', size: 0 } : base.stat(p)),
+  }
+  for (const [command, path] of [
+    ['node ship', '/w/ship'],
+    ['node dir', '/w/dir'],
+    ['python3 dir', '/w/dir'],
+    ['bash tool.sh', '/w/tool.sh'],
+    ['source env.sh', '/w/env.sh'],
+  ] as const) {
+    const script = await runWith(command, reader)
+    expect([command, unreadScripts(script)]).toEqual([command, [path]])
+  }
+  expect(unreadScripts(await runWith('bash ./tool.sh; node gone', reader))).toEqual([])
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0

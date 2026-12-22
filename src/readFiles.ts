@@ -362,8 +362,16 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
       stale.add(p)
     }
   }
+  // A shell looks for a script named without a slash on PATH too, which no reader can follow.
+  const searched = new Set<string>()
   for (const [i, c] of runs.entries()) {
     const scriptFile = scriptFileOf(c, undefined)
+    const bare = c.argv
+      .slice(1)
+      .some((a) => a.value?.includes('/') === false && joinPath(c.cwd, a.value) === scriptFile)
+    if (scriptFile !== undefined && bare) {
+      searched.add(source(scriptFile))
+    }
     const exec = execFileOf(c, undefined)
     for (const p of [scriptFile, exec]) {
       if (p !== undefined) {
@@ -395,6 +403,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     modules,
     hidden,
     stale,
+    searched,
   }
 }
 // Each recipe's body into files; a file not on disk yet goes to missing, one over the cap to unread.
@@ -426,6 +435,26 @@ const unwritten = new WeakMap<Script, string[]>()
 /** The files another call may write that are not there yet. One nothing writes only fails to run. */
 export const unwrittenScripts = (script: Script) => unwritten.get(script) ?? []
 
+const isDir = async (reader: FileReader, path: string) =>
+  (await reader.stat(path).catch(() => undefined))?.kind === 'dir'
+// The endings node tries on a path that names no file.
+const NODE_ENDINGS = ['.js', '.cjs', '.mjs', '.json', '.node']
+async function hasExtended(reader: FileReader, path: string) {
+  const found = await Promise.all(NODE_ENDINGS.map((e) => reader.exists(`${path}${e}`)))
+  return found.some(Boolean)
+}
+// True when the runner runs some other file than the one the operand spells: a directory's entry point, node's
+// completed name, or what a shell finds on PATH.
+async function runsAnother(
+  reader: FileReader,
+  path: string,
+  at: { present: boolean; interpreted: boolean; searched: boolean; written: boolean },
+) {
+  if (at.present) {
+    return at.interpreted && (await isDir(reader, path))
+  }
+  return !at.written && (at.searched || (at.interpreted && (await hasExtended(reader, path))))
+}
 async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
   files: Map<string, string>,
@@ -437,6 +466,7 @@ async function fillScriptFiles(
     built: Set<string>
     dirs: string[]
     stale: Set<string>
+    searched: Set<string>
   },
 ) {
   const unread: string[] = []
@@ -445,7 +475,18 @@ async function fillScriptFiles(
     if (where.built.has(path)) {
       continue
     }
-    if (!(where.lone || (await io.reader.exists(path)))) {
+    const present = await io.reader.exists(path)
+    const lookedUp = {
+      present,
+      interpreted: sets.interpreted.has(path),
+      searched: where.searched.has(path),
+      written: where.writes?.has(path) === true,
+    }
+    if (await runsAnother(io.reader, path, lookedUp)) {
+      unread.push(path)
+      continue
+    }
+    if (!(where.lone || present)) {
       const moduleOnly = sets.modules.has(path) && !sets.wanted.has(path) && !sets.named.has(path)
       if (
         where.dirs.some((dir) => path.startsWith(dir === '/' ? dir : `${dir}/`)) ||
@@ -556,6 +597,7 @@ export async function readScriptFiles(
         built,
         dirs: calls.flatMap(writtenDirs),
         stale: found.stale,
+        searched: found.searched,
       },
     )
     await readRecipes({ reader, cap: fileCap }, recipes.values(), files, { lone, unread, missing })
