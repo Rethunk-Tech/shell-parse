@@ -633,6 +633,26 @@ const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
 // `[` alone is the test program.
 const unquotedGlob = (wd: Word) => wd.raw !== '[' && UNQUOTED_GLOB.test(wd.raw)
 const runOnly = (wd: Word): Word => ({ ...wd, text: DYN, value: undefined })
+// Walks `run` as this shell with the call's prefix assignments set and exported; each comes back after it.
+function* bound({ scope }: Ctx, assigns: Map<string, string>, run: () => Walking): Walking {
+  const saved = [...assigns].map(([k, v]) => {
+    const was = [k, scope.env.get(k), scope.exported.has(k)] as const
+    scope.env.set(k, v)
+    scope.exported.add(k)
+    return was
+  })
+  yield* run()
+  for (const [k, value, exported] of saved) {
+    if (value === undefined) {
+      scope.env.delete(k)
+    } else {
+      scope.env.set(k, value)
+    }
+    if (!exported) {
+      scope.exported.delete(k)
+    }
+  }
+}
 function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | undefined> {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
@@ -679,17 +699,21 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
     ) {
       call.parsedScript = true
     }
-    yield* nest(w, ctx, script, {
-      sameShell: call.name === 'eval',
-      via: ctx.via,
-      outer,
-      runs: scriptRuns(call),
-      args: scriptArgs(call),
-      params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
-      cwd: pieceCwd(call.cwd, script),
-      // eval runs in this shell; every other script runs in a child process.
-      assigns: call.name === 'eval' ? undefined : assigns,
-    })
+    const runs = scriptRuns(call)
+    // eval and source run in this shell; every other script runs in a child process.
+    const here = call.name === 'eval' || runs === 'source'
+    yield* bound(ctx, here ? assigns : new Map(), () =>
+      nest(w, ctx, script, {
+        sameShell: call.name === 'eval',
+        via: ctx.via,
+        outer,
+        runs,
+        args: scriptArgs(call),
+        params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
+        cwd: pieceCwd(call.cwd, script),
+        assigns: here ? undefined : assigns,
+      }),
+    )
   }
   // A trap handler and a mapfile callback run in this shell and see its unexported names.
   const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
@@ -703,7 +727,11 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       cwd: pieceCwd(call.cwd, piece),
     })
   }
-  yield* expand(w, { ...ctx, input }, call, words[0])
+  const name = words[0]?.value ?? ''
+  const isFunction = ctx.scope.funcs.has(name) || w.script.env?.functions.has(name)
+  yield* bound(ctx, isFunction ? assigns : new Map(), () =>
+    expand(w, { ...ctx, input }, call, words[0]),
+  )
   yield* gitAlias(w, ctx, call)
   return call
 }

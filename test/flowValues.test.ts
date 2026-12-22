@@ -32,6 +32,17 @@ test('the right of || and else do not see what the left or the condition changed
   expect(texts('if true; then S=1; fi; echo $S')).toContain('echo 1')
 })
 
+test('a prefix assignment reaches the function, eval or sourced file it leads, for that call only', () => {
+  expect(texts('V=status; g() { echo $V; }; V=push g; echo $V')).toEqual(
+    expect.arrayContaining(['echo push', 'echo status']),
+  )
+  expect(texts("V=status; V=push eval 'echo e $V'; echo a $V")).toEqual(
+    expect.arrayContaining(['echo e push', 'echo a status']),
+  )
+  const sourced = texts('A=1; A=2 . ./n.sh; echo after $A', { '/s/n.sh': 'echo in $A; A=9' })
+  expect(sourced).toEqual(expect.arrayContaining(['echo in 2', 'echo after 1']))
+})
+
 test('what follows a conditional return, break or continue may not run', () => {
   expect(texts('f() { [ -n "$1" ] || return; A=2; }; A=1; f; echo $A')).toContain('echo ?')
   expect(texts('A=1; for i in 1; do [ -z "" ] && continue; A=2; done; echo $A')).toContain('echo ?')
