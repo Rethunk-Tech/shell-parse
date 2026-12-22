@@ -151,25 +151,80 @@ const leaves = (s: Node | undefined) => {
   const [first] = cmd?.Type === 'CallExpr' ? many(cmd, 'Args') : []
   return first !== undefined && LEAVES.has(literalOf(first) ?? '')
 }
+const SKIPS = new Set([...LEAVES, 'break', 'continue'])
+const firstWord = (s: Node | undefined) => {
+  const cmd = s && one(s, 'Cmd')
+  const [first] = cmd?.Type === 'CallExpr' ? many(cmd, 'Args') : []
+  return first && literalOf(first)
+}
+const lastStmt = (s: Node | undefined) => {
+  const cmd = s && one(s, 'Cmd')
+  return cmd?.Type === 'Block' ? many(cmd, 'Stmts').at(-1) : s
+}
+// Whether what follows the statement is skipped once it runs: it jumps, or calls a function that ends in exit.
+const abandons = (ctx: Ctx, s: Node | undefined) => {
+  const name = firstWord(lastStmt(s)) ?? ''
+  return SKIPS.has(name) || firstWord(lastStmt(ctx.scope.funcs.get(name)?.body)) === 'exit'
+}
+// What differs from `start` to `end` is unknown in `to`.
+const spoil = (to: Scope, start: Scope, end: Scope) => {
+  for (const keys of [start.env.keys(), end.env.keys()]) {
+    for (const k of keys) {
+      if (peek(start.env, k) !== peek(end.env, k)) {
+        to.env.set(k, DYN)
+        to.arrays?.delete(k)
+      }
+    }
+  }
+  to.cwd = start.cwd === end.cwd ? to.cwd : undefined
+  to.positional = start.positional === end.positional ? to.positional : undefined
+}
+// Walks the path taken when what changed from `changed[0]` to `changed[1]` may not have happened (the right of
+// ||, else). A path that ends in a jump keeps what it saw to itself: past it, the other path's state stands.
+function* failed(
+  ctx: Ctx,
+  changed: [Scope, Scope],
+  last: Node | undefined,
+  run: (c: Ctx) => Walking,
+): Walking {
+  if (!abandons(ctx, last)) {
+    spoil(ctx.scope, ...changed)
+    yield* run(ctx)
+    return
+  }
+  const scope = cloneScope(ctx.scope)
+  spoil(scope, ...changed)
+  const start = cloneScope(scope)
+  yield* run({ ...ctx, scope })
+  spoil(ctx.scope, start, scope)
+}
 // Walks an && / || list. A write on an && chain is read as made by what follows on that chain; the right side of
 // || runs when the left side stopped part way, so nothing written past its first command is certain there.
 function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<First> {
-  const side = function* (s: Node | undefined): Walking<First | undefined> {
+  const side = function* (c: Ctx, s: Node | undefined): Walking<First | undefined> {
     const inner = s && one(s, 'Cmd')
     if (s && inner?.Type === 'BinaryCmd' && opName(inner) !== '|' && !many(s, 'Redirs').length) {
-      return yield* andOr(w, ctx, inner)
+      return yield* andOr(w, c, inner)
     }
-    yield* stmtsIn(w, ctx, s ? [s] : [])
+    yield* stmtsIn(w, c, s ? [s] : [])
     return
   }
   const now = (): First => ({ scope: cloneScope(ctx.scope), files: recorded(w.script) })
-  const first = (yield* side(one(cmd, 'X'))) ?? now()
+  const before = cloneScope(ctx.scope)
+  const first = (yield* side(ctx, one(cmd, 'X'))) ?? now()
   const or = opName(cmd) === '||' && !leaves(one(cmd, 'Y'))
   if (or) {
     forgetSince(w.script, first.files)
   }
   const between = recorded(w.script)
-  yield* side(one(cmd, 'Y'))
+  const right = one(cmd, 'Y')
+  if (opName(cmd) === '||') {
+    yield* failed(ctx, [before, cloneScope(ctx.scope)], right, function* (c) {
+      yield* side(c, right)
+    })
+  } else {
+    yield* side(ctx, right)
+  }
   if (or) {
     forgetSince(w.script, between)
   }
@@ -382,13 +437,22 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
   if (n) {
     const cond = many(n, 'Cond')
     const result = cond.length ? condition(w, ctx, cond) : true
+    const before = cloneScope(ctx.scope)
     yield* stmtsIn(w, ctx, cond)
-    const branch = (run: () => Walking) => (result === undefined ? maybe(w, ctx, run) : run())
+    const tested = cloneScope(ctx.scope)
+    const branch = (c: Ctx, run: (c: Ctx) => Walking) =>
+      result === undefined ? maybe(w, c, () => run(c)) : run(c)
+    // The branch taken when the condition failed: else, or then under `!`.
+    const negated = cond.length === 1 && cond[0]?.Negated === true
+    const taken = (fails: boolean, last: Node | undefined, run: (c: Ctx) => Walking) =>
+      fails ? failed(ctx, [before, tested], last, (c) => branch(c, run)) : branch(ctx, run)
     if (result !== false) {
-      yield* branch(() => stmtsIn(w, ctx, many(n, 'Then')))
+      const then = many(n, 'Then')
+      yield* taken(negated, then.at(-1), (c) => stmtsIn(w, c, then))
     }
-    if (result !== true) {
-      yield* branch(() => ifClause(w, ctx, one(n, 'Else')))
+    const other = one(n, 'Else')
+    if (result !== true && other) {
+      yield* taken(!negated, many(other, 'Then').at(-1), (c) => ifClause(w, c, other))
     }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.

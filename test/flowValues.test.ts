@@ -15,6 +15,23 @@ const run = (command: string, files: Record<string, string> = {}) =>
 const texts = (command: string, files?: Record<string, string>) =>
   run(command, files).map((c) => c.text)
 
+const cwdOf = (command: string, text: string) => run(command).find((c) => c.text === text)?.cwd
+
+test('the right of || and else do not see what the left or the condition changed', () => {
+  expect(cwdOf('cd /nope || probe x', 'probe x')).toBeUndefined()
+  expect(cwdOf('if cd /nope; then :; else probe x; fi', 'probe x')).toBeUndefined()
+  expect(cwdOf('if ! cd /nope; then probe x; fi', 'probe x')).toBeUndefined()
+  expect(texts('A=1; A=2 && false || echo $A')).toContain('echo ?')
+  expect(texts('A=1; A=2 && false || A=$x; echo $A')).toContain('echo ?')
+  // The path that went on keeps what it changed.
+  expect(cwdOf('cd /a || exit; rm x', 'rm x')).toBe('/a')
+  expect(cwdOf('cd /a || { echo no; exit 1; }; rm x', 'rm x')).toBe('/a')
+  expect(cwdOf('cd /a && x', 'x')).toBe('/a')
+  expect(cwdOf('cd /a || cd sub; x', 'x')).toBeUndefined()
+  expect(texts('B=1; A=2 || echo $B')).toContain('echo 1')
+  expect(texts('if true; then S=1; fi; echo $S')).toContain('echo 1')
+})
+
 test('what follows a conditional return, break or continue may not run', () => {
   expect(texts('f() { [ -n "$1" ] || return; A=2; }; A=1; f; echo $A')).toContain('echo ?')
   expect(texts('A=1; for i in 1; do [ -z "" ] && continue; A=2; done; echo $A')).toContain('echo ?')
