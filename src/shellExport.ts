@@ -6,8 +6,6 @@ import { type Ctx, cloneScope, range, type Scope, type W, word } from './shellWo
 import type { Walking } from './walkSteps.ts'
 
 const EXPORT_FLAG = /^-\w*x/u
-const ALLEXPORT_FLAG = /^-\w*a/u
-const ALLEXPORT_OFF = /^\+\w*a/u
 const UNEXPORT_FLAG = /^\+\w*x/u
 const NO_EXPORT_FLAG = /^-\w*n/u
 
@@ -49,9 +47,14 @@ const markExported = (w: W, ctx: Ctx, n: Node, assigned: Iterable<string>) => {
   }
 }
 
-// `set -a` / `set -o allexport` turns allexport on, `+a` / `+o allexport` turns it off, and the words
+// `set -a` / `set -o allexport` turns an option on, `+a` / `+o allexport` turns it off, and the words
 // after `--` are positional parameters, not options. The last one named wins; none named leaves it be.
-export const setsAllexport = (values: (string | undefined)[]): boolean | undefined => {
+export const setsOption = (
+  values: (string | undefined)[],
+  letter: 'a' | 'C',
+  option: string,
+): boolean | undefined => {
+  const cluster = new RegExp(`^([-+])\\w*${letter}`, 'u')
   let on: boolean | undefined
   for (let i = 0; i < values.length; i++) {
     const v = values[i] ?? ''
@@ -59,14 +62,13 @@ export const setsAllexport = (values: (string | undefined)[]): boolean | undefin
       break
     }
     if (v === '-o' || v === '+o') {
-      if (values[i + 1] === 'allexport') {
+      if (values[i + 1] === option) {
         on = v === '-o'
       }
       i += 1
-    } else if (ALLEXPORT_FLAG.test(v)) {
-      on = true
-    } else if (ALLEXPORT_OFF.test(v)) {
-      on = false
+    } else {
+      const sign = cluster.exec(v)?.[1]
+      on = sign === undefined ? on : sign === '-'
     }
   }
   return on

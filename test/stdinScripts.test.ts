@@ -103,6 +103,24 @@ test('coproc, a local without a value, export -n and a current-shell substitutio
   expect(words('X=1; echo ${ X=2; }; git $X')).toContain('git 2')
 })
 
+test('recorded bodies follow printf, noclobber, mv and unwritten compound redirects', () => {
+  expect(body('printf %c%c xx yy > f')).toBe('xy')
+  expect(body('printf -v x ok > f')).toBe('')
+  expect(words('printf -v x ok | sh')).not.toContain('-v x ok')
+  for (const c of [
+    'echo a > f; set -C; echo b > f',
+    'echo a > f; set -o noclobber; : > f',
+    'echo old > f; { x=1; } > f',
+    'echo a > f; mv f g',
+  ]) {
+    expect([c, body(c)]).toEqual([c, '?'])
+  }
+  expect(body('set -C; set +C; echo b > f')).toBe('b\n')
+  expect(body('set -C; echo b >| f')).toBe('b\n')
+  expect(body('echo a > f; mv f g', '/s/g')).toBe('a\n')
+  expect(words('{ cat <<A <<B | sh; } <<O\nx\nA\ngit push\nB\nls\nO')).toContain('git push')
+})
+
 test('a write that may not run leaves the file unknown past its branch', () => {
   for (const c of [
     "echo 'git push' > f; [ -s f ] || echo ok > f",

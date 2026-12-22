@@ -24,6 +24,9 @@ const printfText = (format: string, args: string[]) => {
   const value = (directive: string, arg: string) => {
     const cut = directive.endsWith('b') ? beforeStop(arg) : undefined
     stopped = cut !== undefined
+    if (directive.endsWith('c')) {
+      return [...arg][0] ?? ''
+    }
     const text = directive.endsWith('b') ? ansiC(cut ?? arg, 'b') : arg
     const precision = PRECISION.exec(directive)?.groups?.digits
     return precision === undefined ? text : text.slice(0, Number(precision))
@@ -107,6 +110,10 @@ export const output = (call: Call): Piece | undefined => {
   }
   const { flags, words: args } = split(call)
   const [only] = args
+  // `printf -v NAME` writes the variable, not stdout.
+  if (call.name === 'printf' && args[0]?.value === '-v') {
+    return { text: '', base: undefined }
+  }
   const raw =
     args.length === 1 && only
       ? only.script

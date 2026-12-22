@@ -44,7 +44,9 @@ export type Scope = {
   env: Map<string, string>
   exported: Set<string>
   // set -a: every later assignment is exported.
-  allexport?: boolean
+  allexport?: boolean | undefined
+  // set -C: `>` does not overwrite.
+  noclobber?: boolean | undefined
   cwd: string | undefined
   funcs: Map<string, { body: Node; src: Src }>
   aliases: Map<string, string>
@@ -145,6 +147,7 @@ export const cloneScope = (s: Scope, keepArgs = true): Scope => ({
   env: trackedMap('env', s.env),
   exported: trackedSet(s.exported),
   allexport: s.allexport,
+  noclobber: s.noclobber,
   cwd: s.cwd,
   funcs: trackedMap('funcs', s.funcs),
   aliases: trackedMap('aliases', s.aliases),

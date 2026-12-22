@@ -2,7 +2,7 @@
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { callFunction } from './callWalk.ts'
-import { forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
+import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
 import { runnerPieces } from './runners.ts'
 import {
   expandingHas,
@@ -25,7 +25,7 @@ import {
   declareFunction,
   dropUncalled,
   isDefinitionCall,
-  setsAllexport,
+  setsOption,
 } from './shellExport.ts'
 import { braceExpand, fieldsOf } from './shellFields.ts'
 import {
@@ -221,6 +221,8 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
     return yield* callExpr(w, inner, cmd, own)
   }
   const last = w.out.calls.at(-1)
+  // A cd inside the compound does not move where its own redirects opened.
+  const { cwd } = c.scope
   if (cmd) {
     yield* compound(w, { ...inner, input: stdinOf(own, c) }, cmd)
   }
@@ -237,6 +239,8 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
     if (own.some((r) => r.op === '>' || r.op === '>|' || r.op === '&>')) {
       recordFileOps(w, call, own, inner)
     }
+  } else if (own[0] && !c.defining) {
+    closeUnwritten(w, own, cwd)
   }
   return
 }
@@ -637,10 +641,9 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   } else if (READS.has(call.name) || call.name === 'printf') {
     forgetAssigned(ctx, call, args)
   } else if (call.name === 'set') {
-    const allexport = setsAllexport(args.map((a) => a.value))
-    if (allexport !== undefined) {
-      ctx.scope.allexport = allexport
-    }
+    const values = args.map((a) => a.value)
+    ctx.scope.allexport = setsOption(values, 'a', 'allexport') ?? ctx.scope.allexport
+    ctx.scope.noclobber = setsOption(values, 'C', 'noclobber') ?? ctx.scope.noclobber
     if (args[0]?.value === '--') {
       // `set -- $x` with a known x sets the positional parameters to its words.
       const rest = args.slice(1)

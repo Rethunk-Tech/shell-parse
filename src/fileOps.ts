@@ -212,7 +212,7 @@ const redirected = (call: Call, args: Word[], fed: Piece | undefined, ownInput: 
   return args.length === 0 ? decode64(fed?.text ?? '') : undefined
 }
 // The script's record of its files, as one call changes it.
-const tableOf = (w: W, call: Call) => {
+const tableOf = (w: W, call: Pick<Call, 'cwd' | 'start'>) => {
   const { script } = w
   script.files = script.files ?? new Map<string, string>()
   script.unknown = script.unknown ?? new Set<string>()
@@ -366,6 +366,18 @@ const copyFiles = (t: Table, call: Call) => {
       }
     }
   }
+  if (call.name === 'mv') {
+    forgetMoved(t, sources)
+  }
+}
+// A move leaves nothing under the source's name.
+const forgetMoved = (t: Table, sources: Word[]) => {
+  for (const from of sources) {
+    const path = t.abs(from)
+    if (path !== undefined && t.files.has(path)) {
+      t.set(path, undefined)
+    }
+  }
 }
 // These change what a file is, not what it holds.
 const KEEPS_BODY = new Set(['chmod', 'chown', 'mkdir', 'touch'])
@@ -406,6 +418,15 @@ export const forgetSince = (script: Script, was: Recorded) => {
     }
   }
 }
+// A compound's redirect that no recorded call wrote through may still hold what a builtin printed.
+export const closeUnwritten = (w: W, own: Redirect[], cwd: string | undefined) => {
+  const { abs, set } = tableOf(w, { cwd, start: undefined })
+  for (const r of own) {
+    if (stdoutRedirect(r) && !OPENINGS.has(r)) {
+      set(abs(r.target), undefined)
+    }
+  }
+}
 export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
   // Defining a function runs nothing: a call to it records what it writes.
   if (ctx.defining) {
@@ -429,6 +450,12 @@ export const recordFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
     argWrites(t, call)
     if (call.name === 'rm') {
       remove(t, call)
+    }
+  }
+  // Under `set -C` a truncating redirect fails on a file that exists.
+  if (ctx.scope.noclobber) {
+    for (const r of call.redirects.filter((x) => x.op === '>' || x.op === '&>')) {
+      t.set(t.abs(r.target), undefined)
     }
   }
 }
