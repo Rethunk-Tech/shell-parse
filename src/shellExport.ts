@@ -133,6 +133,12 @@ const noteDefinition = (w: W, body: Node, calls: Call[]) => {
     fromDefinition.add(c)
   }
 }
+const declareNames = (w: W, functions: { name: string }[]) => {
+  w.declared ??= new Set()
+  for (const { name } of functions) {
+    w.declared.add(name)
+  }
+}
 export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
   const name = str(one(cmd, 'Name'), 'Value') ?? ''
   const body = one(cmd, 'Body')
@@ -147,6 +153,7 @@ export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
     )
     noteDefinition(w, body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
+    declareNames(w, [{ name }])
   }
 }
 const definedIn = new WeakMap<W, { name: string; body: Node }[]>()
@@ -182,6 +189,7 @@ export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
     }
   }
   definedIn.set(w, [...(definedIn.get(w) ?? []), ...declared])
+  declareNames(w, declared)
 }
 const FUNCTION_FLAG = /^-[a-zA-Z]*f/u
 const NOT_NAME = /[^\w.:-]+/u

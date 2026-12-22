@@ -101,6 +101,8 @@ export type W = {
   chain: string[]
   // Statements walked so far: where a walk yields.
   steps: number
+  // Every function name declared so far, in any scope: a sourced file's functions reach this shell unseen.
+  declared?: Set<string>
   stmts: (ctx: Ctx, stmts: Node[]) => void
   stmt: (ctx: Ctx, s: Node) => Call | undefined
   // `stmt` as steps: the walk of a function body, which yields.
@@ -411,8 +413,12 @@ const chainCalls = (stmts: Node[]): Node[] | undefined => {
   }
   return out
 }
+const PRINTERS = ['basename', 'cd', 'command', 'dirname', 'echo', 'printf', 'pwd', 'which']
+// The declared names a `$(...)` value depends on: part of a kept walk's key.
+export const shadowedPrinters = (w: W) => PRINTERS.filter((name) => w.declared?.has(name))
 // A function or alias of the name runs instead of the program.
 const shadows = (w: W, ctx: Ctx) => (name: string) =>
+  w.declared?.has(name) === true ||
   ctx.scope.funcs.has(name) ||
   ctx.scope.aliases.has(name) ||
   w.script.env?.functions.has(name) === true ||

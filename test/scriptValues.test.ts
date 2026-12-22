@@ -1,8 +1,10 @@
 // Words built from known values. The known cases run in bash too (printf and echo only), which settles the
 // expected words.
 import { expect, test } from 'bun:test'
+import { commandsOf, scriptOf } from '../src/shell.ts'
+import type { Script } from '../src/shellNodes.ts'
 
-import { calls } from './parse.ts'
+import { calls, parse } from './parse.ts'
 
 const words = (command: string) =>
   calls(command, { cwd: '/usr', home: '/h' })
@@ -80,4 +82,15 @@ test.each([
 ])('names git: %s', (command) => {
   const git = calls(command).find((c) => c.name === 'git')
   expect(git?.argv.at(-1)?.value).toBe('push')
+})
+
+test('a function a sourced file defines stands for the program it is named after', () => {
+  const files = new Map([['/w/lib.sh', 'dirname() { echo /other; }\n']])
+  const value = (c: string) =>
+    commandsOf(scriptOf(c, parse, undefined, { files, cwd: '/w' }) as Script, {
+      cwd: '/w',
+    }).findLast((k) => k.name === 'echo')?.argv[1]?.value
+  const f = 'f() { R=$(dirname /a/b); echo "$R"; }; '
+  expect(value(`${f}f`)).toBe('/a')
+  expect(value(`${f}f; . ./lib.sh; f`)).toBeUndefined()
 })

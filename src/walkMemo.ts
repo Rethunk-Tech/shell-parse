@@ -14,7 +14,7 @@ import {
   type ShellEnv,
   type WalkOptions,
 } from './shellNodes.ts'
-import type { Ctx, W } from './shellWords.ts'
+import { type Ctx, shadowedPrinters, type W } from './shellWords.ts'
 import type { Walking } from './walkSteps.ts'
 
 // A walk depends only on its script and options, and a consumer walks one command many times (each check,
@@ -423,6 +423,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       idOf(w.opts.known),
       (w.script.tools ?? []).map(idOf),
       keptEnv(w.script.env),
+      shadowedPrinters(w),
     ],
   ])
 }

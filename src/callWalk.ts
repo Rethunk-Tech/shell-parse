@@ -13,7 +13,7 @@ import {
 } from './scopeReads.ts'
 import { declaredCount, isOpen, retireDefinition, runFunction } from './shellExport.ts'
 import type { Node, Script, Word } from './shellNodes.ts'
-import type { Ctx, Scope, W } from './shellWords.ts'
+import { type Ctx, type Scope, shadowedPrinters, type W } from './shellWords.ts'
 import {
   addedTo,
   alsoRead,
@@ -108,6 +108,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
     [...scope.exported].map((k) => [k, peek(scope.env, k)]),
     [scope.cwd, scope.allexport, scope.noclobber],
     givenOf(w),
+    shadowedPrinters(w),
   ])
 }
 
