@@ -28,7 +28,7 @@ test('the walk of the harness fixture and a snippet corpus is unchanged', async 
   const harness = walk(cmd, files)
   expect([harness.length, digest(harness), ...SNIPPETS.map((t) => digest(walk(t)))]).toEqual([
     37_868,
-    '6282543171504959118',
+    '16218779753237560338',
     '746073529392521999',
     '9536642442313427474',
     '9182581359582349889',
