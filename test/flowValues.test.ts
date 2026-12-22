@@ -85,3 +85,11 @@ test('what follows a conditional return, break or continue may not run', () => {
   expect(texts('for i in 1; do for j in 1; do break; done; B=2; done; echo $B')).toContain('echo 2')
   expect(texts('A=1; [ -n "$x" ] || exit; A=2; echo $A')).toContain('echo 2')
 })
+
+test('nocasematch keeps the case branch that differs only in case', () => {
+  const f = 'f() { case $1 in x) other;; push) probe "$1";; esac; }; f PUSH'
+  expect([texts(f), texts(`shopt -s nocasematch; ${f}`)]).toEqual([
+    expect.not.arrayContaining(['probe PUSH']),
+    expect.arrayContaining(['probe PUSH']),
+  ])
+})

@@ -43,3 +43,11 @@ test.skipIf(!HAS_ZSH)('a bash-run file keeps the default dialect', () => {
   expect(run('bash ./x', { '/s/x': 'rm -rf /' })).toContain('rm')
   expect(dialects).not.toContain('zsh')
 })
+
+test.skipIf(!HAS_ZSH)('a zsh expansion that changes the value leaves it unknown', () => {
+  for (const x of ['${(L)x}', '${x:l}', '${+x}', '${${x}}']) {
+    const script = load('zsh ./x', { '/s/x': `x=PUSH; probe ${x}` })
+    const probe = script && commandsOf(script, { cwd: '/s' }).find((c) => c.name === 'probe')
+    expect([x, probe?.argv.length, probe?.argv[1]?.value]).toEqual([x, 2, undefined])
+  }
+})

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { type FileReader, readScriptFiles } from '../src/readFiles.ts'
-import { commandsOf, scriptOf, scriptOfAsync, walksRun } from '../src/shell.ts'
+import { commandsOf, commandsOfAsync, scriptOf, scriptOfAsync, walksRun } from '../src/shell.ts'
 import { parse, TOOLS } from './parse.ts'
 
 // A 1450-line harness script and the script it runs, walked for four distinct calls.
@@ -74,4 +74,22 @@ test('the same vars in another key order are served from the memo', () => {
   commandsOf(script, { vars: { A: '1', B: '2' } })
   commandsOf(script, { vars: { B: '2', A: '1' } })
   expect(walksRun() - before).toBe(1)
+})
+
+test('two walks at once of one kept parse give what each gives alone', async () => {
+  const harness = await Bun.file(`${FIXTURES}/harness`).text()
+  const files = new Map([[`${R}/vm/harness`, harness]])
+  const trees = new Map<string, ReturnType<typeof parse>>()
+  const kept = (text: string) => {
+    trees.set(text, trees.get(text) ?? parse(text))
+    return trees.get(text)
+  }
+  const make = () => {
+    const s = scriptOf('scripts/vm/harness a', kept, undefined, { files, cwd: '/R', tools: TOOLS })
+    return s as NonNullable<typeof s>
+  }
+  const opts = { cwd: '/R', home: '/h' }
+  const alone = commandsOf(make(), opts).length
+  const both = await Promise.all([1, 2].map(() => commandsOfAsync(make(), opts)))
+  expect(both.map((c) => c.length)).toEqual([alone, alone])
 })

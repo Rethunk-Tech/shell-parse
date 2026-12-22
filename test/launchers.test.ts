@@ -97,3 +97,13 @@ test('a tmux word ending in an escaped ; ends that tmux command', () => {
   // `\\\\;` reaches tmux as `\;`, a literal semicolon.
   expect(argv("tmux new 'git push\\;' x")).not.toContain('git push')
 })
+
+test('a shell given as a command reads the stdin of the call that runs it', () => {
+  const body = ' <<E\nprobe push\nE'
+  for (const c of ['ssh localhost bash', 'bash -c bash', 'flock /l -c bash', 'su -c sh']) {
+    expect([c, argv(`${c}${body}`)]).toEqual([c, expect.arrayContaining(['probe push'])])
+    expect([c, argv(`echo probe push | ${c}`)]).toEqual([c, expect.arrayContaining(['probe push'])])
+  }
+  expect(argv(`ssh h bash${body}`)).not.toContain('probe push')
+  expect(argv(`bash -c "cat > f"${body}`)).not.toContain('probe push')
+})
