@@ -444,9 +444,7 @@ export const word = (w: W, ctx: Ctx, n: Node): Word => {
   const read = joinedVal.text.includes(UNKNOWN_MARK)
     ? { ...joinedVal, text: unmarked(joinedVal.text), expands: true }
     : joinedVal
-  const v = braced
-    ? { ...read, text: DYN, expands: true, splits: true, fields: undefined }
-    : read
+  const v = braced ? { ...read, text: DYN, expands: true, splits: true, fields: undefined } : read
   const r = range(ctx, n)
   return {
     ...v,
