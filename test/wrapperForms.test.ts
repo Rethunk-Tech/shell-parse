@@ -38,6 +38,11 @@ test('su and runuser read -c in a cluster, attached, and by long name', () => {
   expect(argv('runuser -lu bob git push')).toContain('git push')
 })
 
+test('env records the assignments after -- and runs the word past them', () => {
+  const [call] = calls('env -- A=1 git push')
+  expect([call?.name, call?.env.get('A')]).toEqual(['git', '1'])
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

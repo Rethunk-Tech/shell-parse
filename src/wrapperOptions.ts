@@ -56,21 +56,25 @@ const clusterExtra = (
   }
   return { words, named: session }
 }
-// sudo reads its `NAME=value` words after the options, and after a `--` too.
-const skipAssigns = (words: Word[], from: number) => {
-  let j = from
-  while (ASSIGN_WORD.test(words[j]?.text ?? '')) {
-    j += 1
-  }
-  return j
-}
 const assignOf = (
   word: Word | undefined,
   env: Map<string, string> | undefined,
   spec: Pick<WrapperSpec, 'assigns'>,
 ) => (env || spec.assigns ? ASSIGN_WORD.exec(word?.text ?? '')?.groups : undefined)
-const afterDashes = (words: Word[], from: number, spec: Pick<WrapperSpec, 'assigns'>) =>
-  spec.assigns ? skipAssigns(words, from) : from
+// sudo and env read `NAME=value` words after a `--` too.
+const afterDashes = (
+  words: Word[],
+  from: number,
+  spec: Pick<WrapperSpec, 'assigns'>,
+  env: Map<string, string> | undefined,
+) => {
+  let j = from
+  for (let a = assignOf(words[j], env, spec); a; a = assignOf(words[j], env, spec)) {
+    env?.set(a.name ?? '', a.value ?? '')
+    j += 1
+  }
+  return j
+}
 const endsOptions = (v: string | undefined, spec: Pick<WrapperSpec, 'loneDash'>) =>
   v === undefined || !v.startsWith('-') || (v === '-' && !spec.loneDash)
 const skipOptions = (
@@ -101,7 +105,7 @@ const skipOptions = (
     if (assign) {
       env?.set(assign.name ?? '', assign.value ?? '')
     } else if (v === '--') {
-      return afterDashes(words, j + 1, spec)
+      return afterDashes(words, j + 1, spec, env)
     } else if (endsOptions(v, spec)) {
       return j
     }
