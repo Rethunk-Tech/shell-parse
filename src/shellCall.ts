@@ -143,6 +143,11 @@ export const noteStdin = (call: Call, input: Redirect | undefined) => {
 export const stdinRedirect = (call: Call) => STDIN.get(call) ?? call.redirects.findLast(onStdin)
 // The script file a shell or source call runs, as an absolute path, when its name is literal.
 export const scriptFileOf = (call: Call, cwd: string | undefined) => {
+  const name = scriptNameOf(call)?.name
+  return name === undefined ? undefined : joinPath(call.cwd ?? cwd, name)
+}
+// The script's name as written, and whether the shell reads it on its stdin ($0 is then the shell's own).
+export const scriptNameOf = (call: Call) => {
   const { i, dashS } = shellFlags(call.argv.slice(1))
   const at = i + 1
   const input = stdinRedirect(call)
@@ -158,7 +163,7 @@ export const scriptFileOf = (call: Call, cwd: string | undefined) => {
   if (!runs || name?.value === undefined || pre.some(noFile)) {
     return
   }
-  return joinPath(call.cwd ?? cwd, name.value)
+  return { name: name.value, fromStdin }
 }
 
 // git folds a config key's section and variable name to lower case and keeps its subsection.

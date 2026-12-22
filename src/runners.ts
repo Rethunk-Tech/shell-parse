@@ -5,7 +5,7 @@ import { ENV_SPLIT, envSplitPieces } from './envSplit.ts'
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
 import { gitVerb, localSshCommand, shellFlags } from './shellCall.ts'
-import type { Call, Piece, Word, Wrapper } from './shellNodes.ts'
+import { type Call, DYN, type Piece, type Word, type Wrapper } from './shellNodes.ts'
 import { joinPath } from './shellWords.ts'
 import { commandAt, hyperfinePieces, suScripts } from './wrapperOptions.ts'
 import { ENV_LONGS, hasShellFlag, SHELL_FLAGS, WRAPPERS } from './wrappers.ts'
@@ -32,6 +32,50 @@ const parallelCommandAt = (values: (string | undefined)[]) => {
     i += 1 + Number(PARALLEL_VALUES.has(values[i] ?? ''))
   }
   return i < values.length && values[i] !== ':::' && values[i] !== '::::' ? i : -1
+}
+const INPUTS = /^::::?\+?$/u
+const PLAIN_INPUT = /^[\w./:@%+=,-]+$/u
+// Options that leave each input a job of its own.
+const ONE_EACH =
+  /^(?:-j\d*|-P\d*|-[kuv]|--(?:jobs|keep-order|lb|line-buffer|ungroup|halt|joblog|results|delay|timeout|retries|tag|bar|eta|dry-run)?)(?:=.*)?$/u
+const MAX_JOBS = 16
+const PLACEHOLDER = /\{[^{}\s,]*\}/gu
+// The inputs after `:::`, or one unknown when they are not all written out or not run one by one.
+const parallelInputs = (args: Word[], options: Word[], end: number) => {
+  const given = args.slice(end + 1)
+  const each = options.every(
+    ({ value = '' }, i) => ONE_EACH.test(value) || PARALLEL_VALUES.has(options[i - 1]?.value ?? ''),
+  )
+  const written = given.every(
+    ({ value, splits }) => value !== undefined && !splits && !INPUTS.test(value),
+  )
+  return end >= 0 && args[end]?.value === ':::' && given.length <= MAX_JOBS && each && written
+    ? given.map((a) => a.text)
+    : [DYN]
+}
+// GNU parallel joins its command's words into one line a shell reads, each input quoted at `{}` or at the end;
+// with no command each input is a line.
+const parallelPieces = (args: Word[]): Piece[] => {
+  const values = args.map((a) => a.value)
+  const at = parallelCommandAt(values)
+  const end = values.findIndex((v) => INPUTS.test(v ?? ''))
+  // `parallel -j4` names no command: its flags alone run nothing.
+  if (at < 0 && end < 0) {
+    return []
+  }
+  const options = args.slice(0, at < 0 ? end : at)
+  const words = at < 0 ? [] : args.slice(at, end < 0 ? undefined : end)
+  if (options.some((a) => a.value === '-q' || a.value === '--quote')) {
+    return [handedRaw(words)]
+  }
+  const line = words.map((a) => a.text).join(' ')
+  return parallelInputs(args, options, end).map((input) => {
+    const plain = input === DYN || PLAIN_INPUT.test(input)
+    const quoted = plain ? input : `'${input.replaceAll("'", "'\\''")}'`
+    const filled = line.replace(PLACEHOLDER, (hole) => (hole === '{}' ? quoted : DYN))
+    const appended = filled === line ? `${line} ${quoted}` : filled
+    return { text: words.length === 0 ? input : appended, base: undefined }
+  })
 }
 const NPM_EXEC = new Set(['exec', 'x'])
 // A package runner's options that take the next word (`-p NAME`, `--cache DIR`).
@@ -688,12 +732,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   } else if (call.name === 'script') {
     pieces.push(...scriptPieces(args))
   } else if (call.name === 'parallel') {
-    const end = values.findIndex((v) => v === ':::' || v === '::::')
-    const at = parallelCommandAt(values)
-    // `parallel -j4` names no command: its flags alone run nothing.
-    if (at >= 0) {
-      pieces.push(handedRaw(args.slice(at, end < 0 ? undefined : end)))
-    }
+    pieces.push(...parallelPieces(args))
   } else if (
     call.name === 'npx' ||
     call.name === 'bunx' ||

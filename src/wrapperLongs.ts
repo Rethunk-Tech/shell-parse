@@ -149,6 +149,8 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['eatmydata', { values: [] }],
   ['rtk', { values: [] }],
   ['mutter', { values: [], after: ['--'] }],
+  ['gamescope', { values: [], after: ['--'] }],
+  ['cage', { values: ['-m'] }],
   [
     'ip',
     {

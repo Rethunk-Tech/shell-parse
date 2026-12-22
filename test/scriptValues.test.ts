@@ -23,6 +23,12 @@ const KNOWN = [
   'a=(); printf "[%s]" z ${a[@]+"${a[@]}"}',
   'b(){ printf "[%s]" "${@:2}" "${@:3:1}" "${*:2:2}"; }; b label git "a b" c',
   'a=(p q r); printf "[%s]" "${a[@]:0:2}" "${a[@]:2}" "${a[@]:5}"',
+  'x=/a/b.tar.gz; printf "[%s]" "${x##*/}" "${x#*/}" "${x%/*}" "${x%%.*}" "${x%.gz}" "${x%nope}" "${x%%*}" "${x#/a}"',
+  'x=/a/b.tar.gz; printf "[%s]" "${x:3}" "${x:1:2}" "${x:99}" "${x^^}" "${x^}" "${#x}" ${x##*/}',
+  `x="A.b.c"; printf "[%s]" "\${x,,}" "\${x,}" "\${x#A.}" "\${x#"A."}" "\${x%'.c'}" "\${x#*.*.}" "\${x##a}"`,
+  'a=(p "q r"); f(){ printf "[%s]" "${1##*/}" "${#1}" "${#a[@]}"; }; f /x/yz',
+  'printf "[%s]" "$(cat <<\'EOF\'\n$HOME `ls` \\ "q"\n\n  two\n\nEOF\n)" z',
+  'v=1; printf "[%s]" "$(cat <<EOF\nv=$v \\$x\nEOF\n)" "$(cat <<<"a  b")" $(cat <<<"c d")',
 ]
 test.each(KNOWN)('known, as bash prints it: %s', (command) => {
   const real = Bun.spawnSync(['bash', '-c', command], { cwd: '/usr' }).stdout.toString()
@@ -62,6 +68,19 @@ const UNKNOWN = [
   'a+=(y); echo "${a[@]}"',
   'a=(x); a+=y; echo "${a[@]}"',
   `a=(x); bash -c 'a+=(y); echo "\${a[@]}"'`,
+  'echo "${X##*/}"',
+  'x=/a/b; echo "${x##*[/]}"',
+  'x=/a/b; echo "${x%/$Y}"',
+  'x=/a/b; echo "${x/a/b}"',
+  'x=/a/b; echo "${x:$n}"',
+  'x=é; echo "${#x}"',
+  'a=(p q); echo "${a%q}"',
+  'cat(){ :; }; echo "$(cat <<<x)"',
+  'echo "$(cat <<<"$X")"',
+  'echo "$(cat - <<<x)"',
+  'echo "$(cat <<<x >f)"',
+  // `<<-` drops the tabs that start a line.
+  'echo "$(cat <<-\'EOF\'\n\tx\n\tEOF\n)"',
   // Positions only the run knows.
   'b(){ echo "${@:2}"; }; b $L git push',
   'b(){ echo "${@:$n}"; }; b git push',
@@ -93,4 +112,24 @@ test('a function a sourced file defines stands for the program it is named after
   const f = 'f() { R=$(dirname /a/b); echo "$R"; }; '
   expect(value(`${f}f`)).toBe('/a')
   expect(value(`${f}f; . ./lib.sh; f`)).toBeUndefined()
+})
+
+test('$0 is the script as its call names it, so a cd moves what a relative one points at', () => {
+  const text = 'echo "$(dirname "$0")" "$BASH_SOURCE"; cd /tmp; touch "$0.d"'
+  const files = new Map([['/w/s/run.sh', text]])
+  const run = (c: string) =>
+    commandsOf(scriptOf(c, parse, undefined, { files, cwd: '/w' }) as Script, { cwd: '/w' })
+      .filter((k) => k.name === 'echo' || k.name === 'touch')
+      .map((k) => [k.cwd, ...k.argv.slice(1).map((a) => a.value)])
+  const relative = [
+    ['/w', 's', 's/run.sh'],
+    ['/tmp', 's/run.sh.d'],
+  ]
+  expect(run('bash s/run.sh')).toEqual(relative)
+  expect(run('s/run.sh')).toEqual(relative)
+  expect(run('/w/s/run.sh')).toEqual([
+    ['/w', '/w/s', '/w/s/run.sh'],
+    ['/tmp', '/w/s/run.sh.d'],
+  ])
+  expect(run('bash < s/run.sh')[1]).toEqual(['/tmp', undefined])
 })

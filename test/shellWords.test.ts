@@ -360,7 +360,7 @@ test('word expands quotes, ANSI-C, tildes, parameters and a known substitution',
   expect(val('echo $MISS')?.value).toBeUndefined()
   expect(val('echo $MISS')?.text).toBe(DYN)
   expect(val('echo $!')?.text).toBe(LAST_JOB)
-  expect(val('echo $' + '{HOME:1}', new Map([['HOME', '/h']]))?.text).toBe(DYN)
+  expect(val('echo $' + '{HOME:1}', new Map([['HOME', '/h']]))?.text).toBe('h')
   expect(val('echo $(printf hi)')?.value).toBe('out')
   expect(val('echo $(git status)')?.text).toBe(DYN)
   expect(val('echo $(printf a; printf b)')?.text).toBe(DYN)

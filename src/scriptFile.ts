@@ -3,7 +3,7 @@
 // (`make ship`, `npm run ship`, `just ship`) the caller read from the Makefile, package.json or justfile.
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
-import { SHELLS, scriptFileOf } from './shellCall.ts'
+import { SHELLS, scriptFileOf, scriptNameOf } from './shellCall.ts'
 import { type Call, type Dialect, DYN, type Piece, type Word } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
 import { baseName, joinPath, type W } from './shellWords.ts'
@@ -632,7 +632,9 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
   const read = file === undefined ? undefined : readOf(w, file)
   if (file !== undefined && read !== undefined) {
     call.readFile = file
-    return { text: read, base: undefined, file, ...dialectOf(call, file, read) }
+    const named = scriptNameOf(call)
+    const spelled = named?.fromStdin ? undefined : named?.name
+    return { text: read, base: undefined, file, spelled, ...dialectOf(call, file, read) }
   }
   const exec = execFileOf(call, w.opts.cwd)
   if (exec !== undefined) {
@@ -643,7 +645,14 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
     call.readFile = exec
   }
   if (body !== undefined && isShScript(body)) {
-    return { text: body, base: undefined, file: exec, ...dialectOf(call, exec ?? '', body) }
+    const spelled = call.argv[0]?.value
+    return {
+      text: body,
+      base: undefined,
+      file: exec,
+      spelled,
+      ...dialectOf(call, exec ?? '', body),
+    }
   }
   return recipeScript(w, recipesOf(call, w.opts.cwd), call.cwd ?? w.opts.cwd)
 }

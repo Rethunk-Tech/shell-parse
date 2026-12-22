@@ -111,7 +111,9 @@ for (const [i, op] of REDIRECT_OPS.entries()) {
   CODE_OPS.set(FIRST_REDIRECT + i, op)
 }
 // ${X:-d}, ${X-d} and ${X+d} arrive as text only (shfmt 3.13 and later).
-const KNOWN_OPS = new Set([...CODE_OPS.values(), ':-', '-', '+'])
+// ${X%P}, ${X^^} and their like too.
+const PARAM_OPS = [':-', '-', '+', '#', '##', '%', '%%', '^', '^^', ',', ',,']
+const KNOWN_OPS = new Set([...CODE_OPS.values(), ...PARAM_OPS])
 const decodeOp = (v: unknown) => {
   const op = isNumber(v) ? CODE_OPS.get(v) : v
   return isString(op) && KNOWN_OPS.has(op) ? op : ''
@@ -173,8 +175,9 @@ export type Piece = {
   base: number | undefined
   // Set when zsh runs the text; unset text is parsed as the shell that holds it does.
   dialect?: Dialect
-  // The script file the text was read from.
+  // The script file the text was read from, and its name as the call writes it: what $0 holds.
   file?: string
+  spelled?: string | undefined
   // The text runs detached from the call that carries it.
   background?: boolean
   // The word naming the directory the text runs in, joined onto the call's own; a computed one leaves it unknown.

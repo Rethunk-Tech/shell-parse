@@ -28,6 +28,11 @@ const basename = (path: string, suffix = '') => {
 // Where NAME is found is the run's to say: only the program it names is known.
 const named = (name: string | undefined, shadowed: (name: string) => boolean) =>
   name !== undefined && PROGRAM.test(name) && !shadowed(name) ? `${PROGRAM_MARK}${name}` : undefined
+// The heredoc or here-string a call reads.
+const inputText = ({ redirects: [input] }: Call) => {
+  const text = input?.op === '<<<' ? input.target?.value : input?.body?.text
+  return input?.fd !== undefined || text?.includes(DYN) ? undefined : text
+}
 const printed = (call: Call, args: string[], shadowed: (name: string) => boolean) => {
   const [first = ''] = args
   const operands = first === '--' ? args.slice(1) : args
@@ -42,6 +47,8 @@ const printed = (call: Call, args: string[], shadowed: (name: string) => boolean
       return args.every((a) => a === '-L') && call.cwd?.startsWith('/') === true
         ? call.cwd
         : undefined
+    case 'cat':
+      return args.length > 0 ? undefined : inputText(call)
     // Some shells decode echo's escapes without -e.
     case 'echo':
       return args.some((a) => a.includes('\\')) ? undefined : literalOutput(call)?.text

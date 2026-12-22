@@ -2,6 +2,7 @@
 // and the wrappers that run another command.
 
 import { ansiC } from './ansi.ts'
+import { digitsOf, paramValue } from './paramValue.ts'
 import { nthArg, splitAt } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedArithm, evaluatedClause, forget, noteAssigned } from './shellEval.ts'
@@ -258,13 +259,14 @@ const tilde = (w: W, ctx: Ctx, text: string) => {
   return (named[prefix] ?? DYN) + rest
 }
 // `${BASH_SOURCE[0]}` is the script's own path, like $0 and $BASH_SOURCE.
-const isSourceZero = (p: Node) => {
+const isSourceZero = (p: Node) =>
+  namesSourceZero(p) && !COMPLEX_PARAM.some((k) => k !== 'Index' && Boolean(p[k]))
+const namesSourceZero = (p: Node) => {
   const parts = many(one(p, 'Index'), 'Parts')
   return (
     str(one(p, 'Param'), 'Value') === 'BASH_SOURCE' &&
     parts.length === 1 &&
-    str(parts[0], 'Value') === '0' &&
-    !COMPLEX_PARAM.some((k) => k !== 'Index' && Boolean(p[k]))
+    str(parts[0], 'Value') === '0'
   )
 }
 // Text that arithmetic, a test, a declared name or `${x@P}` evaluates runs the `$(...)` it holds, even
@@ -291,20 +293,22 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   if (dflt !== undefined) {
     return { ...dflt, empty: !quoted && dflt.empty }
   }
-  // A default withDefault could not settle still runs any command it holds, so walk it.
-  if (!isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))) {
-    // A subscript and a slice's offset and length are arithmetic.
-    evaluated(w, ctx, [p.Index, p.Slice])
-    anyIn(w, ctx, p)
-    return dyn(false)
-  }
-  const name = isSourceZero(p) ? 'BASH_SOURCE' : pname
+  const name = namesSourceZero(p) ? 'BASH_SOURCE' : pname
   const given = ctx.scope.positional
   const inFunction = given !== undefined && POSITIONAL.test(name)
   const env = inFunction
     ? nthArg(given, Number(name))
     : (ctx.scope.env.get(name) ?? pwdOf(ctx, name))
-  const text = name === '!' ? LAST_JOB : env
+  const complex = !isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))
+  const formed = complex ? formedValue(ctx, p, name, env) : undefined
+  // A default withDefault could not settle still runs any command it holds, so walk it.
+  if (complex && formed === undefined) {
+    // A subscript and a slice's offset and length are arithmetic.
+    evaluated(w, ctx, [p.Index, p.Slice])
+    anyIn(w, ctx, p)
+    return dyn(false)
+  }
+  const text = name === '!' ? LAST_JOB : (formed ?? env)
   // An unquoted variable splits into words at the IFS in effect.
   const ifs = ctx.scope.env.get('IFS')
   if (!quoted && splits(text, ifs)) {
@@ -314,6 +318,20 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
     return dyn(false)
   }
   return { text, expands: true, subst: false, empty: !quoted && text === '' }
+}
+const PLAIN_NAME = /^\w+$/u
+// `${x%/*}` and the like of a known value, and the length of a known array.
+const formedValue = (ctx: Ctx, p: Node, name: string, env: string) => {
+  const all = ctx.scope.arrays?.get(name)
+  if (one(p, 'Index') && name !== 'BASH_SOURCE') {
+    const at = str(many(one(p, 'Index'), 'Parts')[0], 'Value') ?? ''
+    const alone = !COMPLEX_PARAM.some((k) => k !== 'Index' && k !== 'Length' && Boolean(p[k]))
+    const counted = p.Length === true && alone && (at === '@' || at === '*')
+    return all && counted && splitAt(all) === undefined ? String(all.length) : undefined
+  }
+  // An array's name alone is its first element, which env does not hold.
+  const read = PLAIN_NAME.test(name) && !env.includes(DYN) && !all
+  return read ? paramValue(p, COMPLEX_PARAM, env) : undefined
 }
 // $PWD is the cwd the caller passed, until the command assigns it.
 const pwdOf = (ctx: Ctx, name: string) =>
@@ -348,19 +366,14 @@ const listAll = (ctx: Ctx, p: Node, name: string) => {
   if (!slice) {
     return { all, star }
   }
-  const offset = slice.Offset === undefined ? undefined : count(one(slice, 'Offset'))
-  const length = slice.Length === undefined ? all.length : count(one(slice, 'Length'))
+  const offset = slice.Offset === undefined ? undefined : digitsOf(one(slice, 'Offset'))
+  const length = slice.Length === undefined ? all.length : digitsOf(one(slice, 'Length'))
   // ${@:0} holds $0, and past a word that may be several no position is known.
   const from = params ? (offset ?? 0) - 1 : offset
   if (from === undefined || from < 0 || length === undefined || splitAt(all) !== undefined) {
     return
   }
   return { all: all.slice(from, from + length), star }
-}
-const DIGITS = /^(?:0|[1-9]\d*)$/u
-const count = (n: Node | undefined) => {
-  const text = literalOf(n)
-  return text !== undefined && DIGITS.test(text) ? Number(text) : undefined
 }
 const isPlainDefault = (p: Node) => {
   const op = rawOp(one(p, 'Exp'))
@@ -413,7 +426,7 @@ const chainCalls = (stmts: Node[]): Node[] | undefined => {
   }
   return out
 }
-const PRINTERS = ['basename', 'cd', 'command', 'dirname', 'echo', 'printf', 'pwd', 'which']
+const PRINTERS = ['basename', 'cat', 'cd', 'command', 'dirname', 'echo', 'printf', 'pwd', 'which']
 // The declared names a `$(...)` value depends on: part of a kept walk's key.
 export const shadowedPrinters = (w: W) => PRINTERS.filter((name) => w.declared?.has(name))
 // A function or alias of the name runs instead of the program.
@@ -455,6 +468,18 @@ const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: bo
   const cwd = inner.scope.cwd
   return { value: cwd?.includes(DYN) === false ? cwd : undefined, walked: true }
 }
+// `cat <<EOF` and `cat <<<TEXT`.
+const printsInput = (stmt: Node) => {
+  const words = many(one(stmt, 'Cmd'), 'Args')
+  const [input, ...rest] = many(stmt, 'Redirs')
+  return (
+    words.length === 1 &&
+    literalOf(words[0]) === 'cat' &&
+    input !== undefined &&
+    rest.length === 0 &&
+    ['<<', '<<<'].includes(opName(input))
+  )
+}
 const cmdSubst = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const stmts = many(p, 'Stmts')
   const pwd = cdPwdValue(w, ctx, stmts)
@@ -472,13 +497,13 @@ const cmdSubst = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
     !only ||
     stmts.length > 1 ||
     one(only, 'Cmd')?.Type !== 'CallExpr' ||
-    many(only, 'Redirs').length > 0
+    (many(only, 'Redirs').length > 0 && !printsInput(only))
   ) {
     w.stmts(inner, stmts)
     return dyn(true)
   }
   const call = w.stmt(inner, only)
-  const given = call && w.opts.known?.(call)
+  const given = call && !printsInput(only) ? w.opts.known?.(call) : undefined
   if (given !== undefined) {
     return { text: given, expands: true, subst: true }
   }

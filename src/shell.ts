@@ -1032,6 +1032,7 @@ const handBack = (
     to.env.set('BASH_SOURCE', bash)
   }
 }
+const spelledFile = ({ file, spelled = DYN }: Piece) => (file === undefined ? undefined : spelled)
 // Has a text not parsed yet parsed where the walk meets it, when the walk is a completing one.
 function* askFor(w: W, ctx: Ctx, key: string): Walking {
   if (ctx.depth < MAX_DEPTH && !w.script.nested.has(key)) {
@@ -1109,7 +1110,7 @@ function* nest(
     sameShell: sameShell || sourced,
     cwd: cwd ?? undefined,
     assigns,
-    file: piece.file,
+    file: spelledFile(piece),
     runs,
     args,
   })

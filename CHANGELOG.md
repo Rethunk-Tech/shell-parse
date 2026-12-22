@@ -4,6 +4,7 @@
 
 ### Added
 
+- `${x##*/}`, `${x%.ext}`, `${x,,}`, `${x:1:2}`, `${#x}` and `${#a[@]}` of known values, and `$(cat <<EOF)` and `$(cat <<<TEXT)` of known text.
 - The walk works out more words from known ones: `$(dirname X)`, `$(basename X [SUF])`, `$(pwd)`, `$(cd -- X && pwd)`, `$(echo X)` and `$(printf FMT X)` with `%s`; `$(command -v NAME)` and `$(which NAME)` as a program name NAME (`Call.name`, with no `value`); arrays grown by `+=(...)`, `${a[@]+"${a[@]}"}`, and literal slices of `$@` and arrays. Fewer unknown program names also means a function nothing calls is listed less often.
 - `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
 - `setYielder`: a host with no global timer (a sandboxed hooks worker) passes the sleep an async walk waits on when it hands the event loop back.
@@ -18,6 +19,8 @@
 
 ### Fixed
 
+- `$0` and `$BASH_SOURCE` hold a script's name as its call writes it, so after a `cd` a relative one points where bash looks.
+- `parallel` runs its command once per written-out input, and with an unknown word for any other; `cage` and `gamescope` run their command.
 - A command that runs many script files is read in fewer walks: a script text is parsed where the walk meets it, and a function's walk is kept between walks of one script.
 - A child shell (`bash -c`, a script run by path) no longer sees its caller's arrays.
 - `ip netns exec`, `pasta`, `mutter --`, `rtk` and `cargo watch -s` report the command they run, and a pattern after `rg -e` is not read as `--pre`.

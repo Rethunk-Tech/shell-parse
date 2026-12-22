@@ -289,8 +289,32 @@ test('set -a exports later assignments until +a or +o allexport, and -- stops th
 
 test('parallel with flags and no command runs nothing', () => {
   expect(argv('parallel -j4')).toEqual(['parallel -j4'])
-  expect(argv('parallel -j4 -- git push --force')).toContain('git push --force')
-  expect(argv('parallel echo ::: a b')).toContain('echo')
+  expect(argv('parallel -j4 -- git push --force')).toContain('git push --force ?')
+})
+
+test('parallel runs its command once per written-out input, and with an unknown word for any other', () => {
+  expect(argv('parallel echo ::: a b')).toEqual(['parallel echo ::: a b', 'echo a', 'echo b'])
+  expect(argv('parallel -j 2 git push ::: -f')).toContain('git push -f')
+  expect(argv("parallel 'cd {} && ls' ::: x 'a b'")).toContain('cd a b')
+  expect(argv("parallel 'git push {}' ::: -f")).toContain('git push -f')
+  expect(argv('parallel ::: "git push -f" ls')).toEqual(
+    expect.arrayContaining(['git push -f', 'ls']),
+  )
+  for (const c of [
+    'ls | parallel touch',
+    'parallel touch :::: f',
+    'parallel -N2 touch ::: a b',
+    'parallel touch {.} ::: a.c',
+    'parallel touch ::: a ::: b',
+  ]) {
+    expect([c, argv(c).at(-1)]).toEqual([c, 'touch ?'])
+  }
+})
+
+test('cage and gamescope run their command', () => {
+  expect(argv('cage -d -m last git push -f')).toContain('git push -f')
+  expect(argv('gamescope -W 1920 -f -- git push -f')).toContain('git push -f')
+  expect(argv('gamescope -W 1920 -f').at(-1)).toBe('gamescope -W 1920 -f')
 })
 
 test('an appended write adds to the recorded body instead of replacing it', async () => {
@@ -901,9 +925,9 @@ test('a script read by path binds $0 and BASH_SOURCE to its own path, a recipe o
   const dollar = '$'
   const body = `cd "$(dirname "$0")" && rm -rf "$BASH_SOURCE"/x; echo "${dollar}{BASH_SOURCE[0]}"`
   expect(withFiles('bash /r/s/x.sh', { '/r/s/x.sh': body })).toContain('dirname /r/s/x.sh')
-  expect(withFiles('./x.sh', { '/s/x.sh': body })).toContain('rm -rf /s/x.sh/x')
+  expect(withFiles('./x.sh', { '/s/x.sh': body })).toContain('rm -rf ./x.sh/x')
   expect(withFiles('source ./x.sh', { '/s/x.sh': 'echo "$0" "$BASH_SOURCE"' })).toContain(
-    `echo ${DYN} /s/x.sh`,
+    `echo ${DYN} ./x.sh`,
   )
   expect(withFiles('make ship', { '/s/Makefile#ship': 'echo "$0" "$BASH_SOURCE"' })).toContain(
     `echo ${DYN} ${DYN}`,
