@@ -150,9 +150,12 @@ export const suScripts = (args: Word[]): Word['script'][] =>
     const next = args[i + 1]
     return next ? [next.script] : []
   })
+const SU_USER = /^(?:-[a-zA-Z]*u|--user(?:=|$))/u
 const suShell = (args: Word[]) => {
   const end = args.findIndex((a) => a.value === '--')
-  return suScripts(args.slice(0, end < 0 ? undefined : end)).length > 0
+  const own = args.slice(0, end < 0 ? undefined : end)
+  // With no -u, runuser reads its words as su does: a user, never a command.
+  return suScripts(own).length > 0 || !own.some((a) => SU_USER.test(a.value ?? ''))
 }
 // hyperfine runs each command string, and the ones its setup, prepare, conclude, cleanup and reference options
 // name, through a shell.

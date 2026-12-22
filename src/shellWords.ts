@@ -301,7 +301,7 @@ const withDefault = (w: W, ctx: Ctx, p: Node, name: string): Val | undefined => 
   return { text: d.text, expands: true, subst: d.subst, splits: d.splits, fields: d.fields }
 }
 const GLOB = /[*?[{]/u
-const literalOf = (n: Node | undefined) => {
+export const literalOf = (n: Node | undefined) => {
   const parts = many(n, 'Parts')
   return parts.length === 1 && parts[0]?.Type === 'Lit' ? str(parts[0], 'Value') : undefined
 }

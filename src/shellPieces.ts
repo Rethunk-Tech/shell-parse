@@ -2,7 +2,7 @@
 import { ansiC, beforeStop } from './ansi.ts'
 import { wrapperCwd } from './runners.ts'
 import { noteListed, peek, trackedMap } from './scopeReads.ts'
-import { onStdin, SHELLS, shellFlags, stdinRedirect } from './shellCall.ts'
+import { onStdin, readsStdin, SHELLS, shellFlags, stdinRedirect } from './shellCall.ts'
 import {
   type Call,
   DYN,
@@ -126,10 +126,9 @@ export const shellFromPipe = (call: Call, own: Redirect[], ctx: Ctx) => {
   const { i, dashC, dashS } = shellFlags(args)
   const fedByPipe = (ctx.pipes.at(-1)?.stage ?? 0) > 0
   return (
-    SHELLS.has(call.name) &&
     fedByPipe &&
-    !dashC &&
-    (dashS || i >= args.length || args[i]?.value === '-') &&
+    (readsStdin(call, args) ||
+      (SHELLS.has(call.name) && !dashC && (dashS || i >= args.length || args[i]?.value === '-'))) &&
     !stdinOf(own, ctx)
   )
 }

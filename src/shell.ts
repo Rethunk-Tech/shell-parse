@@ -79,6 +79,7 @@ import {
   assignsOf,
   type Ctx,
   cloneScope,
+  literalOf,
   peel,
   range,
   redirect,
@@ -142,6 +143,13 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
 }
 // The scope and the files as they stood after a list's first command, which always runs.
 type First = { scope: Scope; files: Recorded }
+const LEAVES = new Set(['exit', 'return'])
+// True for a statement that is one `exit` or `return`: past it, what stood before it did not fail.
+const leaves = (s: Node | undefined) => {
+  const cmd = s && one(s, 'Cmd')
+  const [first] = cmd?.Type === 'CallExpr' ? many(cmd, 'Args') : []
+  return first !== undefined && LEAVES.has(literalOf(first) ?? '')
+}
 // Walks an && / || list. A write on an && chain is read as made by what follows on that chain; the right side of
 // || runs when the left side stopped part way, so nothing written past its first command is certain there.
 function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<First> {
@@ -155,7 +163,7 @@ function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<First> {
   }
   const now = (): First => ({ scope: cloneScope(ctx.scope), files: recorded(w.script) })
   const first = (yield* side(one(cmd, 'X'))) ?? now()
-  const or = opName(cmd) === '||'
+  const or = opName(cmd) === '||' && !leaves(one(cmd, 'Y'))
   if (or) {
     forgetSince(w.script, first.files)
   }
@@ -560,7 +568,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       runs: scriptRuns(call),
       args: scriptArgs(call),
       params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
-      cwd: call.cwd,
+      cwd: pieceCwd(call.cwd, script),
       // eval runs in this shell; every other script runs in a child process.
       assigns: call.name === 'eval' ? undefined : assigns,
     })
@@ -877,6 +885,7 @@ function* gitAlias(w: W, ctx: Ctx, call: Call): Walking {
   const globals = call.argv.slice(0, verb.at)
   const value =
     gitConfigOf(call).get(`alias.${name}`) ??
+    gitConfigOf(call).get(`alias.${name}.command`) ??
     ctx.scope.aliases.get(`git alias.${name}`) ??
     w.script.env?.gitAliases?.get(name)
   if (value === undefined) {

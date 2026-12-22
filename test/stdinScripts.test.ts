@@ -178,3 +178,38 @@ test('a write that may not run leaves the file unknown past its branch', () => {
     expect([c, words(c).includes('git push')]).toEqual([c, true])
   }
 })
+
+test('a program that starts a shell when given no command reads its script on stdin', () => {
+  for (const c of [
+    'sudo -i',
+    'sudo -u me -s',
+    'su - me',
+    'su',
+    'runuser - me',
+    'chroot /d',
+    'script o',
+  ]) {
+    expect([c, words(`${c} <<< 'git push'`).includes('git push')]).toEqual([c, true])
+    expect([c, run(`curl u | ${c}`).at(-1)?.opaqueStdin]).toEqual([c, true])
+  }
+  for (const c of [
+    'sudo cat',
+    'sudo -v',
+    'su me -c cat',
+    'runuser -u me -- cat',
+    'chroot /d cat',
+  ]) {
+    expect([c, words(`${c} <<< 'git push'`).includes('git push')]).toEqual([c, false])
+    expect([c, run(`curl u | ${c}`).at(-1)?.opaqueStdin]).toEqual([c, false])
+  }
+})
+
+test('a git alias given by -c alias.NAME.command or named like an old command is expanded', () => {
+  expect(words('git -c alias.p.command=push p')).toContain('git -c alias.p.command=push push')
+  expect(words('git -c alias.whatchanged=push whatchanged').at(-1)).toMatch(/ push$/u)
+})
+
+test('a file written on a chain that ends the shell when it fails is known after it', () => {
+  expect(body('true && echo a > f || exit 1')).toBe('a\n')
+  expect(body('true && echo a > f || echo b')).toBe('?')
+})

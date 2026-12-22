@@ -5,7 +5,7 @@ import { joinPath } from './shellPath.ts'
 
 // git's own subcommands, which no alias can shadow: anything else may be an alias worth looking up.
 const GIT_COMMANDS = new Set(
-  'add am apply archive bisect blame branch bundle cat-file check-ignore checkout cherry cherry-pick clean clone commit config describe diff diff-files diff-index diff-tree difftool fetch for-each-ref format-patch fsck gc grep hash-object help init log ls-files ls-remote ls-tree maintenance merge merge-base merge-tree mergetool mv notes prune pull push range-diff rebase reflog remote repack replace reset restore rev-list rev-parse revert rm shortlog show show-branch show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version whatchanged worktree write-tree'.split(
+  'add am apply archive bisect blame branch bundle cat-file check-ignore checkout cherry cherry-pick clean clone commit config describe diff diff-files diff-index diff-tree difftool fetch for-each-ref format-patch fsck gc grep hash-object help init log ls-files ls-remote ls-tree maintenance merge merge-base merge-tree mergetool mv notes prune pull push range-diff rebase reflog remote repack replace reset restore rev-list rev-parse revert rm shortlog show show-branch show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version worktree write-tree'.split(
     ' ',
   ),
 )
@@ -94,9 +94,21 @@ export const localSshCommand = (args: Word[]) => {
   const rest = args.slice(operandFrom(hostAt + 1))
   return rest[0]?.raw === '--' ? rest.slice(1) : rest
 }
+const SU_COMMAND = /^(?:-[a-zA-Z]*c|--(?:session-)?command(?:=.*)?$)/u
+const SUDO_SHELL = /^(?:-[a-zA-Z]*[is]|--login|--shell)$/u
+// A program that, given no command, starts a shell on its own stdin. One given a command goes by that name.
+const startsShell = ({ name }: Call, args: Word[]) => {
+  const says = (option: RegExp) => args.some((a) => option.test(a.value ?? ''))
+  return (
+    name === 'chroot' ||
+    (name === 'sudo' && says(SUDO_SHELL)) ||
+    ((name === 'su' || name === 'runuser' || name === 'script') && !says(SU_COMMAND))
+  )
+}
 // at and batch queue the commands they read on stdin; `source /dev/stdin` and a bare local ssh run them now.
 export const readsStdin = (call: Call, args: Word[]) =>
   (call.name === 'ssh' && localSshCommand(args)?.length === 0) ||
+  startsShell(call, args) ||
   call.name === 'at' ||
   call.name === 'batch' ||
   ((call.name === 'source' || call.name === '.') && STDIN_FILES.has(args[0]?.value ?? ''))

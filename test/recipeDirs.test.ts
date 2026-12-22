@@ -46,6 +46,17 @@ test('git config alias.NAME.command binds NAME', async () => {
   expect((await run('git config alias.p.command log; git p', {})).pushes).toBe(false)
 })
 
+test('a script a recipe names is read from the directory its runner uses', async () => {
+  const files = {
+    '/w/sub/Makefile': 'ship:\n\tbash ./d.sh\n',
+    '/w/sub/package.json': pkg({ ship: './d.sh' }),
+    '/w/sub/d.sh': 'git push',
+  }
+  for (const c of ['make -C sub ship', 'npm --prefix sub run ship']) {
+    expect([c, (await run(c, files)).pushes]).toEqual([c, true])
+  }
+})
+
 test('a recipe runs in the directory its runner uses', async () => {
   const call = (command: string) =>
     commandsOf(scriptOf(command, parse, undefined, { cwd: '/w' }) as Script, WALK)[0] as never
