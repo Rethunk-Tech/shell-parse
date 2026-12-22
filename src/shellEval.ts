@@ -105,7 +105,37 @@ export const evaluatedClause = (w: W, ctx: Ctx, node: Node) =>
   node.Type === 'TestClause' ? evaluatedTest(w, ctx, one(node, 'X')) : evaluatedArithm(w, ctx, node)
 
 export const READS = new Set(['read', 'mapfile', 'readarray'])
-export const READ_VALUES = new Set(['-C', '-c', '-d', '-i', '-n', '-N', '-p', '-t', '-u'])
+// The option letters that take a value; `read -a` takes a name, so its value reads as an operand.
+const MAPFILE_VALUES = 'CcdnOsu'
+const VALUE_LETTERS: Record<string, string> = {
+  read: 'dinNptu',
+  mapfile: MAPFILE_VALUES,
+  readarray: MAPFILE_VALUES,
+}
+// The words naming what read and mapfile assign, past their option clusters.
+export const readTargets = (name: string, args: Word[]) => {
+  const valued = VALUE_LETTERS[name] ?? ''
+  const out: Word[] = []
+  let options = true
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i] as Word
+    const value = a.value ?? ''
+    if (!(options && value.length > 1 && value.startsWith('-'))) {
+      out.push(a)
+    } else if (value === '--') {
+      options = false
+    } else {
+      const at = [...value].findIndex((c, k) => k > 0 && valued.includes(c))
+      // A value letter that ends its cluster takes the next word.
+      i += at === value.length - 1 ? 1 : 0
+      const attached = value.startsWith('-a') ? value.slice(2) : ''
+      if (attached) {
+        out.push({ ...a, value: attached })
+      }
+    }
+  }
+  return out
+}
 const nameOperands = (call: Call, args: Word[]) => {
   if (call.name === 'printf') {
     return args[0]?.value === '-v' ? args.slice(1, 2) : []
@@ -116,7 +146,7 @@ const nameOperands = (call: Call, args: Word[]) => {
   if (call.name === 'test' || call.name === '[') {
     return args.filter((_, i) => args[i - 1]?.value === '-v')
   }
-  return args.filter((_, i) => READS.has(call.name) && !READ_VALUES.has(args[i - 1]?.value ?? ''))
+  return READS.has(call.name) ? readTargets(call.name, args) : []
 }
 // The names read, printf -v, unset and test -v take are evaluated for the subscripts they hold.
 export const evaluatedNames = (w: W, ctx: Ctx, call: Call) => {

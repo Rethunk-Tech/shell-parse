@@ -29,7 +29,7 @@ import {
   shellFlags,
 } from './shellCall.ts'
 import { completing, plainTree } from './shellComplete.ts'
-import { evaluated, evaluatedNames, forget, READ_VALUES, READS } from './shellEval.ts'
+import { evaluated, evaluatedNames, forget, READS, readTargets } from './shellEval.ts'
 import {
   bindNames,
   declareFunction,
@@ -516,6 +516,7 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
   const unrolled = function* (c: Ctx): Walking {
     for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
       c.scope.env.set(name, value)
+      c.scope.arrays?.delete(name)
       yield* stmtsIn(w, { ...bodyCtx, scope: c.scope, dry: c.dry }, body)
     }
   }
@@ -831,10 +832,13 @@ const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
     }
     return
   }
-  for (const [i, a] of args.entries()) {
-    const before = args[i - 1]?.value ?? ''
-    if (a.value !== undefined && NAME.test(a.value) && !READ_VALUES.has(before)) {
-      forget(ctx, a.value)
+  const targets = readTargets(call.name, args)
+  if (targets.length === 0 && call.name !== 'read') {
+    forget(ctx, 'MAPFILE')
+  }
+  for (const { value } of targets) {
+    if (value !== undefined && NAME.test(value)) {
+      forget(ctx, value)
     }
   }
 }
@@ -859,6 +863,19 @@ const pieceCwd = (cwd: string | undefined, { dir }: Piece) => {
     return cwd
   }
   return dir.value === undefined ? null : joinPath(cwd, dir.value)
+}
+const unsetNames = (ctx: Ctx, args: Word[]) => {
+  for (const a of args) {
+    const name = a.value ?? ''
+    if (SUBSCRIPT.test(name)) {
+      // One element is gone; which ones remain is not tracked.
+      forget(ctx, name.replace(SUBSCRIPT, ''))
+    } else {
+      ctx.scope.env.delete(name)
+      ctx.scope.exported.delete(name)
+      ctx.scope.arrays?.delete(name)
+    }
+  }
 }
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
@@ -895,12 +912,7 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
   } else if (call.name === 'shift') {
     ctx.scope.positional = shifted(ctx.scope.positional, args)
   } else if (call.name === 'unset') {
-    for (const a of args) {
-      const name = a.value ?? ''
-      ctx.scope.env.delete(name)
-      ctx.scope.exported.delete(name)
-      ctx.scope.arrays?.delete(name)
-    }
+    unsetNames(ctx, args)
   }
 } // The script a shell call runs: its -c string, a script file, else its stdin; eval's arguments.
 const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefined => {

@@ -281,6 +281,8 @@ export function* runFunction(
   yield* w.walkStmt({ ...ctx, fdepth: ctx.fdepth + 1 }, body)
   scope.positional = callerArgs
   for (const [local, { value, exported }] of saved) {
+    // A local array's elements are not the caller's.
+    scope.arrays?.delete(local)
     if (value === undefined) {
       scope.env.delete(local)
     } else {

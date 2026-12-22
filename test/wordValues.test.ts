@@ -40,6 +40,21 @@ test('"${a[*]}" is one word', () => {
   expect(one('a=(x y); probe ${a[*]} "${a[@]}"')).toEqual(['x', 'y', 'x', 'y'])
 })
 
+test('an array forgets elements the shell replaces', () => {
+  for (const command of [
+    'a=(x); mapfile -t a; probe "${a[@]}"',
+    'a=(x); readarray -n 1 a; probe "${a[@]}"',
+    'MAPFILE=(x); mapfile -t; probe "${MAPFILE[@]}"',
+    'a=(x); read -ra a; probe "${a[@]}"',
+    'a=(x y); unset \'a[0]\'; probe "${a[@]}"',
+    'a=(x); f() { local a=(y); }; f; probe "${a[@]}"',
+    'a=(x); for a in z; do :; done; probe "${a[@]}"',
+  ]) {
+    expect(one(command), command).toEqual(['?'])
+  }
+  expect(one('t=x; mapfile -t a; probe "$t"')).toEqual(['x'])
+})
+
 test('arithmetic and := forget their target', () => {
   for (const command of [
     'A=1; ((A=2)); probe $A',
