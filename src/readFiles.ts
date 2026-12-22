@@ -561,7 +561,7 @@ export async function readScriptFiles(
       unwritten.set(script, missing)
       return
     }
-    await spellReadSources((p) => reader.exists(p), files)
+    await spellReadSources((p) => reader.exists(p), files, walk.cwd)
     await completeAsync(script, parse, walk)
     completed = files.size
   }

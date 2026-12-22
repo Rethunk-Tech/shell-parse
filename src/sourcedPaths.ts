@@ -110,28 +110,65 @@ const locate = (value: string, own: OwnPath): string | undefined => {
   }
   return substDir(parts, own)
 }
-// A script's assignments by name, each with the byte its line starts at, in order.
+const COMMENT = /^\s*(?:#.*)?$/u
+const WORD_END = /[\s;&|<>]/u
+// An assignment's value when it is all its line says: one word, then nothing but a comment.
+const wholeValue = (rest: string) => {
+  const open: string[] = []
+  let i = 0
+  for (; i < rest.length; i += 1) {
+    const ch = rest[i] as string
+    const top = open.at(-1)
+    if (ch === '\\' && top !== "'") {
+      i += 1
+    } else if (ch === top || (ch === ')' && top === '(')) {
+      open.pop()
+    } else if (top !== "'" && ch === '$' && rest[i + 1] === '(') {
+      open.push('(')
+      i += 1
+    } else if (top !== "'" && (ch === '"' || (ch === "'" && top !== '"') || ch === '(')) {
+      open.push(ch)
+    } else if (open.length === 0 && WORD_END.test(ch)) {
+      break
+    }
+  }
+  return COMMENT.test(rest.slice(i)) ? rest.slice(0, i) : undefined
+}
+// Every name a script assigns or reads into, anywhere in it: how often, and the value of a line that assigns it.
+const WRITTEN = /(?<![\w$-])([A-Za-z_]\w*)\+?=/gu
+const READ = /(?<![\w-])read[ \t]+([^\n;&|<>#]*)/gu
+const NAME = /[A-Za-z_]\w*/gu
 const assignmentsIn = (text: string) => {
-  const found = new Map<string, { at: number; value: string }[]>()
+  const times = new Map<string, number>()
+  const note = (name: string) => times.set(name, (times.get(name) ?? 0) + 1)
+  for (const m of text.matchAll(WRITTEN)) {
+    note(m[1] ?? '')
+  }
+  for (const m of text.matchAll(READ)) {
+    for (const name of m[1]?.match(NAME) ?? []) {
+      // Read into: never a value the script holds.
+      note(name)
+      note(name)
+    }
+  }
+  const values = new Map<string, { at: number; value: string }>()
   let at = 0
   for (const line of text.split('\n')) {
-    const { name, value } = ASSIGN.exec(line)?.groups ?? {}
-    if (name !== undefined && value !== undefined) {
-      const list = found.get(name)
-      if (list) {
-        list.push({ at, value })
-      } else {
-        found.set(name, [{ at, value }])
-      }
+    const { name, value: rest } = ASSIGN.exec(line)?.groups ?? {}
+    const value = rest === undefined ? undefined : wholeValue(rest)
+    if (name !== undefined && value !== undefined && times.get(name) === 1) {
+      values.set(name, { at, value })
     }
     at += line.length + 1
   }
-  return found
+  return values
 }
 type Assignments = ReturnType<typeof assignmentsIn>
-// The last assignment of `name` that runs before the byte `before`.
-const assignedIn = (all: Assignments, name: string, before: number | undefined) =>
-  all.get(name)?.findLast((a) => before === undefined || a.at <= before)?.value
+// The value `name` holds at the byte `before`, when the script assigns it that once.
+const assignedIn = (all: Assignments, name: string, before: number | undefined) => {
+  const found = all.get(name)
+  return found && (before === undefined || found.at <= before) ? found.value : undefined
+}
 // The script's own directory or file, for a variable that is one of them spelled whole; undefined otherwise.
 const ownWord = (whole: string, own: OwnPath) => {
   if (OWN_DIR.test(whole)) {
@@ -202,21 +239,19 @@ export const spellSources = (text: string, own: OwnPath) => {
   return out
 }
 
-// Each read script file's own place, for the sources that build their path from it: its directory, and the
-// root of the repository it sits in (its nearest parent holding a .git), read from disk.
-async function ownPathOf(exists: (p: string) => Promise<boolean>, file: string): Promise<OwnPath> {
-  const dir = dirName(file)
-  let repo: string | undefined
-  for (let at = dir; ; at = dirName(at)) {
+// The nearest of `from` and its parents holding a .git, read from disk: where git calls the top level.
+async function repoOf(exists: (p: string) => Promise<boolean>, from: string | undefined) {
+  if (from === undefined) {
+    return
+  }
+  for (let at = from; ; at = dirName(at)) {
     if (await exists(`${at}/.git`)) {
-      repo = at
-      break
+      return at
     }
     if (at === '/') {
-      break
+      return
     }
   }
-  return { file, dir, repo }
 }
 // A script file's own `source "$REPO_ROOT/scripts/x.sh"` spells that path out in the text the walk reads, so
 // the sourced file is read as a literal one is. One still naming an inherited or computed variable is left as
@@ -224,12 +259,14 @@ async function ownPathOf(exists: (p: string) => Promise<boolean>, file: string):
 export async function spellReadSources(
   exists: (p: string) => Promise<boolean>,
   files: Map<string, string>,
+  cwd?: string | undefined,
 ) {
+  const repo = await repoOf(exists, cwd)
   for (const [path, text] of files) {
     if (!text.includes('$')) {
       continue
     }
-    const spelled = spellSources(text, await ownPathOf(exists, path))
+    const spelled = spellSources(text, { file: path, dir: dirName(path), repo })
     if (spelled !== text) {
       files.set(path, spelled)
     }

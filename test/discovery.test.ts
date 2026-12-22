@@ -224,6 +224,28 @@ test('several -f files are read as one makefile', async () => {
   expect([...(script.files?.values() ?? [])].filter(Boolean)).toEqual(['git push\necho ship'])
 })
 
+test('a sourced path comes only from a value the script surely holds', async () => {
+  const spelled = async (head: string, files: Record<string, string> = {}) => {
+    const text = `${head}\nsource "$R/x.sh"\n`
+    const script = await runWith(
+      'bash s/a.sh',
+      memory({ ...files, '/w/s/a.sh': text, '/w/lib/x.sh': '', '/w/x.sh': '' }),
+    )
+    return script.files?.get('/w/s/a.sh') === text ? '' : script.files?.get('/w/s/a.sh')
+  }
+  expect(await spelled('R=/w/lib # comment')).toContain("source '/w/lib/x.sh'")
+  for (const head of [
+    'R=/w/lib; R=/w/other',
+    'R=/w/lib\nR=/w/lib',
+    'R=/w/lib\nread -r R',
+    'R=/w/lib true',
+  ]) {
+    expect([head, await spelled(head)]).toEqual([head, ''])
+  }
+  const git = { '/w/.git': '', '/w/s/.git': '' }
+  expect(await spelled('R=$(git rev-parse --show-toplevel)', git)).toContain("source '/w/x.sh'")
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
