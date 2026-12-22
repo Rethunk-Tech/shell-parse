@@ -155,10 +155,35 @@ export const scriptRuns = (call: Call) => {
     ? 'program'
     : undefined
 }
-// The words a script file's call hands it: after the operand of a shell (`bash x.sh A B`), after the name of a
-// program run by path.
-export const scriptArgs = (call: Call) =>
-  SHELLS.has(call.name) ? call.argv.slice(shellFlags(call.argv.slice(1)).i + 2) : call.argv.slice(1)
+const STDIN_OPERAND = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/u
+// The words a script's call hands it: after the name of a program run by path, after a shell's script operand
+// (`bash x.sh A B`), and from the first operand under -s, which names no script.
+export const scriptArgs = (call: Call) => {
+  if (!SHELLS.has(call.name)) {
+    return call.argv.slice(1)
+  }
+  const args = call.argv.slice(1)
+  const { i, dashC, dashS } = shellFlags(args)
+  const bare = !dashC && dashS && !STDIN_OPERAND.test(args[i]?.value ?? '')
+  return args.slice(bare ? i : i + 1)
+}
+const UNQUOTED_GLOB = /^[^'"\\]*[*?[][^'"\\]*$/u
+// $0 and $1.. of a `-c` text or a script on stdin. A word the run supplies (xargs, `{}`) or an unknown or globbed
+// one can shift every parameter, so then none is known.
+export const shellParams = (call: Call) => {
+  const words = scriptArgs(call)
+  const { dashC } = shellFlags(call.argv.slice(1))
+  const rest = dashC ? words.slice(1) : words
+  const known =
+    !call.stdinArgs &&
+    rest.every(
+      (a) => a.value !== undefined && !a.value.includes('{}') && !UNQUOTED_GLOB.test(a.raw),
+    )
+  return {
+    zero: dashC && words[0] ? (words[0].value ?? DYN) : undefined,
+    positional: known ? rest.map((a) => a.value as string) : undefined,
+  }
+}
 const prints = (call: Call) =>
   (call.name === 'echo' || call.name === 'printf') && literalOutput(call) !== undefined
 const stageOutput = (call: Call) =>

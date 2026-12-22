@@ -58,6 +58,7 @@ import {
   scriptRuns,
   shellFromPipe,
   shellFromRedirect,
+  shellParams,
   stdinOf,
 } from './shellPieces.ts'
 import {
@@ -512,6 +513,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       outer,
       runs: scriptRuns(call),
       args: scriptArgs(call),
+      params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
       cwd: call.cwd,
       // eval runs in this shell; every other script runs in a child process.
       assigns: call.name === 'eval' ? undefined : assigns,
@@ -666,6 +668,7 @@ function* nest(
     outer = ctx.outer,
     runs,
     args,
+    params,
     assigns,
     cwd = ctx.scope.cwd,
   }: {
@@ -675,6 +678,8 @@ function* nest(
     // How the call reads its script file: run as a program or by a shell (own $0), or sourced.
     runs?: 'program' | 'source'
     args?: Word[]
+    // $0 and $1.. of a shell's `-c` or stdin text.
+    params?: ReturnType<typeof shellParams> | undefined
     // The call's prefix assignments: they reach the child process, unexported names in the parent do not.
     assigns?: Map<string, string>
     // null: the directory is unknown (a computed `gate -C`), where undefined takes this shell's.
@@ -719,6 +724,12 @@ function* nest(
     runs,
     args,
   })
+  if (params) {
+    scope.positional = params.positional
+    if (params.zero !== undefined) {
+      scope.env.set('0', params.zero)
+    }
+  }
   const inner = {
     ...ctx,
     src: srcOf(text, piece.base),

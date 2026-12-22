@@ -43,3 +43,26 @@ test('the last stdin redirect wins, the nearest compound first', () => {
     expect([c, run(c).some((x) => x.opaqueStdin)]).toEqual([c, true])
   }
 })
+
+test('-s, -c and stdin scripts take the words after them', () => {
+  for (const c of [
+    "bash -s push origin <<< 'git $1'",
+    "bash -s -- push <<< 'git $1'",
+    "bash - push <<< 'git $1'",
+    "bash /dev/stdin push <<< 'git $1'",
+    `bash -c 'git "$1"' _ push`,
+    `sh -ec 'git "$@"' _ push`,
+    "bash -c '$0 push' git",
+    `echo 'git "$1"' | bash -s push`,
+  ]) {
+    expect([c, words(c).includes('git push')]).toEqual([c, true])
+  }
+  expect(words(`bash -c 'git "$1"' _`)).toContain('git ')
+  for (const c of [
+    `echo push | xargs sh -c 'git "$1"' _`,
+    `bash -c 'git "$2"' _ $X push`,
+    `find . -exec sh -c 'git "$1"' _ {} \\;`,
+  ]) {
+    expect([c, words(c)]).toEqual([c, expect.arrayContaining(['git ?'])])
+  }
+})
