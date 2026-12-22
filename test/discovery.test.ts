@@ -329,12 +329,14 @@ test('an operand the runner finds somewhere else is unread when the path is miss
     ['node dir', '/w/dir'],
     ['python3 dir', '/w/dir'],
     ['bash tool.sh', '/w/tool.sh'],
-    ['source env.sh', '/w/env.sh'],
   ] as const) {
     const script = await runWith(command, reader)
     expect([command, unreadScripts(script)]).toEqual([command, [path]])
   }
-  expect(unreadScripts(await runWith('bash ./tool.sh; node gone', reader))).toEqual([])
+  // A shell that sources a missing file reads nothing.
+  for (const command of ['bash ./tool.sh; node gone', 'source env.sh', '[ -f .env ] && . .env']) {
+    expect([command, unreadScripts(await runWith(command, reader))]).toEqual([command, []])
+  }
 })
 
 test('a FIFO, socket or device is reported unread and never read', async () => {

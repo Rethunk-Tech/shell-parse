@@ -22,7 +22,7 @@ import {
   type Read,
   scriptOfAsync,
 } from './shell.ts'
-import { scriptFileOf } from './shellCall.ts'
+import { SHELLS, scriptFileOf } from './shellCall.ts'
 import {
   CALLS_CUT,
   type Call,
@@ -382,9 +382,12 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   const searched = new Set<string>()
   for (const [i, c] of runs.entries()) {
     const scriptFile = scriptFileOf(c, undefined)
-    const bare = c.argv
-      .slice(1)
-      .some((a) => a.value?.includes('/') === false && joinPath(c.cwd, a.value) === scriptFile)
+    // A missing `source` operand is the usual guard for an optional file, so only a shell's counts.
+    const bare =
+      SHELLS.has(c.name) &&
+      c.argv
+        .slice(1)
+        .some((a) => a.value?.includes('/') === false && joinPath(c.cwd, a.value) === scriptFile)
     if (scriptFile !== undefined && bare) {
       searched.add(source(scriptFile))
     }
