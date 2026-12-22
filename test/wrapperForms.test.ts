@@ -50,6 +50,16 @@ test('script reads an attached -c command and the words after --', () => {
   expect(argv("script -Oc 'git push'")).toHaveLength(1)
 })
 
+test('fd ends a cluster at a value letter and runs every -x group', () => {
+  for (const c of ['fd -tx rm /usr', 'fd -ex rm /usr']) {
+    expect([c, argv(c).length]).toEqual([c, 1])
+  }
+  expect(argv("fd a -x git push ';' -X git pull")).toEqual(
+    expect.arrayContaining(['git push', 'git pull']),
+  )
+  expect(argv('fd a -Hxrm')).toContain('rm')
+})
+
 test('command -v among any of its options looks a command up and runs nothing', () => {
   for (const c of ['command -pv ls /tmp', 'command -p -v ls /tmp', 'command -V ls']) {
     expect([c, argv(c).some((a) => a.startsWith('ls'))]).toEqual([c, false])

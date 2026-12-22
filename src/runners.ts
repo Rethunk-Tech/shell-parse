@@ -66,8 +66,9 @@ const runnerWords = (args: Word[], from: number) => {
 const SCRIPT_C = /^-[^-cIOBTmoEt]*c(?<cmd>.*)$/su
 export const RUN_FLAG = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 export const FD_EXEC = new Set(['-x', '--exec', '-X', '--exec-batch'])
-// `-HX rm`: the exec flag ends a short-option cluster; `--exec=rm` carries its first word attached.
-const FD_EXEC_CLUSTER = /^-[A-Za-z]*[xX]$/u
+// `-HX rm`: the exec flag sits in a short cluster after no letter that takes a value (`-tx` is a type); `--exec=rm`
+// and `-xrm` carry the first word attached.
+const FD_EXEC_CLUSTER = /^-(?:[^-detESocjCxX=]*[xX])(?:=?(?<first>.+))?$/su
 const FD_EXEC_ATTACHED = /^--exec(?:-batch)?=(?<first>.*)$/su
 // util-linux script's long options.
 const SCRIPT_LONGS = [
@@ -217,29 +218,39 @@ const sshPieces = (args: Word[]): Piece[] => {
   // ssh hands the remote shell its arguments joined by spaces, so a quoted argument is the text it holds.
   return [{ text: command.map((w) => w.value ?? w.raw).join(' '), base: undefined }]
 }
+const fdAttached = (a: Word | undefined) => {
+  const v = a?.value ?? ''
+  if (FD_EXEC_ATTACHED.test(v)) {
+    return FD_EXEC_ATTACHED.exec(a?.raw ?? '')?.groups?.first
+  }
+  return FD_EXEC.has(v) ? undefined : FD_EXEC_CLUSTER.exec(v)?.groups?.first
+}
 // fd's command takes every word after the flag, up to a `;`. `at` indexes the flag in args; `first` is the command's
 // first word.
-export const fdExec = (args: Word[]): { at: number; first: string | undefined } | undefined => {
-  const at = args.findIndex((a) => {
+export const fdExec = (
+  args: Word[],
+  from = 0,
+): { at: number; first: string | undefined } | undefined => {
+  const at = args.findIndex((a, i) => {
     const v = a.value ?? ''
-    return FD_EXEC.has(v) || FD_EXEC_CLUSTER.test(v) || FD_EXEC_ATTACHED.test(v)
+    return i >= from && (FD_EXEC.has(v) || FD_EXEC_CLUSTER.test(v) || FD_EXEC_ATTACHED.test(v))
   })
-  if (at < 0) {
-    return
-  }
-  const attached = FD_EXEC_ATTACHED.exec(args[at]?.raw ?? '')?.groups?.first
-  return { at, first: attached ?? args[at + 1]?.value }
+  return at < 0 ? undefined : { at, first: fdAttached(args[at]) ?? args[at + 1]?.value }
 }
 const fdPieces = (args: Word[]): Piece[] => {
-  const exec = fdExec(args)
-  if (!exec) {
-    return []
+  const pieces: Piece[] = []
+  let exec = fdExec(args)
+  while (exec) {
+    const { at } = exec
+    const semi = args.findIndex((b, j) => j > at && b.value === ';')
+    const end = semi < 0 ? args.length : semi
+    const attached = fdAttached(args[at])
+    const words = args.slice(at + 1, end).map((a) => a.raw)
+    const text = [...(attached === undefined ? [] : [attached]), ...words].join(' ')
+    pieces.push({ text, base: undefined })
+    exec = fdExec(args, end + 1)
   }
-  const end = args.findIndex((b, j) => j > exec.at && b.value === ';')
-  const words = args.slice(exec.at + 1, end < 0 ? undefined : end)
-  const attached = FD_EXEC_ATTACHED.exec(args[exec.at]?.raw ?? '')?.groups?.first
-  const text = [...(attached === undefined ? [] : [attached]), ...words.map((a) => a.raw)].join(' ')
-  return [{ text, base: undefined }]
+  return pieces
 }
 // tmux options and per-command flags that take a value, so it is not read as the shell command.
 const TMUX_VALUE_FLAG = new Set(['-c', '-e', '-F', '-n', '-s', '-t', '-x', '-y', '-N', '-l', '-T'])
