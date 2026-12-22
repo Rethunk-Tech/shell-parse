@@ -1,5 +1,6 @@
 // What a call feeds the next stage of a pipeline, and how a shell call reads its script.
 import { ansiC, beforeStop } from './ansi.ts'
+import { argsOf } from './positionals.ts'
 import { wrapperCwd } from './runners.ts'
 import { noteListed, peek, trackedMap } from './scopeReads.ts'
 import { onStdin, readsStdin, SHELLS, shellFlags, stdinRedirect } from './shellCall.ts'
@@ -203,7 +204,8 @@ export const feedOf = (call: Call | undefined, stage: Call[]): Piece | undefined
 }
 // The shell a nested script runs in. A child process gets the exported names only and starts in cwd (`env -C`
 // moves it); the call's prefix assignments reach it. A script read by path knows its own name (`$(dirname "$0")`
-// resolves) and takes the call's words as $1.. ; a sourced file keeps its caller's $0 and parameters.
+// resolves) and takes the call's words as $1.. ; a sourced file keeps its caller's $0, and its parameters unless
+// it is given words.
 export const bindScope = (
   scope: Ctx['scope'],
   parent: Ctx['scope'],
@@ -227,7 +229,13 @@ export const bindScope = (
   if (o.file !== undefined && o.runs !== undefined) {
     if (o.runs === 'program') {
       scope.env.set('0', o.file)
-      scope.positional = o.args?.map((a) => a.value ?? DYN)
+      scope.positional = o.args && argsOf(o.args, parent.positional)
+    } else {
+      // The words after `source` are the file, then its parameters.
+      const words = o.args?.slice(o.args[0]?.value === '--' ? 2 : 1)
+      if (words?.length) {
+        scope.positional = argsOf(words, parent.positional)
+      }
     }
     scope.env.set('BASH_SOURCE', o.file)
   }

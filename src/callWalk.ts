@@ -1,3 +1,4 @@
+import { argsOf, splitAt } from './positionals.ts'
 import {
   closeFrame,
   type Frame,
@@ -10,13 +11,7 @@ import {
   was,
   wasExported,
 } from './scopeReads.ts'
-import {
-  declaredCount,
-  isOpen,
-  positionalOf,
-  retireDefinition,
-  runFunction,
-} from './shellExport.ts'
+import { declaredCount, isOpen, retireDefinition, runFunction } from './shellExport.ts'
 import type { Node, Word } from './shellNodes.ts'
 import type { Ctx, Scope, W } from './shellWords.ts'
 import {
@@ -84,7 +79,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
   return JSON.stringify([
     idOf(body),
     name,
-    positional,
+    [positional, splitAt(positional)],
     [
       ctx.file,
       ctx.dialect,
@@ -307,7 +302,7 @@ export function* callFunction(
   call: { body: Node; name: string; argv: Word[]; unknownArgs?: boolean },
 ): Walking {
   const { body, name } = call
-  const positional = call.unknownArgs ? undefined : positionalOf(call.argv)
+  const positional = call.unknownArgs ? undefined : argsOf(call.argv.slice(1), ctx.scope.positional)
   const run = () => runFunction(w, ctx, body, positional)
   if (ctx.stdin !== undefined || ctx.input !== undefined || ctx.redirects.length > 0) {
     yield* run()

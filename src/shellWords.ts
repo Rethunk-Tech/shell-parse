@@ -2,6 +2,7 @@
 // and the wrappers that run another command.
 
 import { ansiC } from './ansi.ts'
+import { nthArg } from './positionals.ts'
 import { trackedMap, trackedSet } from './scopeReads.ts'
 import { evaluated, evaluatedClause } from './shellEval.ts'
 import { knownFields, positionalAll, splits } from './shellFields.ts'
@@ -259,7 +260,7 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   }
   const inFunction = given !== undefined && POSITIONAL.test(name)
   const env = inFunction
-    ? (given[Number(name) - 1] ?? '')
+    ? nthArg(given, Number(name))
     : (ctx.scope.env.get(name) ?? pwdOf(ctx, name))
   const text = name === '!' ? LAST_JOB : env
   // An unquoted variable splits into words at the IFS in effect.

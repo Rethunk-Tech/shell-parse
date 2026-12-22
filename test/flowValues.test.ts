@@ -54,6 +54,20 @@ test('a recursive call past a branch a known positional pruned is walked once mo
   expect(texts('f() { probe; f; }; f').filter((t) => t === 'probe')).toHaveLength(2)
 })
 
+test('a sourced file takes the words it is given; $N past an unquoted unknown word is unknown', () => {
+  const files = { '/s/p.sh': 'echo "$1"' }
+  expect(texts('set -- old; . ./p.sh new; echo "$1"', files)).toEqual(
+    expect.arrayContaining(['echo new', 'echo old']),
+  )
+  expect(texts('set -- old; . ./p.sh', files)).toContain('echo old')
+  const body = 'f() { echo "$1" "$2"; echo "$@"; }; '
+  expect(texts(`${body}f $X c`)).toEqual(expect.arrayContaining(['echo ? ?', 'echo ? c']))
+  expect(texts(`${body}g() { f "$@"; }; g $X c`)).toContain('echo ? ?')
+  expect(texts(`${body}f "$X" c`)).toContain('echo ? c')
+  expect(texts('f() { shift; echo "$1"; }; f $X b c')).toContain('echo ?')
+  expect(texts('bash x.sh $X c', { '/s/x.sh': 'echo "$2"' })).toContain('echo ?')
+})
+
 test("export -f keeps the function's calls, whose caller the walk cannot see", () => {
   const body = 'f(){ probe push; }; g(){ probe other; }; '
   for (const exported of ['export -f f', 'declare -fx f', 'export -f -- f']) {

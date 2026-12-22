@@ -940,12 +940,12 @@ test('a function no word of the run names adds no calls; a name the walk cannot 
   }
 })
 
-test('a script file run by a shell or by path gets its $1.. and "$@" from the call, a sourced file ignores its words', () => {
+test('a script file run by a shell or by path gets its $1.. and "$@" from the call, a sourced file takes them too', () => {
   const body = 'echo "$1" "$2" "$@"'
   expect(withFiles('bash x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
   expect(withFiles('./x.sh A B', { '/s/x.sh': body })).toContain('echo A B A B')
   expect(withFiles('bash x.sh A "$X"', { '/s/x.sh': body })).toContain(`echo A ${DYN} A ${DYN}`)
-  expect(withFiles('source x.sh A', { '/s/x.sh': 'echo "$1"' })).toContain(`echo ${DYN}`)
+  expect(withFiles('source x.sh A', { '/s/x.sh': 'echo "$1"' })).toContain('echo A')
 })
 
 test('printf and echo -e decode their escapes before a shell reads them; other producers are opaque', () => {

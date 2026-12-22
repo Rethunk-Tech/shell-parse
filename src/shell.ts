@@ -4,6 +4,7 @@
 import { callFunction } from './callWalk.ts'
 import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
 import { readsJobFiles } from './launcherScripts.ts'
+import { markSplit, nthArg, splitAt } from './positionals.ts'
 import { runnerPieces } from './runners.ts'
 import {
   expandingHas,
@@ -399,8 +400,8 @@ const positionalValue = (ctx: Ctx, n: Node | undefined) => {
   if (!(n && POSITIONAL_WORD.test(range(ctx, n).raw))) {
     return
   }
-  const index = Number(range(ctx, n).raw.match(POSITIONAL_DIGIT)?.[0]) - 1
-  const value = ctx.scope.positional?.[index] ?? (ctx.scope.positional ? '' : DYN)
+  const index = Number(range(ctx, n).raw.match(POSITIONAL_DIGIT)?.[0])
+  const value = ctx.scope.positional ? nthArg(ctx.scope.positional, index) : DYN
   return value.includes(DYN) ? undefined : value
 }
 const literalWord = (ctx: Ctx, n: Node | undefined) => {
@@ -804,7 +805,14 @@ const shifted = (positional: string[] | undefined, args: Word[]) => {
   if (positional === undefined || args.length > 1 || !Number.isInteger(n) || n < 0) {
     return
   }
-  return n <= positional.length ? positional.slice(n) : positional
+  const at = splitAt(positional)
+  // Dropping a word of unknown count leaves none of the rest in a known place.
+  if (at !== undefined && n > at) {
+    return
+  }
+  return n <= positional.length
+    ? markSplit(positional.slice(n), at === undefined ? undefined : at - n)
+    : positional
 }
 // Where a piece runs: the call's directory, or the one its own `dir` names (null when only the run knows it).
 const pieceCwd = (cwd: string | undefined, { dir }: Piece) => {
@@ -888,11 +896,21 @@ const scriptRun = (w: W, call: Call, own: Redirect[], ctx: Ctx): Piece | undefin
   return dashS || i >= args.length || args[i]?.value === '-' ? stdinBody() : undefined
 }
 // What a sourced file leaves in the shell that read it.
-const handBack = (to: Scope, from: Scope, bash: string | undefined) => {
+const handBack = (
+  to: Scope,
+  from: Scope,
+  given: string[] | undefined,
+  bash: string | undefined,
+) => {
   to.cwd = from.cwd
   to.allexport = from.allexport
   to.noclobber = from.noclobber
-  to.positional = from.positional
+  // A file given words of its own leaves the caller's in place, unless it replaced or shifted them.
+  if (given === to.positional) {
+    to.positional = from.positional
+  } else if (from.positional !== given) {
+    to.positional = undefined
+  }
   if (bash === undefined) {
     to.env.delete('BASH_SOURCE')
   } else {
@@ -994,8 +1012,9 @@ function* nest(
     }
   }
   if (sourced) {
+    const given = scope.positional
     yield* walk()
-    handBack(ctx.scope, scope, bash)
+    handBack(ctx.scope, scope, given, bash)
     return
   }
   return yield* piece.file === undefined || sameShell ? walk() : walkedFile(w, run, key, walk)

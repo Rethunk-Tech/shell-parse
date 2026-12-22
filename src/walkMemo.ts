@@ -1,3 +1,4 @@
+import { splitAt } from './positionals.ts'
 import { markOpaque } from './scopeReads.ts'
 import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
 import {
@@ -404,6 +405,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       ctx.input?.body?.text,
       scope.cwd,
       scope.positional,
+      splitAt(scope.positional),
       [...(scope.arrays ?? [])],
     ],
     [[...scope.funcs].map(([k, f]) => [k, idOf(f.body), isOpen(f.body)]), [...scope.aliases]],
