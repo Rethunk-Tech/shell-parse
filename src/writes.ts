@@ -21,6 +21,7 @@ import {
   type Words,
   withText,
 } from './outputWords.ts'
+import { RUN_FLAG } from './runners.ts'
 import { gitVerb } from './shellCall.ts'
 import { type Call, DYN, type Word, writesRedirect } from './shellNodes.ts'
 import { joinPath } from './shellPath.ts'
@@ -559,30 +560,70 @@ export const writeTexts = (c: Call, opts: WriteOptions = {}) => {
 
 // xargs' placeholder (`-I{}`, `-I %`, `-J %`), `{}` when it names none: the words a command writes through it
 // are the run's, so no guard can say which file they name. The flags sit on the xargs wrapper, not the call.
-const PLACEHOLDER_FLAGS = new Set(['-I', '-J', '--replace', '--max-lines'])
-const PLACEHOLDER_ATTACHED = /^-(?:I|J)(?<value>.+)$/u
+const REPLACE_LONG = /^--replace(?:=(?<value>.*))?$/u
+// The placeholder xargs was given, or undefined when it appends its words to the command.
 const placeholderOf = (c: Call) => {
   const words = c.wrappers.flatMap((w) => (w.name === 'xargs' ? w.words : []))
   for (const [i, a] of words.entries()) {
     const v = a.value ?? ''
-    if (PLACEHOLDER_FLAGS.has(v)) {
-      return words[i + 1]?.text ?? '{}'
+    const long = REPLACE_LONG.exec(v)
+    if (long) {
+      return long.groups?.value || '{}'
     }
-    const attached = PLACEHOLDER_ATTACHED.exec(v)?.groups?.value
-    if (attached !== undefined) {
-      return attached
+    const found = valueAt(v, 'adEeIiJLlnPs')
+    if (found?.letter === 'i') {
+      return found.rest || '{}'
+    }
+    if (found?.letter === 'I' || found?.letter === 'J') {
+      return found.rest || (words[i + 1]?.text ?? '{}')
     }
   }
-  return '{}'
+  return
 }
-/** A call xargs feeds arguments writes a file only the run names: the placeholder in a write word, or a
- * redirect into the placeholder. False for a call whose writes are all spelled out, or that xargs does not
- * feed. A target built from another variable (`>/var/tmp/x-$shard/x`) is not xargs' to fill, so it passes. */
+// Whether words appended to a call name files it writes: a writer of every path, a link, an in-place editor,
+// a download, or a copier whose destination is the last word.
+const writesAppended = (c: Call) => {
+  const args = c.argv.slice(1)
+  if (WRITERS.has(c.name) || c.name === 'ln') {
+    return true
+  }
+  if (DEST_COPIERS.has(c.name)) {
+    return targetWord(c) === undefined
+  }
+  if (IN_PLACE_EDITORS.has(c.name)) {
+    return editsInPlace(c, args)
+  }
+  return (
+    c.name === 'wget' ||
+    c.name === 'aria2c' ||
+    (c.name === 'curl' && args.some((a) => CURL_REMOTE_NAME.test(a.value ?? '')))
+  )
+}
+// Whether a find -exec command writes the `{}` it is handed.
+const findExecWrites = (c: Call) =>
+  c.name === 'find' &&
+  c.argv.some((a, i) => {
+    if (!RUN_FLAG.has(a.value ?? '')) {
+      return false
+    }
+    const rest = c.argv.slice(i + 1)
+    const end = rest.findIndex((b) => b.value === ';' || b.value === '+')
+    const argv = rest.slice(0, end < 0 ? undefined : end)
+    const run = { ...c, name: argv[0]?.value ?? '', argv, wrappers: [], redirects: [] }
+    return argWriteWords(run).some((w) => w.text.includes('{}'))
+  })
+/** A call xargs or find -exec feeds arguments writes a file only the run names: a writer xargs appends to,
+ * or the placeholder in a write word or redirect. False for a call whose writes are all spelled out. A target
+ * built from another variable (`>/var/tmp/x-$shard/x`) is not xargs' to fill, so it passes. */
 export const unknownWrite = (c: Call) => {
   if (!c.stdinArgs) {
-    return false
+    return findExecWrites(c)
   }
-  const placeholder = placeholderOf(c)
+  const given = placeholderOf(c)
+  if (given === undefined && writesAppended(c)) {
+    return true
+  }
+  const placeholder = given ?? '{}'
   const unnamed = (text: string) => text.includes(placeholder)
   const redirect = c.redirects.some((r) => writesRedirect(r) && unnamed(r.target?.text ?? ''))
   return redirect || argWriteWords(c).some((a) => unnamed(a.text))

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { writeTexts } from '../src/writes.ts'
+import { unknownWrite, writeTexts } from '../src/writes.ts'
 import { calls } from './parse.ts'
 
 const texts = (cmd: string) => calls(cmd).flatMap((c) => writeTexts(c))
@@ -84,4 +84,22 @@ test('inline code is found after an option with a separate value', () => {
     ['node --require ./x s.js F', [], ['F']],
   ]
   expect(wrong(rows)).toEqual([])
+})
+
+test('a writer fed its paths by xargs or find writes an unknown file', () => {
+  const rows: [string, boolean][] = [
+    ['rg -l x | xargs sed -i s/a/b/', true],
+    ['echo F | xargs rm -f', true],
+    ['echo F | xargs --replace=% touch %', true],
+    ['echo F | xargs -i% touch %', true],
+    ['echo F | xargs -rI% touch %', true],
+    ['find . -exec rm {} +', true],
+    ['echo F | xargs -I% cp % out', false],
+    ['echo F | xargs cp -t dir', false],
+    ['echo F | xargs sed -n p', false],
+    ['find . -exec touch F ;', false],
+    ['find . -exec grep x {} +', false],
+  ]
+  const got = rows.map(([cmd]) => [cmd, calls(cmd.replace(/;$/u, '\\;')).some(unknownWrite)])
+  expect(got).toEqual(rows)
 })

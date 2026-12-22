@@ -72,7 +72,7 @@ test('opaqueWriter and unknownWrite flag the calls whose writes no one can name;
     ['python3 p.py f', false, false],
     ['echo a | xargs -I{} tee {}', false, true],
     ['echo a | xargs -I% cp x %', false, true],
-    ['echo a | xargs tee out', false, false],
+    ['echo a | xargs tee out', false, true],
   ]
   for (const [cmd, opaque, unknown] of rows) {
     const found = calls(cmd).at(-1)
