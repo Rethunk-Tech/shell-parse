@@ -116,8 +116,10 @@ async function recipeFile(reader: FileReader, r: Recipe) {
   }
   return r.file
 }
+// npm reads a package.json past a byte order mark, which JSON.parse refuses.
+const unbom = (text: string) => (text.startsWith('\ufeff') ? text.slice(1) : text)
 const packageName = (text: string) => {
-  const name = (readJson(text) as { name?: unknown } | null)?.name
+  const name = (readJson(unbom(text)) as { name?: unknown } | null)?.name
   return isString(name) ? name : undefined
 }
 async function patternDirs(reader: FileReader, base: string, pattern: string) {
@@ -138,7 +140,7 @@ async function patternDirs(reader: FileReader, base: string, pattern: string) {
 async function workspaceFile(reader: FileReader, cap: number, r: Recipe, selector: string) {
   for (const dir of ancestors(r.dir)) {
     const patterns = workspacePatterns(
-      (await readCapped(reader, joinPath(dir, 'package.json') ?? '', cap)) ?? '',
+      unbom((await readCapped(reader, joinPath(dir, 'package.json') ?? '', cap)) ?? ''),
       (await readCapped(reader, joinPath(dir, 'pnpm-workspace.yaml') ?? '', cap)) ?? '',
     )
     for (const pattern of patterns) {
@@ -274,10 +276,11 @@ async function readRecipe(reader: FileReader, cap: number, r: Recipe, lone: bool
   if (!lone && (file === undefined || !(await allExist(reader, files)))) {
     return
   }
-  const text = await readAll(reader, cap, files)
-  if (text === undefined) {
+  const raw = await readAll(reader, cap, files)
+  if (raw === undefined) {
     return null
   }
+  const text = r.runner === 'npm' ? unbom(raw) : raw
   // No file at all leaves make's builtin and file targets alone; a selected workspace not found has its root.
   const found = file !== undefined && (await reader.exists(file))
   const onDisk = found || (r.workspace !== undefined && (await reader.exists(r.file)))

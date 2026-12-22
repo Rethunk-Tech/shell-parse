@@ -265,6 +265,19 @@ test('a script is binary only when a NUL comes before its first newline', async 
   expect(text.files?.get('/w/ship')).toContain('git push')
 })
 
+test('a package.json with a BOM is read, at the root and in a workspace', async () => {
+  const bom = (json: string) => `\ufeff${json}`
+  const files = {
+    '/w/package.json': bom('{"workspaces":["a"],"scripts":{"ship":"git push"}}'),
+    '/w/a/package.json': bom('{"name":"a","scripts":{"ship":"git push"}}'),
+  }
+  for (const command of ['npm run ship', 'npm run -w a ship']) {
+    const script = await runWith(command, memory(files))
+    expect([command, unreadScripts(script)]).toEqual([command, []])
+    expect([...(script.files?.values() ?? [])]).toEqual(['git push'])
+  }
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
