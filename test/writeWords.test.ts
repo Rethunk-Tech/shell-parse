@@ -71,3 +71,17 @@ test('an in-place editor writes its files, and a cluster stops at a value letter
   ]
   expect(wrong(rows)).toEqual([])
 })
+
+test('inline code is found after an option with a separate value', () => {
+  const rows: Row[] = [
+    ['python3 -W ignore -c F', ['F']],
+    ['python3 -IBc F', ['F']],
+    ['perl -I lib -e F', ['F']],
+    ['ruby -I lib -e F', ['F']],
+    ['node --import tsx -e F', ['F']],
+    ['node --eval=F', ['--eval=F']],
+    ['deno --quiet eval F', ['F']],
+    ['node --require ./x s.js F', [], ['F']],
+  ]
+  expect(wrong(rows)).toEqual([])
+})

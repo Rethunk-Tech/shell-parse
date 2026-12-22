@@ -9,19 +9,22 @@ export const AWK = /^[gm]?awk$/u
 export const isInlineRunner = (name: string) => INTERPRETER.test(name) || AWK.test(name)
 // The flags that make an interpreter's next words its code: python -c, node/bun -e/-p/--eval/--print,
 // perl/ruby -e (also bundled, -ne), php -r, `deno eval`; awk's program is always inline.
-const INLINE_FLAG = /^(?:--eval|--print|-[a-zA-Z]*[ceEpr])$/u
+const INLINE_FLAG = /^(?:(?:--eval|--print)(?:=[\s\S]*)?|-[a-zA-Z]*[ceEpr])$/u
 // A short-flag cluster read left to right: a code letter makes what follows (attached or the next word) code,
 // a letter that takes a value (`-Mstrict`, `-I dir`) ends the cluster as no code. `p` loops in perl and `r`
 // requires a library outside php, so they count only as the cluster's last letter.
 const LETTER = /[a-zA-Z]/u
 const VALUE_LETTERS = new Set('MmIdDCVFWXQx')
+// -I is a switch in python, a directory in perl and ruby.
+const PY_VALUE_LETTERS = new Set('mWXQ')
 // Where in a word the code letter sits, or -1.
 const codeLetterAt = (v: string, name: string) => {
+  const takes = PYTHON_NAME.test(name) ? PY_VALUE_LETTERS : VALUE_LETTERS
   for (const [i, ch] of [...v].entries()) {
     if (i === 0) {
       continue
     }
-    if (VALUE_LETTERS.has(ch)) {
+    if (takes.has(ch)) {
       return -1
     }
     if (
@@ -34,12 +37,41 @@ const codeLetterAt = (v: string, name: string) => {
   }
   return -1
 }
+// The options of each interpreter that take the next word, so that word is no script.
+const SPACED_VALUES: Record<string, ReadonlySet<string>> = {
+  python: new Set(['-W', '-X', '--check-hash-based-pycs']),
+  perl: new Set(['-I']),
+  ruby: new Set(['-I', '-r', '-C', '-E', '--encoding']),
+  node: new Set([
+    '-r',
+    '--require',
+    '--import',
+    '--loader',
+    '-C',
+    '--conditions',
+    '--input-type',
+    '--env-file',
+    '--title',
+  ]),
+  php: new Set(['-d', '-c']),
+}
+const spacedValues = (name: string) => {
+  if (name === 'bun') {
+    return BUN_VALUE_FLAGS
+  }
+  return SPACED_VALUES[PYTHON_NAME.test(name) ? 'python' : name]
+}
 // Flags after the script path are the script's own (`bun probe.ts --eval X`), not the interpreter's.
 const inlineBeforeScript = (args: Call['argv'], name: string) => {
-  for (const a of args) {
-    const v = a.value ?? ''
+  const spaced = spacedValues(name)
+  for (let i = 0; i < args.length; i++) {
+    const v = args[i]?.value ?? ''
     if (!v.startsWith('-')) {
       return false
+    }
+    if (spaced?.has(v)) {
+      i += 1
+      continue
     }
     if (INLINE_FLAG.test(v) || (!v.startsWith('--') && codeLetterAt(v, name) >= 0)) {
       return true
@@ -47,9 +79,10 @@ const inlineBeforeScript = (args: Call['argv'], name: string) => {
   }
   return false
 }
+const denoVerb = (c: Call) => c.argv.slice(1).find((a) => !a.value?.startsWith('-'))?.value
 export const inlineCode = (c: Call) =>
   AWK.test(c.name) ||
-  (c.name === 'deno' ? c.argv[1]?.value === 'eval' : inlineBeforeScript(c.argv.slice(1), c.name))
+  (c.name === 'deno' ? denoVerb(c) === 'eval' : inlineBeforeScript(c.argv.slice(1), c.name))
 export const heredocText = (c: Call) => c.redirects.flatMap((r) => r.body?.text ?? [])
 
 // Python searches the working directory for modules unless isolated or safe-path mode is enabled.
