@@ -147,6 +147,33 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['gdb', { values: [], after: ['--args', '-args', '--no-escape-args', '-no-escape-args'] }],
   ['faketime', { values: ['-p', '--date-prog'], lead: 1 }],
   ['eatmydata', { values: [] }],
+  ['rtk', { values: [] }],
+  ['mutter', { values: [], after: ['--'] }],
+  [
+    'ip',
+    {
+      sub: 'exec',
+      via: ['netns'],
+      values: ['-n', '-netns', '--netns', '-f', '-family', '--family', '-rc', '-rcvbuf'],
+      lead: 1,
+      leadUnless: ['-a', '-all', '--all'],
+    },
+  ],
+  [
+    'pasta',
+    {
+      values: [
+        ...['-l', '-c', '-I', '-F', '-p', '-P', '-m', '-a', '-n', '-M', '-g', '-i', '-o', '-D'],
+        ...['-S', '-H', '-t', '-u', '-T', '-U', '--stats', '--log-file', '--log-size', '--runas'],
+        ...['--conf-path', '--ns-ifname', '--fd', '--pcap', '--pid', '--mtu', '--address'],
+        ...['--netmask', '--mac-addr', '--gateway', '--interface', '--outbound', '--outbound-if4'],
+        ...['--outbound-if6', '--dns', '--search', '--hostname', '--fqdn', '--dhcp-opt'],
+        ...['--dhcp-boot', '--dhcpv6-opt', '--map-host-loopback', '--map-guest-addr'],
+        ...['--dns-forward', '--dns-host', '--tcp-ports', '--udp-ports', '--tcp-ns', '--udp-ns'],
+        ...['--userns', '--netns', '--ns-mac-addr'],
+      ],
+    },
+  ],
 ]
 
 // The options of `uv run` and `uv tool run` (`uvx`) that take a value.

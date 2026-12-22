@@ -360,6 +360,16 @@ const tmuxPieces = (args: Word[]): Piece[] => {
 }
 // `-c'git push'`: the script rides the flag.
 const FISH_ATTACHED = /^-[ilnNP]*c(?<script>.*\s.*)$/su
+// rg's words without the pattern each `-e` takes, which may be spelled like an option.
+const withoutPatterns = (args: Word[]) => {
+  const kept: Word[] = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as Word
+    kept.push(a)
+    i += a.value === '-e' || a.value === '--regexp' ? 1 : 0
+  }
+  return kept
+}
 const toolPieces = (call: Call, args: Word[]): Piece[] => {
   if (call.name === 'fish') {
     // fish takes `--command=CMD` and `-C CMD` / `--init-command=CMD`; a `-c` after a `-C` is no leading flag.
@@ -383,7 +393,7 @@ const toolPieces = (call: Call, args: Word[]): Piece[] => {
     return optionValue(args, new Set(['--run', '--command']))
   }
   if (call.name === 'rg') {
-    return optionValue(args, new Set(['--pre', '--hostname-bin']))
+    return optionValue(withoutPatterns(args), new Set(['--pre', '--hostname-bin']))
   }
   if (call.name === 'bat' || call.name === 'batcat') {
     return optionValue(args, new Set(['--pager']))
@@ -574,6 +584,10 @@ const COMMAND_PIECES = new Map<string, (args: Word[]) => Piece[]>([
   ['csh', cshPieces],
   ['tcsh', cshPieces],
   ['pwsh', pwshPieces],
+  [
+    'cargo',
+    (args) => (args[0]?.value === 'watch' ? optionValue(args, new Set(['-s', '--shell'])) : []),
+  ],
   ['nu', (args) => optionValue(args, new Set(['-c', '--commands', '-e', '--execute']))],
   ['pnpm', pnpmDlxPieces],
   ['sg', sgPieces],

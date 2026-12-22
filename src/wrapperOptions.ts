@@ -286,7 +286,7 @@ export const commandAt = (
   const dashes =
     spec.dashes && end === first ? words.findIndex((w, k) => k >= from && w.value === '--') : -1
   const named = words
-    .slice(from, first)
+    .slice(start, first)
     .some(
       (x) =>
         spec.leadUnless?.includes(longOptName(x.value ?? '', spec.longs ?? []) ?? x.value ?? '') ??

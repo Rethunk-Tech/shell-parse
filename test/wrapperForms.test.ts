@@ -158,5 +158,8 @@ test('rg --pre and --hostname-bin and bat --pager run their value', () => {
   expect(names('rg --pre ./x.sh foo')).toContain('x.sh')
   expect(names('rg --hostname-bin=./h foo')).toContain('h')
   expect(names('rg --pre-glob ./x foo')).toEqual(['rg'])
+  // A pattern after -e is no option, even one spelled -e itself.
+  expect(names("rg -e '--pre=./x.sh' --regexp --pre foo")).toEqual(['rg'])
+  expect(names('rg -e -e --pre ./x.sh foo')).toContain('x.sh')
   expect(names('bat --pager "git push" f')).toContain('git')
 })
