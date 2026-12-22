@@ -1280,8 +1280,10 @@ test('the kept script-file walks are bounded by bytes, and a repeat of a small o
       ).map((c) => c.argv.map((w) => w.text).join(' '))
     return { a: once(), b: once() }
   }
+  // The memo is the process's own: test files that ran first have already filled part of it.
+  const start = keptSize()
   const big = run(12_000)
-  expect(keptSize()).toBeLessThanOrEqual(16_000_000)
+  expect(keptSize() - start).toBeLessThanOrEqual(16_000_000)
   expect(big.b).toEqual(big.a)
   const before = keptSize()
   const small = run(50)
