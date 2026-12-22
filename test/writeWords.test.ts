@@ -166,6 +166,7 @@ test('code an interpreter reads on stdin names its writes, and a computed path i
   expect(wrong(rows)).toEqual([])
   const opaque: [string, boolean][] = [
     ['p="/h/F"\nopen(p,"w")', true],
+    ['open(os.path.join(b,"F"),"w")', true],
     ['shutil.copy("a", dst)', true],
     ['p.write_text("x")', true],
     ['open("/h/F","w")', false],

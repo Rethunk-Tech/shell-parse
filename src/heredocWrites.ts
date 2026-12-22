@@ -115,7 +115,7 @@ const LITERAL = String.raw`\s*(?:["'][^"'\n{$]*["'])\s*[,)]`
 // or the receiver of a path method.
 const COMPUTED_WRITE = new RegExp(
   [
-    String.raw`(?<![.\w])open\((?!${LITERAL})[^()\n]*,\s*["'][rbt]*[wax+]`,
+    String.raw`(?<![.\w])open\((?!${LITERAL})(?:[^()\n]|\([^()\n]*\))*,\s*["'][rbt]*[wax+]`,
     String.raw`(?<!Path\(\s*["'][^"'\n]*["']\s*\))\.(?:write_text|write_bytes|touch|unlink|rmdir|symlink_to|hardlink_to)\s*\(`,
     String.raw`(?<!Path\(\s*["'][^"'\n]*["']\s*\))\.open\(\s*["'][rbt]*[wax+]`,
     String.raw`\b(?:(?:writeFile|appendFile|createWriteStream|rm|unlink)(?:Sync)?|os\.(?:remove|unlink|rmdir|makedirs|mkdir)|shutil\.rmtree)\s*\((?!${LITERAL})`,
