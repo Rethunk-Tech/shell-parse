@@ -158,20 +158,43 @@ const WORDS = /\s+/u
 const INCLUDE_DEPTH = 4
 const LITERAL_PATH = /^[^$*?[\]%]+$/u
 const INCLUDE_FILES = 100
+const GLOB_NAME = /^(?<dir>[^$*?[\]%]*\/)?(?<name>[^$[\]%/]*[*?][^$[\]%/]*)$/u
+const REGEX_CHARS = /[.+^{}()|\\]/gu
+// The paths a word of an include line names: itself, or the files its last part matches as a glob.
+async function includeWord(reader: FileReader, cwd: string, word: string) {
+  if (LITERAL_PATH.test(word)) {
+    const path = joinPath(cwd, word)
+    return path === undefined ? undefined : [path]
+  }
+  const { dir = '', name } = GLOB_NAME.exec(word)?.groups ?? {}
+  const base = name === undefined ? undefined : joinPath(cwd, dir || '.')
+  if (base === undefined || name === undefined) {
+    return
+  }
+  const spelled = name.replace(REGEX_CHARS, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')
+  const match = new RegExp(`^${name.startsWith('.') ? '' : '(?!\\.)'}${spelled}$`, 'u')
+  const entries = await reader.list(base).catch(() => undefined)
+  return entries
+    ?.filter((e) => match.test(e))
+    .sort()
+    .map((e) => joinPath(base, e) ?? e)
+}
 // The files an include line names that are not in `seen` yet, adding them; undefined when only the run knows one.
-function includedPaths(words: string[], cwd: string, seen: Set<string>) {
+async function includedPaths(reader: FileReader, words: string[], cwd: string, seen: Set<string>) {
   const found: string[] = []
   for (const word of words) {
     if (word.startsWith('#')) {
       break
     }
-    const path = LITERAL_PATH.test(word) ? joinPath(cwd, word) : undefined
-    if (path === undefined) {
+    const paths = await includeWord(reader, cwd, word)
+    if (paths === undefined) {
       return
     }
-    if (!seen.has(path)) {
-      seen.add(path)
-      found.push(path)
+    for (const path of paths) {
+      if (!seen.has(path)) {
+        seen.add(path)
+        found.push(path)
+      }
     }
   }
   return found
@@ -192,7 +215,7 @@ async function withIncludes(reader: FileReader, cap: number, text: string, cwd: 
         continue
       }
       changed = true
-      const files = includedPaths(paths, cwd, seen)
+      const files = await includedPaths(reader, paths, cwd, seen)
       if (
         files === undefined ||
         (files.length > 0 && depth >= INCLUDE_DEPTH) ||

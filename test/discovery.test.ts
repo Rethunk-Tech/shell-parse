@@ -103,7 +103,7 @@ test('a named recipe that is not found, or read without an include, is unread', 
   const big = Array.from({ length: 6 }, (_, i) => [`/w/d${i}.mk`, `include d${i + 1}.mk\n`])
   const rows: [string, string, Record<string, string>][] = [
     ['make ship', 'Makefile', { '/w/Makefile': 'other:\n\ttrue\n' }],
-    ['make ship', 'Makefile', { '/w/Makefile': 'include mk/*.mk\nship:\n\ttrue\n' }],
+    ['make ship', 'Makefile', { '/w/Makefile': 'include mk/[ab].mk\nship:\n\ttrue\n' }],
     ['make ship', 'Makefile', { '/w/Makefile': '-include $(X)\nship:\n\ttrue\n' }],
     [
       'make ship',
@@ -132,6 +132,26 @@ test('a named recipe that is not found, or read without an include, is unread', 
     const script = await runWith(command, memory(files))
     expect([command, unreadScripts(script)]).toEqual([command, []])
   }
+})
+
+test('a glob include and a just alias are followed', async () => {
+  const make = await runWith(
+    'make ship',
+    memory({
+      '/w/Makefile': 'include mk/*.mk\n',
+      '/w/mk/a.mk': 'ship:\n\techo a\n',
+      '/w/mk/b.txt': 'ship::\n\techo b\n',
+    }),
+  )
+  expect(unreadScripts(make)).toEqual([])
+  expect(make.files?.get('/w/Makefile#ship')).toBe('echo a')
+
+  const just = await runWith(
+    'just p',
+    memory({ '/w/justfile': 'alias p := push\npush:\n  git push\n' }),
+  )
+  expect(unreadScripts(just)).toEqual([])
+  expect(just.files?.get('/w/justfile#p')).toBe('git push')
 })
 
 test('a FIFO, socket or device is reported unread and never read', async () => {

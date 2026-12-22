@@ -217,6 +217,7 @@ const justHeader = (line: string) => {
     ? undefined
     : { name, deps: line.slice(colon + 1) }
 }
+const JUST_ALIAS = /^alias[ \t]+([A-Za-z_][\w-]*)[ \t]*:=[ \t]*([A-Za-z_][\w-]*)/gmu
 const justRules = (text: string) => {
   const rules: Rule[] = []
   let open: Rule | undefined
@@ -236,6 +237,9 @@ const justRules = (text: string) => {
     } else if (line.trim() !== '' && !INDENTED.test(line)) {
       open = undefined
     }
+  }
+  for (const [, alias = '', name = ''] of text.matchAll(JUST_ALIAS)) {
+    rules.find((r) => r.names[0] === name)?.names.push(alias)
   }
   return {
     rules: rules.map((r) => {
