@@ -80,6 +80,10 @@ const recipe = (
     ...vars,
     ...evals.map((e) => `--eval=${e}`),
     ...makefiles.filter((f) => f !== file).map((f) => `-f=${f}`),
+    // `-f Makefile` reads that file even where make alone would pick another.
+    ...(makefiles.length === 1 && dirName(file) === where.cwd && MAKE_NAMES.includes(baseName(file))
+      ? ['-f']
+      : []),
   ]
   const dir = where.dir ?? dirName(file)
   return {

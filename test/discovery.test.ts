@@ -246,6 +246,18 @@ test('a sourced path comes only from a value the script surely holds', async () 
   expect(await spelled('R=$(git rev-parse --show-toplevel)', git)).toContain("source '/w/x.sh'")
 })
 
+test('a -f naming a default makefile is keyed apart from the default', async () => {
+  const script = await runWith(
+    'make ship; make -f Makefile ship',
+    memory({
+      '/w/GNUmakefile': 'ship:\n\techo gnu\n',
+      '/w/Makefile': 'ship:\n\tgit push\n',
+    }),
+  )
+  expect(script.files?.get('/w/Makefile#ship')).toBe('echo gnu')
+  expect(script.files?.get('/w/Makefile#ship#-f')).toBe('git push')
+})
+
 test('a FIFO, socket or device is reported unread and never read', async () => {
   for (const command of ['bash pipe', './pipe', 'make -f pipe', 'python3 pipe']) {
     let reads = 0
