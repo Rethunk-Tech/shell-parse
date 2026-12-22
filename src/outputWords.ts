@@ -1,5 +1,6 @@
 // The words of a call that name the files a flag, a download or a git output verb writes.
 
+import { longOptName } from './longOpt.ts'
 import { gitVerb } from './shellCall.ts'
 import type { Call, Word } from './shellNodes.ts'
 import { baseName } from './shellWords.ts'
@@ -7,6 +8,19 @@ import { baseName } from './shellWords.ts'
 export type Words = Call['argv']
 const ARCHIVE_OUTPUT = new Set(['-o', '--output'])
 const PATCH_DIR = new Set(['-o', '--output-directory'])
+// The first letter of a short cluster that is one of `letters`, and what rides it: getopt stops there.
+export const valueAt = (v: string, letters: string) => {
+  if (v.startsWith('--') || !v.startsWith('-')) {
+    return
+  }
+  for (let i = 1; i < v.length; i++) {
+    const letter = v[i] as string
+    if (letters.includes(letter)) {
+      return { letter, rest: v.slice(i + 1) }
+    }
+  }
+  return
+}
 // The flags whose next word is a value, not an operand; `--` ends the flags.
 export const operandWords = (args: Words, valueFlags?: ReadonlySet<string>) => {
   const out: Words = []
@@ -27,21 +41,61 @@ export const operandWords = (args: Words, valueFlags?: ReadonlySet<string>) => {
   return out
 }
 export const withText = (w: Word, text: string): Word => ({ ...w, text, raw: text, value: text })
-// The words a command names with a flag: the next word, or the value riding the flag's `=`.
-export const flagValues = (args: Words, flags: ReadonlySet<string>) =>
-  args.flatMap((a, i) => {
-    const v = a.value ?? ''
-    const eq = v.indexOf('=')
-    if (flags.has(v)) {
-      return args[i + 1] === undefined ? [] : [args[i + 1] as Word]
+// The value attached to word `a`; unknown when the word is.
+const riding = (a: Word, text: string): Word =>
+  a.value === undefined ? { ...a, text, raw: text } : withText(a, text)
+const SHORT = /^-[^-]$/u
+type Named = { rest?: string; skip?: true }
+// What word `v` says of the flags: the value riding it (`''`: the next word), or that the next word is
+// another flag's.
+const namedIn = (v: string, flags: ReadonlySet<string>, takes: string, longs: string[]): Named => {
+  const eq = v.indexOf('=')
+  const head = eq > 0 ? v.slice(0, eq) : v
+  if (flags.has(head) || longOptName(head, longs) !== undefined) {
+    return eq > 0 ? { rest: v.slice(eq + 1) } : { rest: '' }
+  }
+  const short = [...flags].flatMap((f) => (SHORT.test(f) ? [f.slice(1)] : [])).join('')
+  const found = short === '' ? undefined : valueAt(v, short + takes)
+  if (found === undefined) {
+    return {}
+  }
+  if (short.includes(found.letter)) {
+    return { rest: found.rest }
+  }
+  return found.rest === '' ? { skip: true } : {}
+}
+// The words a command names with a flag, read as getopt does: the next word, the value riding `=`, a unique
+// prefix of a long name, and a short flag's value attached or inside a cluster. A letter in `takes` ends a
+// cluster, the rest being its own value. curl takes no abbreviations, so `exact` turns prefixes off.
+export const flagValues = (args: Words, flags: ReadonlySet<string>, takes = '', exact = false) => {
+  const longs = exact ? [] : [...flags].filter((f) => f.startsWith('--'))
+  const out: Words = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as Word
+    const v = a.value ?? a.text
+    if (v === '--') {
+      break
     }
-    return eq > 0 && flags.has(v.slice(0, eq)) ? [withText(a, v.slice(eq + 1))] : []
-  })
+    const { rest, skip } = namedIn(v, flags, takes, longs)
+    // `--name=` gives an empty value; a bare flag takes the next word.
+    if (rest !== undefined && (rest !== '' || v.includes('='))) {
+      out.push(riding(a, rest))
+    } else if (rest === '' && args[i + 1] !== undefined) {
+      i += 1
+      out.push(args[i] as Word)
+    } else if (skip) {
+      i += 1
+    }
+  }
+  return out
+}
 const TRAILING_SLASHES = /(?<=.)\/+$/u
 // A word naming a file under directory word `dir`.
 export const under = (dir: Word, name: string) =>
   withText(dir, `${dir.text.replace(TRAILING_SLASHES, '')}/${name}`)
 export const inside = (dir: Word) => under(dir, 'x')
+// The value-taking letters of curl and wget, beside the flags read here.
+const WGET_TAKES = 'aoOPeitTwQlADRIXUB'
 // archive's -o file, bundle create's file operand, and the directory format-patch -o fills (a word under it).
 export const gitOutputs = (c: Call, args: Words) => {
   const found = gitVerb(c)
@@ -60,9 +114,9 @@ export const gitOutputs = (c: Call, args: Words) => {
 }
 export const GH_DIR = new Set(['-D', '--dir'])
 // gh release/run download writes its assets into -D, or the call's directory.
+export const GH_TAKES = 'RpAODn'
 export const ghDefaultDir = (c: Call, args: Words) =>
-  c.cwd === undefined ||
-  args.some((a) => GH_DIR.has(a.value ?? '') || (a.value ?? '').startsWith('--dir='))
+  c.cwd === undefined || flagValues(args, GH_DIR, GH_TAKES).length > 0
     ? []
     : [withText(args[0] as Word, `${c.cwd}/x`)]
 export const CURL_OUT = new Set(['-o', '--output'])
@@ -97,9 +151,31 @@ export const CURL_VALUE_FLAGS: ReadonlySet<string> = new Set(
     .join(' ')
     .split(' '),
 )
-const ATTACHED_O = /^-o.+/u
+export const CURL_TAKES = [...CURL_VALUE_FLAGS]
+  .flatMap((f) => (SHORT.test(f) ? [f.slice(1)] : []))
+  .join('')
+// Whether curl's next word is the value of `v`.
+export const curlTakesNext = (v: string) =>
+  CURL_VALUE_FLAGS.has(v) || valueAt(v, CURL_TAKES)?.rest === ''
 const URL_TAIL = /[?#].*$/u
-const ATTACHED_P = /^-P.+/u
+const DOWNLOAD_TAKES: Record<string, string> = {
+  aria2c: 'dijlosxkmtUnT',
+  curl: CURL_TAKES,
+  wget: WGET_TAKES,
+}
+// The log, header and cookie files a downloader also writes.
+const DOWNLOAD_LOG: Record<string, ReadonlySet<string>> = {
+  curl: new Set([
+    '-D',
+    '--dump-header',
+    '-c',
+    '--cookie-jar',
+    '--trace',
+    '--trace-ascii',
+    '--stderr',
+  ]),
+  wget: new Set(['-o', '--output-file', '-a', '--append-output', '--save-cookies']),
+}
 // What a downloader names its file after: the URL's last path segment, query and fragment dropped.
 const urlName = (url: string) => baseName(url.replace(URL_TAIL, ''))
 const DOWNLOAD_DIR: Record<string, ReadonlySet<string>> = {
@@ -110,28 +186,26 @@ const DOWNLOAD_DIR: Record<string, ReadonlySet<string>> = {
 const DOWNLOAD_OUT: Record<string, ReadonlySet<string>> = {
   aria2c: new Set(['-o', '--out']),
   curl: CURL_OUT,
-  wget: new Set(),
+  wget: new Set(['-O', '--output-document']),
 }
-export const CURL_REMOTE_NAME = /^(?:-[a-zA-Z]*O[a-zA-Z]*|--remote-name(?:-all)?)$/u
+export const CURL_REMOTE_NAME = /^(?:-[a-zA-Z0-9#]*O[a-zA-Z0-9#]*|--remote-name(?:-all)?)$/u
 // The file a downloader leaves in its directory: -o's name or, for curl -O and wget, one named by each URL.
 export const downloaded = (c: Call, args: Words) => {
-  const attached = c.name === 'wget' ? args.filter((a) => ATTACHED_P.test(a.value ?? '')) : []
-  const dirs = [
-    ...flagValues(args, DOWNLOAD_DIR[c.name] ?? new Set<string>()),
-    ...attached.map((a) => withText(a, a.text.slice(2))),
-  ]
-  const attachedOut =
-    c.name === 'curl'
-      ? args.filter((a) => ATTACHED_O.test(a.value ?? '')).map((a) => a.text.slice(2))
-      : []
-  const named = [
-    ...flagValues(args, DOWNLOAD_OUT[c.name] ?? new Set<string>()).map((a) => a.text),
-    ...attachedOut,
-  ]
+  const takes = DOWNLOAD_TAKES[c.name]
+  const values = (flags: ReadonlySet<string> | undefined) =>
+    flagValues(args, flags ?? new Set<string>(), takes, c.name === 'curl')
+  const named = values(DOWNLOAD_OUT[c.name])
+    .map((a) => a.text)
+    .filter((t) => t !== '-')
+  // wget's -O is the whole path: -P does not apply to it.
+  const whole = c.name === 'wget' && values(DOWNLOAD_OUT.wget).length > 0
+  const dirs = whole ? [] : values(DOWNLOAD_DIR[c.name])
+  // Attached log values name no word of their own.
+  const logs = values(DOWNLOAD_LOG[c.name]).filter((w) => !args.includes(w) && w.text !== '-')
   const remote =
-    c.name === 'wget' ||
+    (c.name === 'wget' && !whole) ||
     (c.name === 'aria2c' && named.length === 0) ||
-    args.some((a) => CURL_REMOTE_NAME.test(a.value ?? ''))
+    (c.name === 'curl' && args.some((a) => CURL_REMOTE_NAME.test(a.value ?? '')))
   const urls = remote
     ? args.filter((a) => !(a.value ?? '').startsWith('-') && urlName(a.text) !== '')
     : []
@@ -140,7 +214,9 @@ export const downloaded = (c: Call, args: Words) => {
   if (base === undefined) {
     return []
   }
-  return names.flatMap((name) =>
-    dirs.length === 0 ? [withText(base, name)] : dirs.map((d) => under(d, name)),
-  )
+  return names
+    .flatMap((name) =>
+      dirs.length === 0 ? [withText(base, name)] : dirs.map((d) => under(d, name)),
+    )
+    .concat(logs)
 }

@@ -7,10 +7,12 @@ import { AWK, heredocText, INTERPRETER, inlineCode } from './inlineCode.ts'
 import {
   CURL_OUT,
   CURL_REMOTE_NAME,
-  CURL_VALUE_FLAGS,
+  CURL_TAKES,
+  curlTakesNext,
   downloaded,
   flagValues,
   GH_DIR,
+  GH_TAKES,
   ghDefaultDir,
   gitOutputs,
   inside,
@@ -51,10 +53,9 @@ const IN_PLACE_EDITORS = new Set(['sed', 'perl', 'ruby', 'awk', 'gawk', 'mawk', 
 const IN_PLACE = /^(?:-[a-zA-Z]*i|--in-place)/u
 const INPLACE_AWK = /^inplace$/u
 const DOWNLOADERS = new Set(['aria2c', 'curl', 'wget'])
-const ATTACHED_OUT = /^(?:-o.+|--output=.*)$/u
 // curl's positional operands are URLs: with -o/--output naming the file (and no -O), none of them is a write.
 const withoutFetchedUrls = (c: Call, args: Word[]) => {
-  const named = args.some((a) => CURL_OUT.has(a.value ?? '') || ATTACHED_OUT.test(a.value ?? ''))
+  const named = flagValues(args, CURL_OUT, CURL_TAKES, true).length > 0
   if (c.name !== 'curl' || !named || args.some((a) => CURL_REMOTE_NAME.test(a.value ?? ''))) {
     return args
   }
@@ -74,7 +75,7 @@ const withoutFetchedUrls = (c: Call, args: Word[]) => {
       kept.push(a)
     } else if (!ended && v.startsWith('-') && v !== '-') {
       kept.push(a)
-      valued = CURL_VALUE_FLAGS.has(v)
+      valued = curlTakesNext(v)
       url = v === '--url'
     }
   }
@@ -219,11 +220,26 @@ const scriptWritten = (c: Call) =>
     .concat(stdinWrites(c))
 
 // The words a command writes its output to by flag: sort -o, shuf -o, openssl -out, gpg -o, git's --output.
-const OUTPUT_FLAGS: Record<string, ReadonlySet<string>> = {
-  gpg: new Set(['-o', '--output']),
-  openssl: new Set(['-out']),
-  shuf: new Set(['-o', '--output']),
-  sort: new Set(['-o', '--output']),
+// `takes` are the other short flags of the program that end a cluster.
+const OUTPUT_FLAGS: Record<string, { flags: ReadonlySet<string>; takes?: string }> = {
+  gpg: { flags: new Set(['-o', '--output']), takes: 'urRs' },
+  openssl: { flags: new Set(['-out']) },
+  shuf: { flags: new Set(['-o', '--output']), takes: 'in' },
+  sort: { flags: new Set(['-o', '--output']), takes: 'kStT' },
+}
+const PATCH_OUT = new Set(['-o', '--output', '-r', '--reject-file'])
+const PATCH_TAKES = 'BdDFgipVYz'
+const GH_OUT = new Set(['-O', '--output'])
+// The words a writer of every path names, plus the values attached to its own flags.
+const writerWords = (c: Call, args: Words) => {
+  let attached: Words = []
+  if (c.name === 'mv') {
+    const word = targetWord(c)
+    attached = word === undefined ? [] : [word]
+  } else if (c.name === 'patch') {
+    attached = flagValues(args, PATCH_OUT, PATCH_TAKES)
+  }
+  return args.concat(attached.filter((w) => !args.includes(w)))
 }
 const GIT_OUTPUT = new Set(['--output'])
 const CONFIG_FILE_FLAGS = new Set(['--file', '-f'])
@@ -261,34 +277,16 @@ const gitWrites = (c: Call, args: Words) => {
   return [...output, ...flagValues(args, CONFIG_FILE_FLAGS)]
 }
 
-// `-t dir`, `-tdir`, a `t` inside a cluster (`-rft dir`), and `--target-directory[=]dir`: the destination
-// directory a copier, mover or installer writes into. rsync's -t is --times, so only its long form counts.
-const TARGET_DIR = /^(?:-[A-Za-z]*t|--target-directory=?)(?<dir>.*)$/u
-const TARGET_LONG = /^--target-directory=?(?<dir>.*)$/u
-const targetOf = (args: readonly string[], longOnly: boolean) => {
-  const flag = longOnly ? TARGET_LONG : TARGET_DIR
-  for (const [i, a] of args.entries()) {
-    const dir = flag.exec(a)?.groups?.dir
-    if (dir !== undefined) {
-      return dir === ''
-        ? { index: i + 1, value: args[i + 1], attached: false }
-        : { index: i, value: dir, attached: true }
-    }
-  }
-  return
-}
-// The word a copier's destination lives in, its text read as the directory when the value is attached to the flag.
+// The destination directory `-t` or `--target-directory` names for a copier, mover or installer, its text
+// the directory alone. rsync's -t is --times and scp has no such flag.
+const TARGET_DIR = new Set(['-t', '--target-directory'])
+const TARGET_LONG = new Set(['--target-directory'])
 const targetWord = (c: Call) => {
-  const args = c.argv.slice(1)
-  const found = targetOf(
-    args.map((a) => a.value ?? ''),
-    c.name === 'rsync',
-  )
-  const word = found === undefined ? undefined : args[found.index]
-  if (found === undefined || word === undefined || found.value === undefined) {
+  if (c.name === 'scp') {
     return
   }
-  return found.attached ? withText(word, found.value) : word
+  const flags = c.name === 'rsync' ? TARGET_LONG : TARGET_DIR
+  return flagValues(c.argv.slice(1), flags, c.name === 'install' ? 'Sgmo' : 'S')[0]
 }
 
 // The word a command writes as an operand: split's PREFIX (its last), zip's archive (its first), uniq's
@@ -346,7 +344,7 @@ const findDeletes = (args: Words): Words => {
 export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)
   if (WRITERS.has(c.name)) {
-    return args
+    return writerWords(c, args)
   }
   if (
     IN_PLACE_EDITORS.has(c.name) &&
@@ -368,7 +366,9 @@ export const argWriteWords = (c: Call): Words => {
     return args.filter((a) => !a.text.startsWith('-'))
   }
   if (c.name === 'gh' && args.some((a) => a.value === 'download')) {
-    return flagValues(args, GH_DIR).map(inside).concat(ghDefaultDir(c, args))
+    return flagValues(args, GH_DIR, GH_TAKES)
+      .map(inside)
+      .concat(ghDefaultDir(c, args), flagValues(args, GH_OUT, GH_TAKES))
   }
   // sudoedit mode writes the files it names.
   if (c.name === 'sudo') {
@@ -392,7 +392,7 @@ export const argWriteWords = (c: Call): Words => {
   }
   const flags = OUTPUT_FLAGS[c.name]
   return [
-    ...(flags === undefined ? [] : flagValues(args, flags)),
+    ...(flags === undefined ? [] : flagValues(args, flags.flags, flags.takes)),
     ...gitWrites(c, args),
     ...operandWrite(c, args),
   ]
@@ -420,7 +420,8 @@ const treeFlags = (c: Call) => {
 }
 const applyRoot = (c: Call) => {
   const { flags, inCwd } = treeFlags(c)
-  const found = flagValues(c.argv.slice(1), new Set(flags))[0]
+  const takes = c.name === 'patch' ? 'BDFgioprVYz' : ''
+  const found = flagValues(c.argv.slice(1), new Set(flags), takes)[0]
   const dir = found?.value ?? (inCwd ? c.cwd : undefined)
   if (dir === undefined || dir === '') {
     return []
