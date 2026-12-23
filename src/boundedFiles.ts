@@ -22,7 +22,8 @@ type Ctx = {
 // Python that runs nothing: no import, dynamic lookup, interpreter hook or os/sys/subprocess/pathlib name.
 const PY_RUNS =
   /\b(?:import|from|exec|eval|compile|getattr|setattr|globals|locals|vars|breakpoint|input|os|sys|subprocess|Path|pathlib|shutil|__\w+__)\b/u
-const PY_LITERAL_TEXT = /(?:"""((?:\\[\s\S]|(?!""")[^\\])*)"""|'''((?:\\[\s\S]|(?!''')[^\\])*)'''|(["'])((?:\\.|(?!\3)[^\\\n])*)\3)/gu
+const PY_LITERAL_TEXT =
+  /(?:"""((?:\\[\s\S]|(?!""")[^\\])*)"""|'''((?:\\[\s\S]|(?!''')[^\\])*)'''|(["'])((?:\\.|(?!\3)[^\\\n])*)\3)/gu
 const PY_OPEN = /\bopen\(\s*(["'])([^"'\n]*)\1/gu
 // A sed script of s, d, p and one-line a/i/c commands: none of them runs or writes anything, so the text
 // they insert (a replacement, an appended line) is all the script adds to its input.
