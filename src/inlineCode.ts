@@ -133,7 +133,7 @@ export const pythonModuleFiles = (c: Call) => {
 // Python's strings and comments, read left to right so an apostrophe in a comment opens nothing; a single-quoted
 // string ends on its own line. An f-string holds code in its braces and stays.
 const PY_LITERAL =
-  /((?:[fF][rR]?|[rR][fF])?)(?:('''|""")[\s\S]*?\2|(["'])(?:\\.|(?!\3)[^\\\n])*\3)|#[^\n]*/gu
+  /((?:[fF][rR]?|[rR][fF])?)(?:('''|""")(?:\\[\s\S]|(?!\2)[^\\])*\2|(["'])(?:\\.|(?!\3)[^\\\n])*\3)|#[^\n]*/gu
 export const pythonCode = (text: string) =>
   text.replace(PY_LITERAL, (m, fstring?: string) => {
     if (fstring) {

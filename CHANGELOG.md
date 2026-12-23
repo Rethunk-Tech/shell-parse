@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Python triple-quoted string holding an escaped quote ends where Python ends it.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
