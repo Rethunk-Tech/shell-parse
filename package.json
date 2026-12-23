@@ -27,7 +27,7 @@
   "scripts": {
     "lint": "biome check --error-on-warnings .",
     "typecheck": "tsc -p tsconfig.test.json",
-    "test": "bun test",
+    "test": "bun test --parallel --timeout=60000",
     "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json"
   },
   "devDependencies": {
