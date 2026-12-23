@@ -322,3 +322,52 @@ test('a script is judged by its text when it ran, not by what a later call may h
     expect([command, unreadScripts(await run(command, {}))]).toEqual([command, [...unread]])
   }
 })
+
+// `links` maps a path to what it links to; a path under none is itself.
+const linked = async (command: string, links: Record<string, string>, files = {}) => {
+  const script = await scriptOfAsync(command, asyncParse)
+  if (!script) {
+    throw new Error('refused')
+  }
+  const realpath = async (path: string): Promise<string> => {
+    const from = Object.keys(links).find((l) => path === l || path.startsWith(`${l}/`))
+    if (path.includes('missing')) {
+      throw new Error('ENOENT')
+    }
+    return from === undefined ? path : realpath(`${links[from]}${path.slice(from.length)}`)
+  }
+  await readScriptFiles(script, asyncParse, { ...memory(files), realpath }, WALK)
+  return commandsOf(script, WALK)
+    .filter((c) => c.name === 'echo')
+    .map((c) => c.argv[1]?.value)
+}
+test('a path realpath is asked for is the one the reader resolves', async () => {
+  const links = { '/w/l': '/r/a', '/r/a': '/z' }
+  expect(await linked('echo "$(realpath l/x)"', links)).toEqual(['/z/x'])
+  expect(await linked('echo "$(readlink -f -- /w/l)" b', links)).toEqual(['/z'])
+  expect(await linked('cd l && echo "$(pwd -P)"', links)).toEqual(['/z'])
+  expect(await linked('A=$(cd l && pwd -P); echo "$A"', links)).toEqual(['/z'])
+  expect(await linked('A=$(realpath l); B=$(realpath "$A/../w/l/y"); echo "$B"', links)).toEqual([
+    '/z/y',
+  ])
+  const files = { '/z/s.sh': 'echo "$(dirname "$(realpath "$0")")"', '/w/l/s.sh': '' }
+  expect(await linked('bash "$(realpath l/s.sh)"', links, files)).toEqual(['/z'])
+  expect(await linked('git status; echo "$(realpath l)"; rm -rf l', links)).toEqual(['/z'])
+})
+test.each([
+  'echo "$(realpath missing)"',
+  'echo "$(realpath -s l)"',
+  'echo "$(realpath l m)"',
+  'echo "$(realpath "$X")"',
+  'echo "$(readlink l)"',
+  'realpath(){ :; }; echo "$(realpath l)"',
+  'ln -sfn /q l; echo "$(realpath l)"',
+  'rm l; echo "$(realpath l)"',
+  'git checkout x; echo "$(realpath l)"',
+  'tar xf a.tar; echo "$(realpath l)"',
+  'python3 -c "import os; os.symlink(a, b)"; echo "$(realpath l)"',
+  'for i in 1 2; do echo "$(realpath l)"; mv a l; done',
+  'cd "$X"; echo "$(realpath l)"',
+])('realpath stays unknown: %s', async (command) => {
+  expect(new Set(await linked(command, { '/w/l': '/z' }))).toEqual(new Set([undefined]))
+})

@@ -29,6 +29,7 @@ type Seen = {
   files: Map<string, string>
   unknown: Set<string>
   copies: Map<string, string>
+  real: Map<string, string>
   tools: readonly object[]
 }
 // vars as text with sorted keys: the same variables in another key order are the same walk.
@@ -42,6 +43,7 @@ const snapshot = (script: Script, opts: WalkOptions): Seen => ({
   files: new Map(script.files),
   unknown: new Set(script.unknown),
   copies: new Map(script.copies),
+  real: new Map(script.real),
   tools: [...(script.tools ?? [])],
 })
 const sameMap = <V>(a: Map<string, V>, b: Map<string, V> | undefined) =>
@@ -57,7 +59,8 @@ const unchanged = (seen: Seen, script: Script, opts: WalkOptions) => {
     sameMap(seen.files, script.files) &&
     seen.unknown.size === (script.unknown?.size ?? 0) &&
     [...seen.unknown].every((k) => script.unknown?.has(k)) &&
-    sameMap(seen.copies, script.copies)
+    sameMap(seen.copies, script.copies) &&
+    sameMap(seen.real, script.real)
   )
 }
 const walkKey = (script: Script, opts: WalkOptions) =>
@@ -67,6 +70,7 @@ const walkKey = (script: Script, opts: WalkOptions) =>
     [...(script.files ?? [])],
     [...(script.unknown ?? [])],
     [...(script.copies ?? [])],
+    [...(script.real ?? [])],
   ])
 
 // Walks of other scripts, kept across commands: the same command text over the same script files, alias and
@@ -403,6 +407,7 @@ const fileKey = (w: W, ctx: Ctx, text: string) => {
       ctx.via,
       ctx.dry,
       ctx.defining,
+      ctx.remote,
     ],
     [ctx.outer, [...ctx.expanding], ctx.pipes.map((p) => p.stage)],
     [
@@ -439,7 +444,7 @@ export const readsFrom = (at: number): Reads => {
   return reads
 }
 const standing = (s: Script, path: string) =>
-  JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path)])
+  JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path), s.real?.get(path)])
 export const noteRead = (s: Script, path: string) => {
   const top = reading.at(-1)
   if (top && !top.has(path)) {

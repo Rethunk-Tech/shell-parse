@@ -1,6 +1,7 @@
 // What a shell makes of the words of a command: quotes, escapes, variables, substitutions, redirects
 // and the wrappers that run another command.
 
+// biome-ignore lint/style/noExcessiveLinesPerFile: Word reading is one recursion.
 import { ansiC } from './ansi.ts'
 import { digitsOf, paramValue } from './paramValue.ts'
 import { nthArg, splitAt } from './positionals.ts'
@@ -28,6 +29,7 @@ import {
   type Pipe,
   PROGRAM_MARK,
   type Redirect,
+  type Remote,
   type RepeatSpan,
   rawOp,
   type Script,
@@ -39,7 +41,7 @@ import {
   walkNodes,
 } from './shellNodes.ts'
 import { isCdFlag, joinPath } from './shellPath.ts'
-import { substValue } from './substValue.ts'
+import { PRINTERS, substValue } from './substValue.ts'
 import type { Walking } from './walkSteps.ts'
 import { ASSIGN_WORD, commandAt, envSplitAt } from './wrapperOptions.ts'
 import { WRAPPERS } from './wrappers.ts'
@@ -93,6 +95,7 @@ export type Ctx = {
   dialect?: Dialect
   // The wrappers (systemd-run, sudo, ...) of the calls whose scripts hold this one.
   outer: readonly string[]
+  remote?: Remote | undefined
 }
 // One walk's state, and the statement walkers words call back into for their substitutions.
 export type W = {
@@ -111,6 +114,8 @@ export type W = {
   steps: number
   // Every function name declared so far, in any scope: a sourced file's functions reach this shell unseen.
   declared?: Set<string>
+  // A path with its symlinks followed, where the script's reader resolved it.
+  real: (path: string) => string | undefined
   stmts: (ctx: Ctx, stmts: Node[]) => void
   stmt: (ctx: Ctx, s: Node) => Call | undefined
   // `stmt` as steps: the walk of a function body, which yields.
@@ -433,7 +438,6 @@ const chainCalls = (stmts: Node[]): Node[] | undefined => {
   }
   return out
 }
-const PRINTERS = ['basename', 'cat', 'cd', 'command', 'dirname', 'echo', 'printf', 'pwd', 'which']
 // The declared names a `$(...)` value depends on: part of a kept walk's key.
 export const shadowedPrinters = (w: W) => PRINTERS.filter((name) => w.declared?.has(name))
 // A function or alias of the name runs instead of the program.
@@ -474,7 +478,9 @@ const cdPwdValue = (w: W, ctx: Ctx, stmts: Node[]): { value?: string; walked: bo
   const inner = substCtx(ctx)
   w.stmts(inner, stmts)
   const cwd = inner.scope.cwd
-  return { value: cwd?.includes(DYN) === false ? cwd : undefined, walked: true }
+  const value = cwd?.includes(DYN) === false ? cwd : undefined
+  const followed = value && flags.at(-1) === '-P' ? w.real(value) : undefined
+  return { value: followed ?? value, walked: true }
 }
 // `cat <<EOF` and `cat <<<TEXT`.
 const printsInput = (stmt: Node) => {
@@ -515,7 +521,7 @@ const cmdSubst = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   if (given !== undefined) {
     return { text: given, expands: true, subst: true }
   }
-  const text = (call && substValue(call, shadows(w, ctx))) ?? DYN
+  const text = (call && substValue(call, { shadowed: shadows(w, ctx), real: w.real })) ?? DYN
   const ifs = ctx.scope.env.get('IFS')
   if (!quoted && splits(text, ifs)) {
     return { ...dyn(true), splits: true, fields: knownFields(text, ifs) }

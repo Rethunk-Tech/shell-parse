@@ -92,6 +92,7 @@ const walk = (text: string, env?: Map<string, string>) => {
     out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
     steps: 0,
+    real: () => undefined,
     stmts: () => undefined,
     nest: () => undefined,
     *walkStmt(): Walking<undefined> {

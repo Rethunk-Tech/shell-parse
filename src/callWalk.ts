@@ -103,6 +103,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
       ctx.nested,
       ctx.dry,
       ctx.defining,
+      ctx.remote,
     ],
     [ctx.outer, ctx.pipes.map((p) => p.stage), w.chain.map((t) => textId(w, t))],
     [...scope.exported].map((k) => [k, peek(scope.env, k)]),

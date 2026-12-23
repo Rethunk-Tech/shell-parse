@@ -245,5 +245,6 @@ export const callOf = (
     via: ctx.via,
     file: ctx.file,
     outer: ctx.outer,
+    remote: ctx.remote,
   }
 }

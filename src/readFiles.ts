@@ -6,6 +6,7 @@ import { worktreeMade } from './checkouts.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
 import { launcherScripts } from './launcherScripts.ts'
+import { commandsResolved } from './realPaths.ts'
 import { recipeBody } from './recipeBody.ts'
 import {
   execFileOf,
@@ -17,14 +18,7 @@ import {
   selectsWorkspace,
   workspacePatterns,
 } from './scriptFile.ts'
-import {
-  type AsyncParse,
-  commandsOfAsync,
-  completeAsync,
-  completionCut,
-  type Read,
-  scriptOfAsync,
-} from './shell.ts'
+import { type AsyncParse, completeAsync, completionCut, type Read, scriptOfAsync } from './shell.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
 import { isDefinitionCall } from './shellExport.ts'
 import {
@@ -50,6 +44,8 @@ export type FileReader = {
   read(path: string): Promise<string>
   /** The first `length` bytes of a file. */
   readHead(path: string, length: number): Promise<Uint8Array>
+  /** The path with every symlink followed; rejects when it is missing. Without it `$(realpath X)` stays unknown. */
+  realpath?(path: string): Promise<string>
   /** Entry names, not paths. */
   list(dir: string): Promise<string[]>
 }
@@ -435,8 +431,10 @@ const maybeWritten = (script: Script, c: Call, start: string | undefined) =>
   [scriptFileOf(c, start), execFileOf(c, start)].filter(
     (p) => p !== undefined && script.unknown?.has(p) === true,
   )
+// A container's files are not this host's.
+const hostCalls = (calls: Call[]) => calls.filter((c) => !c.remote)
 async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptions | undefined) {
-  const runs = commandsOf(script, opts)
+  const runs = hostCalls(commandsOf(script, opts))
   const source = (p: string) => {
     let at = p
     for (let hops = 0; hops < 8 && script.copies?.has(at); hops++) {
@@ -587,6 +585,7 @@ const throughWorktrees = (
     read: async (path) => reader.read(await at(path)),
     readHead: async (path, length) => reader.readHead(await at(path), length),
     list: async (dir) => reader.list(await at(dir)),
+    ...(reader.realpath && { realpath: reader.realpath }),
   }
 }
 async function fillScriptFiles(
@@ -669,14 +668,15 @@ export async function readScriptFiles(
       return
     }
     // The walk runs here, yielding; the sync readers below then find it memoized.
-    await commandsOfAsync(script, walk)
+    await commandsResolved(script, walk, { reader: disk, writes, rounds: passes })
     const found = await unreadFiles(script, walk, writes)
     const { recipes, modules, hidden } = found
-    const calls = commandsOf(script, walk)
+    const walked = commandsOf(script, walk)
+    const calls = hostCalls(walked)
     const reader = throughWorktrees(disk, calls.flatMap(worktreeMade))
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
-    if (calls.length >= MAX_CALLS && script.nested.has(CALLS_CUT)) {
+    if (walked.length >= MAX_CALLS && script.nested.has(CALLS_CUT)) {
       // Already cut: its texts are parsed, but nothing more is read or walked.
       script.cwd = walk.cwd
       await completeAsync(script, parse, walk)

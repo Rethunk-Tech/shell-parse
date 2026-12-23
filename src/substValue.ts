@@ -1,7 +1,8 @@
-// What `$(...)` of one command prints, where its words alone say so. No disk is read, so nothing that follows a
-// symlink (realpath, readlink -f, pwd -P) is worked out.
+// What `$(...)` of one command prints, where its words alone say so, or, for what follows a symlink (realpath,
+// readlink -f, pwd -P), the paths the script's reader resolved.
 
 import { literalOutput } from './echoText.ts'
+import { realPathAsked } from './realPathAsked.ts'
 import { type Call, DYN, PROGRAM_MARK } from './shellNodes.ts'
 
 const UNQUOTED = /'[^']*'|"(?:\\.|[^"\\])*"|\\.|\$\{[^}]*\}/gu
@@ -33,7 +34,10 @@ const inputText = ({ redirects: [input] }: Call) => {
   const text = input?.op === '<<<' ? input.target?.value : input?.body?.text
   return input?.fd !== undefined || text?.includes(DYN) ? undefined : text
 }
-const printed = (call: Call, args: string[], shadowed: (name: string) => boolean) => {
+export const PRINTERS =
+  'basename cat cd command dirname echo printf pwd readlink realpath which'.split(' ')
+type Lookup = { shadowed: (name: string) => boolean; real: (path: string) => string | undefined }
+const printed = (call: Call, args: string[], shadowed: Lookup['shadowed']) => {
   const [first = ''] = args
   const operands = first === '--' ? args.slice(1) : args
   const [path, suffix] = operands
@@ -63,7 +67,7 @@ const printed = (call: Call, args: string[], shadowed: (name: string) => boolean
   }
 }
 // echo and printf print the newline themselves; the others' output is one line.
-export const substValue = (call: Call, shadowed: (name: string) => boolean) => {
+export const substValue = (call: Call, lookup: Lookup) => {
   const [program, ...args] = call.argv
   const known = args.every(
     (a) =>
@@ -74,11 +78,13 @@ export const substValue = (call: Call, shadowed: (name: string) => boolean) => {
     !known ||
     program?.raw !== program?.value ||
     call.wrappers.length > 0 ||
-    shadowed(call.name)
+    lookup.shadowed(call.name)
   ) {
     return
   }
   const values = args.map((a) => a.value as string)
+  const asked = realPathAsked(call)
+  const text = asked === undefined ? printed(call, values, lookup.shadowed) : lookup.real(asked)
   // $(...) drops every trailing newline.
-  return printed(call, values, shadowed)?.replace(TRAILING_NEWLINES, '')
+  return text?.replace(TRAILING_NEWLINES, '')
 }

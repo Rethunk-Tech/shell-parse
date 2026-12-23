@@ -1282,7 +1282,7 @@ test('a Python file run through uv is not read as a shell script', () => {
 
 test('a variable of known value is the command line it holds, a loop variable over literals included', () => {
   const wordsOf = (c: string) => calls(c).map((x) => x.argv.map((a) => a.value))
-  expect(wordsOf('P="docker exec -i db psql"; $P -c "select 1"').at(-1)).toEqual([
+  expect(wordsOf('P="docker exec -i db psql"; $P -c "select 1"').at(-2)).toEqual([
     'docker',
     'exec',
     '-i',

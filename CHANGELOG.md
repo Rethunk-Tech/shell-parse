@@ -6,6 +6,8 @@
 
 - `${x##*/}`, `${x%.ext}`, `${x,,}`, `${x:1:2}`, `${#x}` and `${#a[@]}` of known values, and `$(cat <<EOF)` and `$(cat <<<TEXT)` of known text.
 - The walk works out more words from known ones: `$(dirname X)`, `$(basename X [SUF])`, `$(pwd)`, `$(cd -- X && pwd)`, `$(echo X)` and `$(printf FMT X)` with `%s`; `$(command -v NAME)` and `$(which NAME)` as a program name NAME (`Call.name`, with no `value`); arrays grown by `+=(...)`, `${a[@]+"${a[@]}"}`, and literal slices of `$@` and arrays. Fewer unknown program names also means a function nothing calls is listed less often.
+- The command `docker`, `podman`, `nerdctl` and compose `run` or `exec`, and `kubectl exec --`, hand a container is listed, with `Call.remote` set: its paths are the container's, and `remote.mounts` says which host paths it sees. A rule about this host skips those calls.
+- `$(realpath X)`, `$(readlink -f X)` and `$(pwd -P)` are worked out when the `FileReader` has the new optional `realpath`.
 - `commandsOfAsync`, and `readScriptFiles` / `completeAsync` walk as it does: the walk hands the event loop back (a macrotask) every 10 ms of walking, so a host that must answer a heartbeat stays responsive on a long script, with identical calls. `commandsOf` is unchanged.
 - `setYielder`: a host with no global timer (a sandboxed hooks worker) passes the sleep an async walk waits on when it hands the event loop back.
 - `Call.parsedScript` marks a shell whose written-out `-c` text was read whole, so a guard can judge the calls in it and not the shell.

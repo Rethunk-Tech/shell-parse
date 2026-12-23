@@ -205,6 +205,8 @@ export type Script = {
   unknown?: Set<string>
   // cp, mv and ln destinations whose source is a file on disk, not yet read: destination -> source.
   copies?: Map<string, string>
+  // Paths `realpath` is asked for, as the reader resolved them; '' where the run may find another.
+  real?: Map<string, string>
 }
 export type Word = {
   // The word as the shell would pass it, DYN where only the run knows.
@@ -237,6 +239,10 @@ export type Pipe = {
   id: number
   stage: number
 }
+// A host path a container sees at `path`; `host` starts with DYN where only the run knows it.
+export type Mount = { host: string; path: string }
+// `mounts` is undefined when the command does not say what the container was given.
+export type Remote = { mounts?: Mount[] }
 export type Call = {
   argv: Word[]
   name: string
@@ -268,6 +274,8 @@ export type Call = {
   file: string | undefined
   // The wrappers of the calls whose scripts hold this one: a shell run under systemd-run passes it on.
   outer: readonly string[]
+  // Set when the call runs in a container: its cwd and every path it names are the container's.
+  remote?: Remote | undefined
   // The rule of the script's tools that names this program.
   tool?: ToolRule | undefined
 }

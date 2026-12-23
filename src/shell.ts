@@ -2,6 +2,7 @@
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
 import { callFunction } from './callWalk.ts'
+import { containerRun } from './containers.ts'
 import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
 import { readsJobFiles } from './launcherScripts.ts'
 import { markSplit, nthArg, splitAt } from './positionals.ts'
@@ -106,7 +107,7 @@ import {
   word,
   ZSH_PREFIXES,
 } from './shellWords.ts'
-import { listOf, MAX_EXPANSIONS, memoWalk, walkedFile } from './walkMemo.ts'
+import { listOf, MAX_EXPANSIONS, memoWalk, noteRead, walkedFile } from './walkMemo.ts'
 import {
   type Answer,
   aside,
@@ -372,9 +373,9 @@ function* stmt(w: W, ctx: Ctx, s: Node): Walking<Call | undefined> {
     w.out.calls.push(call)
     // `> file` alone (or on `[[ a ]]`) still truncates file; an append leaves what is there for the file ops to add to.
     if (own.some((r) => r.op === '>' || r.op === '>|' || r.op === '&>')) {
-      recordFileOps(w, call, own, inner)
+      noteFileOps(w, call, own, inner)
     }
-  } else if (own[0] && !c.defining) {
+  } else if (own[0] && !c.defining && !c.remote) {
     closeUnwritten(w, own, cwd)
   }
   return
@@ -792,7 +793,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   w.out.calls.push(call)
   const input = stdinOf(own, ctx)
   noteStdin(call, input)
-  recordFileOps(w, call, own, ctx)
+  noteFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
   defineAliases(ctx.scope, call)
   const run = scriptRun(w, call, own, ctx)
@@ -845,6 +846,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
       fed: handedOn(PASSES_STDIN.has(call.name), ctx, input),
     })
   }
+  yield* inContainer(w, ctx, call, input)
   const name = words[0]?.value ?? ''
   const isFunction = ctx.scope.funcs.has(name) || w.script.env?.functions.has(name)
   yield* bound(ctx, isFunction ? assigns : new Map(), () =>
@@ -854,6 +856,33 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   return call
 }
 
+// A container's shell starts with none of this one's names.
+const containerScope = (cwd: string | undefined): Scope => ({
+  env: trackedMap('env', [['HOME', DYN]]),
+  exported: trackedSet(['HOME']),
+  cwd,
+  funcs: trackedMap('funcs'),
+  aliases: trackedMap('aliases'),
+  arrays: trackedMap('arrays'),
+})
+function* inContainer(w: W, ctx: Ctx, call: Call, input: Redirect | undefined): Walking {
+  const run = containerRun(call)
+  if (run) {
+    const { piece, remote, cwd } = run
+    const inner = { ...ctx, scope: containerScope(cwd ?? undefined), remote }
+    yield* nest(w, inner, piece, {
+      sameShell: false,
+      via: call.name,
+      cwd,
+      fed: { stdin: ctx.stdin, input },
+    })
+  }
+}
+const noteFileOps = (w: W, call: Call, own: Redirect[], ctx: Ctx) => {
+  if (!ctx.remote) {
+    recordFileOps(w, call, own, ctx)
+  }
+}
 const changesPositionals = (args: Word[]) => {
   for (let i = 0; i < args.length; i += 1) {
     const value = args[i]?.value
@@ -1301,6 +1330,10 @@ function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
     stmts: (ctx, stmts) => drain(stmtsIn(w, ctx, stmts)),
     stmt: (ctx, s) => drain(stmt(w, ctx, s)),
     walkStmt: (ctx, s) => stmt(w, ctx, s),
+    real: (path) => {
+      noteRead(script, path)
+      return script.real?.get(path) || undefined
+    },
     nest: (ctx, text) =>
       drain(
         nest(w, ctx, { text: `: ${text}`, base: undefined }, { sameShell: false, via: ctx.via }),

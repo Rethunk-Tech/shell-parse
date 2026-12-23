@@ -628,6 +628,9 @@ const dialectOf = (call: Call, file: string, text: string): { dialect?: Dialect 
     ? { dialect: 'zsh' }
     : {}
 export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
+  if (call.remote) {
+    return
+  }
   const file = scriptFileOf(call, w.opts.cwd)
   const read = file === undefined ? undefined : readOf(w, file)
   if (file !== undefined && read !== undefined) {
