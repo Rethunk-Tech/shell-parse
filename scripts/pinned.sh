@@ -7,9 +7,9 @@ pinned() {
   name=$1 version=$2 sha256=$3 url=$4 member=${5:-}
   cache="${XDG_CACHE_HOME:-${HOME}/.cache}/${name}/${version}"
   bin="$cache/$name"
-  src="$bin"
-  [ -n "$member" ] && src="$cache/$name.archive"
-  if ! echo "$sha256  $src" | sha256sum -c --status - 2>/dev/null; then
+  # One expression, so a static reader can place the path without judging a condition.
+  src="$cache/$name${member:+.archive}"
+  if ! echo "$sha256  $src" | sha256sum -c --status - >/dev/null 2>&1; then
     mkdir -p "$cache"
     tmp=$(mktemp -p "$cache")
     trap 'rm -f "$tmp"' EXIT
