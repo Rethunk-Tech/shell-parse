@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - `${x##*/}`, `${x%.ext}`, `${x,,}`, `${x:1:2}`, `${#x}` and `${#a[@]}` of known values, and `$(cat <<EOF)` and `$(cat <<<TEXT)` of known text.
