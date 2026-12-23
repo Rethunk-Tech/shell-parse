@@ -27,10 +27,12 @@ export const overSlice = () => performance.now() - sliceFrom >= sliceMs
 // How a waiting walk hands the loop back. A host with no global timer (a sandboxed hooks worker) passes its own
 // sleep; without either, a resolved promise is the fallback, which lets no I/O or timer run.
 const timer = (globalThis as { setTimeout?: (run: () => void, ms: number) => unknown }).setTimeout
-let yielder: () => Promise<unknown> = timer
+/** What a walk waits on when it hands the loop back. */
+export type Wait = () => Promise<unknown>
+let yielder: Wait = timer
   ? () => new Promise<void>((resolve) => timer(resolve, 0))
   : () => Promise.resolve()
-export const setYielder = (wait: () => Promise<unknown>) => {
+export const setYielder = (wait: Wait) => {
   yielder = wait
 }
 
@@ -49,9 +51,9 @@ export const drain = <T>(walk: Walking<T>): T => {
 
 // A macrotask, never a microtask: only a macrotask lets I/O and timers run. Another walk may start while this one
 // waits, so the walk-wide read stacks it is inside are set aside and put back.
-export const tick = async () => {
+export const tick = async (wait: Wait = yielder) => {
   yields += 1
-  await aside(yielder)
+  await aside(wait)
 }
 export const aside = async <T>(wait: () => Promise<T>): Promise<T> => {
   const parked = parkFrames()
@@ -66,14 +68,14 @@ export const aside = async <T>(wait: () => Promise<T>): Promise<T> => {
   }
 }
 
-export const driveAsync = async <T>(walk: Walking<T>): Promise<T> => {
+export const driveAsync = async <T>(walk: Walking<T>, wait?: Wait): Promise<T> => {
   while (true) {
     const step = walk.next()
     if (step.done) {
       return step.value
     }
     if (step.value === undefined) {
-      await tick()
+      await tick(wait)
     }
   }
 }

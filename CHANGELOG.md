@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Read.wait`: what one script's async walks wait on when they hand the event loop back, so a host with several walks in flight can pause or drop one alone.
+
 ### Fixed
 
 - A Python triple-quoted string holding an escaped quote ends where Python ends it.

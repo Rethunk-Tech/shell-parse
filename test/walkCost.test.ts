@@ -184,6 +184,32 @@ test('an async walk waits on the yielder a host sets', async () => {
   }
 })
 
+test('two walks in flight each wait on their own script’s wait', async () => {
+  const text = Array.from({ length: 100 }, (_, i) => `echo ${i}`).join('; ')
+  const waits = { a: 0, b: 0 }
+  const scriptOf = async (name: 'a' | 'b', parked: boolean) =>
+    (await scriptOfAsync(text, async (t: string) => parse(t), undefined, {
+      tools: TOOLS,
+      wait: async () => {
+        waits[name] += 1
+        return parked && waits[name] > 20 ? new Promise(() => undefined) : undefined
+      },
+    })) as NonNullable<Awaited<ReturnType<typeof scriptOfAsync>>>
+  setYieldSlice(0)
+  try {
+    const [a, b] = await Promise.all([scriptOf('a', true), scriptOf('b', false)])
+    const parked = Promise.all(
+      Array.from({ length: 5 }, () => commandsOfAsync({ ...a }, { cwd: '/R' })),
+    )
+    const settled = parked.then(() => 'done')
+    expect(await commandsOfAsync(b, { cwd: '/R' })).toHaveLength(100)
+    expect(waits.a).toBeGreaterThan(0)
+    expect(await Promise.race([settled, Bun.sleep(0).then(() => 'parked')])).toBe('parked')
+  } finally {
+    setYieldSlice(10)
+  }
+})
+
 const walkedDisk = async (disk: Record<string, string>, command: string) => {
   const reader: FileReader = {
     exists: async (p) => p in disk,

@@ -115,6 +115,7 @@ import {
   driveAsync,
   overSlice,
   tick,
+  type Wait,
   type Walking,
   YIELD_EVERY,
 } from './walkSteps.ts'
@@ -1426,7 +1427,7 @@ export const commandsOf = (script: Script, opts: WalkOptions = {}) => {
 }
 /** `commandsOf` for a caller that must stay responsive: the walk hands the event loop back every `YIELD_EVERY` statements. */
 export const commandsOfAsync = async (script: Script, opts: WalkOptions = {}) => {
-  const out = await driveAsync(walking(script, opts))
+  const out = await driveAsync(walking(script, opts), script.wait)
   return listOf(out.calls, out.repeats)
 }
 
@@ -1461,7 +1462,7 @@ export const completeAsync = async (script: Script, parse: AsyncParse, opts?: Wa
   let step = run.next()
   while (!step.done) {
     if (step.value === undefined) {
-      await tick()
+      await tick(script.wait)
       step = run.next()
       continue
     }
@@ -1479,6 +1480,9 @@ export type Read = {
   // The options the consumer will walk with (home, vars, known): completion walks with them too, so it parses the
   // texts that walk derives.
   walk?: WalkOptions
+  // What this script's own async walks wait on, in place of the `setYielder` one: a host with several walks in
+  // flight can then tell them apart.
+  wait?: Wait
 }
 const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: Read): Script => ({
   text,
@@ -1488,6 +1492,7 @@ const scriptWith = (text: string, file: Node, env: ShellEnv | undefined, read?: 
   files: read?.files,
   cwd: read?.cwd,
   tools: read?.tools,
+  wait: read?.wait,
 })
 // Parse a command and every script it runs.
 export const scriptOf = (text: string, parse: Parse, env?: ShellEnv, read?: Read) => {

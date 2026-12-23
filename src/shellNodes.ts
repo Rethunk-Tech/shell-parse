@@ -201,6 +201,8 @@ export type Script = {
   cwd?: string | undefined
   // Programs read beyond the built-in ones, such as `rgit` and `gate` (see `src/tools`), set when the script is read.
   tools?: readonly ToolRule[] | undefined
+  // What an async walk of this script waits on when it hands the event loop back; the host's yielder otherwise.
+  wait?: (() => Promise<unknown>) | undefined
   // Files this command writes whose content only the run knows: a script run from one is unread.
   unknown?: Set<string>
   // cp, mv and ln destinations whose source is a file on disk, not yet read: destination -> source.

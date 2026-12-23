@@ -490,7 +490,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     }
   }
   // Each pass over every call runs for a long time on a long script; the loop gets the event loop back between.
-  await tick()
+  await tick(script.wait)
   const { interpreted, inModules, recipes, programs } = interpretedFiles(
     runs,
     unread,
