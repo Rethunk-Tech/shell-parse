@@ -371,3 +371,20 @@ test.each([
 ])('realpath stays unknown: %s', async (command) => {
   expect(new Set(await linked(command, { '/w/l': '/z' }))).toEqual(new Set([undefined]))
 })
+
+test('a binary run by path is not refused as a script that does not parse', async () => {
+  const disk: Record<string, string> = { '/usr/bin/tool': '\x7fELF\x00\x01' }
+  const reader: FileReader = {
+    exists: async (p) => p in disk,
+    stat: async (p) => ({ kind: 'file', size: disk[p]?.length ?? 0 }),
+    read: async (p) => disk[p] ?? '',
+    readHead: async (p, n) => new TextEncoder().encode(disk[p]).slice(0, n),
+    list: async () => [],
+  }
+  const found = await scriptOfAsync('/usr/bin/tool set a b', asyncParse, undefined, {})
+  if (!found) {
+    throw new Error('did not parse')
+  }
+  await readScriptFiles(found, asyncParse, reader, { cwd: '/R', home: '/h', vars: {} })
+  expect([...found.nested].filter(([, file]) => file === undefined)).toEqual([])
+})

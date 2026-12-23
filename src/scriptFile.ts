@@ -647,7 +647,8 @@ export const fileScriptOf = (w: W, call: Call): Piece | undefined => {
   if (exec !== undefined && body !== undefined) {
     call.readFile = exec
   }
-  if (body !== undefined && isShScript(body)) {
+  // A binary the reader found is kept as '', which runs nothing and is no script to parse.
+  if (body && isShScript(body)) {
     const spelled = call.argv[0]?.value
     return {
       text: body,
