@@ -23,6 +23,7 @@
     "url": "git+https://github.com/Rethunk-Tech/shell-parse.git"
   },
   "type": "module",
+  "sideEffects": false,
   "packageManager": "bun@1.5.0",
   "scripts": {
     "lint": "biome check --error-on-warnings .",
