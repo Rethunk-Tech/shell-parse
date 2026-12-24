@@ -29,12 +29,12 @@ A worked example and the limits of what is read: [HUMANS.md](HUMANS.md).
 
 ## Documentation
 
-| Doc | Audience |
-| --- | --- |
-| [HUMANS.md](HUMANS.md) | Installing and using the package |
-| [AGENTS.md](AGENTS.md) | Internals and invariants |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Commits, gate and exports |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| Doc                                | Audience                         |
+| ---------------------------------- | -------------------------------- |
+| [HUMANS.md](HUMANS.md)             | Installing and using the package |
+| [AGENTS.md](AGENTS.md)             | Internals and invariants         |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Commits, gate and exports        |
+| [CHANGELOG.md](CHANGELOG.md)       | Release notes                    |
 
 ## License
 
