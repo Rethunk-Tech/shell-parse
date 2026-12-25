@@ -1,7 +1,7 @@
 // Finds the script files, sourced files and make/npm/just recipes a command runs, reads them through an
 // injected FileReader and completes the parse with their text, so `bash x.sh` reads as the calls x.sh makes.
 
-import { buildFiles } from './boundedFiles.ts'
+import { buildFiles, cutFiles } from './boundedFiles.ts'
 import { worktreeMade } from './checkouts.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
@@ -694,13 +694,16 @@ export async function readScriptFiles(
       await completeAsync(script, parse, walk)
       return
     }
-    const { built, cut } = await buildFiles(
-      calls,
-      [...hidden, ...found.wanted, ...found.named, ...found.interpreted],
-      script,
-      { read: onDisk, inlineRefuses, writes, cap: fileCap },
+    const asked = new Set([...hidden, ...found.wanted, ...found.named, ...found.interpreted])
+    const built = await buildFiles(calls, asked, script, {
+      read: onDisk,
+      inlineRefuses,
+      writes,
+      cap: fileCap,
+    })
+    const stillHidden = [...new Set([...hidden, ...cutFiles(calls, asked, writes)])].filter(
+      (p) => !built.has(p),
     )
-    const stillHidden = [...new Set([...hidden.filter((p) => !built.has(p)), ...cut])]
     // A hidden path's text is not the one on disk (nor is the device it was copied from): it is reported, never read.
     const drop = [...stillHidden, ...stillHidden.map(found.source)]
     const wanted = without(found.wanted, drop)

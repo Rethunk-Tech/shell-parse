@@ -535,7 +535,7 @@ const backups = (c: Call, args: Word[], files: Words): Words => {
       return long ?? (found?.letter === 'i' ? found.rest : '')
     })
     .find((s) => s !== '')
-  if (!suffix || AWK.test(c.name)) {
+  if (!suffix || c.name === 'yq' || AWK.test(c.name)) {
     return []
   }
   return files.map((f) => {

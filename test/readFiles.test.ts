@@ -171,36 +171,100 @@ test('a caller inline-code check rejects a built Python file', async () => {
 })
 
 test('a script built by an edit that may take a comment mark away is unread', async () => {
-  const files = { '/w/a.sh': '#git push\necho hi # b\n' }
+  const files = {
+    '/w/a.sh': '#git push\necho hi # b\n',
+    '/w/a.js': "//require('child_process').execSync('git push')\n",
+    '/w/d.txt': 'a\nb\n',
+  }
   const read = async (command: string) => {
     const script = await readWith(command, files, {})
     const left = [...unreadScripts(script), ...unwrittenScripts(script)]
     return left.length > 0 ? 'unread' : pushes(script)
   }
-  const py = (edit: string) =>
-    `python3 - <<'E'\ns=open('a.sh').read()\ns=${edit}\nopen('n.sh','w').write(s)\nE\nbash n.sh`
-  const cases: [string, boolean | 'unread'][] = [
-    ["sed 's/^#//' a.sh > n.sh; bash n.sh", 'unread'],
-    ["sed -e 's|^.||' a.sh > n.sh; bash n.sh", 'unread'],
-    ["sed 's/^\\(#\\)//' a.sh > n.sh; bash n.sh", 'unread'],
-    ['tail -c +2 a.sh > n.sh; bash n.sh', 'unread'],
-    [py("s.replace('#','')"), 'unread'],
-    [py("s.replace('#git','git')"), 'unread'],
-    [py("s.lstrip('# ')"), 'unread'],
-    [py('s[1:]'), 'unread'],
-    ["sed -i.sh 's/git/x/' a.sh; bash a.sh.sh", 'unread'],
-    ["sed --in-place='b/*' 's/git/x/' a.sh; bash b/a.sh", 'unread'],
-    ["sed 's/hi/there/; s/#.*//; 1d' a.sh > n.sh; bash n.sh", false],
-    ["sed 's/hi/git push/' a.sh > n.sh; bash n.sh", true],
-    ['tail -n +2 a.sh > n.sh; bash n.sh', false],
-    [py("s.replace('hi # b','ho # c')"), false],
-    [py("s.replace('hi','x\\ngit push')"), true],
-    [`python3 -c "open('n.sh','w').write('git push')"; bash n.sh`, true],
-    // An edit nothing here can follow leaves the run as the disk has it.
-    [py('s.upper()\nimport re'), false],
+  const sed = (script: string) => `sed ${script} a.sh > n.sh; bash n.sh`
+  const pyRun = (code: string, after: string) => `python3 - <<'E'\n${code}\nE\n${after}`
+  const py = (edit: string, before = '') =>
+    pyRun(`${before}s=open('a.sh').read()\ns=${edit}\nopen('n.sh','w').write(s)`, 'bash n.sh')
+  const written = (literal: string) =>
+    pyRun(`open('/w/n.sh','w').write(${literal})`, 'bash /w/n.sh')
+  const unread = [
+    sed("'s/^#//'"),
+    sed("-e 's|^.||'"),
+    sed("'s/^\\(#\\)//'"),
+    sed("'1s/.//'"),
+    sed("-E 's/^\\W//'"),
+    sed("'s/\\x23//'"),
+    ...["'s/^\\/\\///'", "'s/\\/\\///'", "-E 's/^\\/{2}//'", "'s|//||'"].map(
+      (s) => `sed ${s} a.js > n.js; node n.js`,
+    ),
+    'tail -c +2 a.sh > n.sh; bash n.sh',
+    "sed -i.sh 's/git/x/' a.sh; bash a.sh.sh",
+    "sed --in-place='b/*' 's/git/x/' a.sh; bash b/a.sh",
+    ...[
+      "s.replace('#','')",
+      "s.replace(r'#git','git')",
+      "s.replace('#git',f'git')",
+      "s.lstrip('# ')",
+      "s.split('#')[1]",
+      's[1:]',
+      's[0x1:]',
+    ].map((e) => py(e)),
+    py('s.replace(old,g)', "g='git'\nold='#git'\n"),
+    ...[
+      "re.sub(r'^#','',s,flags=re.M)",
+      "re.sub(r'(?m)^# *','',s)",
+      "re.sub(r'^(\\s*)#\\s*',r'\\1',s,flags=re.M)",
+      "re.compile(r'^#',re.M).sub('',s)",
+    ].map((e) => py(e, 'import re\n')),
+    pyRun(
+      "from pathlib import Path\nPath('n.sh').write_text(Path('a.sh').read_text().replace('#git','git'))",
+      'bash n.sh',
+    ),
+    pyRun(
+      "from pathlib import Path\np=Path('a.sh')\np.write_text(p.read_text().replace('#git','git'))",
+      'bash a.sh',
+    ),
   ]
-  const got = await Promise.all(cases.map(async ([c]) => [c, await read(c)]))
-  expect(got.filter((g, i) => g[1] !== cases[i]?.[1])).toEqual([])
+  const pushed = [
+    sed("'s/hi/git push/'"),
+    py("s.replace('hi','x\\ngit push')"),
+    `python3 -c "open('n.sh','w').write('git push')"; bash n.sh`,
+    written("'echo \\# ; git push'"),
+    written('"""git pu\\\nsh"""'),
+    written("rf'echo \\# ; git push'"),
+    written("'git pu\\x73h'"),
+  ]
+  const harmless = [
+    sed("'s/hi/there/; s/#.*//; 1d'"),
+    sed("'s/^[[:space:]]*//'"),
+    sed("'s/^\\([[:space:]]*\\)echo/\\1printf/'"),
+    sed("-E 's/^(PORT)=.*/\\1=2/'"),
+    sed("'s|http://localhost:3000|$URL|'"),
+    'tail -n +2 a.sh > n.sh; bash n.sh',
+    'head -c 500 a.sh > n.sh; bash n.sh',
+    py("s.replace('hi # b','ho # c')"),
+    py("s[0:s.index('hi')]+'ho' # it's cut here"),
+    py("s.replace('hi','argv[1:]')"),
+    py("s.replace('http://a','b')"),
+    pyRun(
+      "L=open('d.txt').readlines()\nopen('n.py','w').writelines(L[1:])\nx=open('d.txt').read().split()[1:]",
+      'python3 n.py',
+    ),
+    pyRun(
+      "for g in ['x']:\n  open(g).read()\nopen('/w/n.sh','w').write('echo ok')",
+      'bash /w/n.sh',
+    ),
+    // An edit nothing here can follow leaves the run as the disk has it.
+    py('s.upper()\nimport re'),
+  ]
+  const got = await Promise.all(
+    [
+      ...unread.map((c) => [c, 'unread'] as const),
+      ...pushed.map((c) => [c, true] as const),
+      ...harmless.map((c) => [c, false] as const),
+    ].map(async ([c, want]) => ({ c, want, is: await read(c) })),
+  )
+  expect(got.filter((g) => g.is !== g.want)).toEqual([])
 })
 
 test('a non-ELF file at the cap is read, over the cap is unread', async () => {
