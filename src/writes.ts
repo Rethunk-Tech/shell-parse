@@ -523,6 +523,30 @@ const findStarts = (c: Call, args: Words): Words => {
   const starts = rest.slice(0, end < 0 ? undefined : end)
   return starts.length === 0 ? [withText(action, '.')] : starts
 }
+const IN_PLACE_SUFFIX = /^--in-place=(.*)$/su
+// `-i.bak` keeps the file as it was beside it: a `*` in the suffix is the file's name, and one with a slash its path.
+const backups = (c: Call, args: Word[], files: Words): Words => {
+  const takes = `i${EDITOR_TAKES[c.name] ?? ''}`
+  const suffix = args
+    .map((a) => a.value ?? a.text)
+    .map((v) => {
+      const long = IN_PLACE_SUFFIX.exec(v)?.[1]
+      const found = v.startsWith('--') ? undefined : valueAt(v, takes)
+      return long ?? (found?.letter === 'i' ? found.rest : '')
+    })
+    .find((s) => s !== '')
+  if (!suffix || AWK.test(c.name)) {
+    return []
+  }
+  return files.map((f) => {
+    const path = f.value ?? f.text
+    const at = path.lastIndexOf('/') + 1
+    const name = suffix.includes('*')
+      ? suffix.replaceAll('*', path.slice(at))
+      : `${path.slice(at)}${suffix}`
+    return withText(f, name.includes('/') ? name : path.slice(0, at) + name)
+  })
+}
 /** The words of a call's arguments that name or feed what it writes. */
 export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)
@@ -533,7 +557,8 @@ export const argWriteWords = (c: Call): Words => {
     return writerWords(c, args)
   }
   if (IN_PLACE_EDITORS.has(c.name) && editsInPlace(c, args)) {
-    return editedFiles(c.argv)
+    const files = editedFiles(c.argv)
+    return [...files, ...backups(c, args, files)]
   }
   if (DEST_COPIERS.has(c.name)) {
     return copyWords(c, args)

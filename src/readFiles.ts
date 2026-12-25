@@ -694,13 +694,13 @@ export async function readScriptFiles(
       await completeAsync(script, parse, walk)
       return
     }
-    const built = await buildFiles(
+    const { built, cut } = await buildFiles(
       calls,
       [...hidden, ...found.wanted, ...found.named, ...found.interpreted],
       script,
       { read: onDisk, inlineRefuses, writes, cap: fileCap },
     )
-    const stillHidden = hidden.filter((p) => !built.has(p))
+    const stillHidden = [...new Set([...hidden.filter((p) => !built.has(p)), ...cut])]
     // A hidden path's text is not the one on disk (nor is the device it was copied from): it is reported, never read.
     const drop = [...stillHidden, ...stillHidden.map(found.source)]
     const wanted = without(found.wanted, drop)

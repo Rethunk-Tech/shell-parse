@@ -24,7 +24,23 @@ const PY_RUNS =
   /\b(?:import|from|exec|eval|compile|getattr|setattr|globals|locals|vars|breakpoint|input|os|sys|subprocess|Path|pathlib|shutil|__\w+__)\b/u
 const PY_LITERAL_TEXT =
   /(?:"""((?:\\[\s\S]|(?!""")[^\\])*)"""|'''((?:\\[\s\S]|(?!''')[^\\])*)'''|(["'])((?:\\.|(?!\3)[^\\\n])*)\3)/gu
-const PY_OPEN = /\bopen\(\s*(["'])([^"'\n]*)\1/gu
+const PY_OPENED = /\bopen\(\s*(?:(["'])([^"'\n]*)\1|(\w+)\s*[,)])/gu
+const PY_WRITTEN =
+  /\bopen\(\s*(?:(["'])([^"'\n]*)\1|(\w+))\s*,\s*(?:mode\s*=\s*)?["'][rbt]*[wax+]/gu
+const PY_NAME = /(?:^|[;\n])[ \t]*(\w+)[ \t]*=[ \t]*(["'])([^"'\n]*)\2/gu
+const plainNames = (code: string) =>
+  new Map([...code.matchAll(PY_NAME)].map((m) => [m[1] ?? '', m[3]]))
+// The files inline python opens to write by a name beside it: `writeTexts` keeps the line for one with no directory.
+const namedWrites = (c: Call) => {
+  if (!PYTHON_NAME.test(c.name)) {
+    return []
+  }
+  const code = inlineText(c)
+  const named = plainNames(code)
+  return [...code.matchAll(PY_WRITTEN)].flatMap(
+    (m) => absOf(c, m[2] ?? named.get(m[3] ?? '')) ?? [],
+  )
+}
 // A sed script of s, d, p and one-line a/i/c commands: none of them runs or writes anything, so the text
 // they insert (a replacement, an appended line) is all the script adds to its input.
 const SED_ADDR = String.raw`(?:\d+|\$|/(?:\\.|[^/\\])*/)`
@@ -32,11 +48,29 @@ const SED_CMD = new RegExp(
   String.raw`^\s*(?:${SED_ADDR}(?:\s*,\s*${SED_ADDR})?)?\s*!?\s*(?:([dp])|s(.)((?:\\.|(?!\2)[^\\])*)\2((?:\\.|(?!\2)[^\\])*)\2([gpiI\d]*)|([aic])\\?\s?([^\n]*))\s*(?:;|\n|$)`,
   'u',
 )
+// A mark that keeps text from running. An edit that takes one away can run a line the joined text still shows as a
+// comment, so what it builds is not read.
+const MARK = /#|\/\/|\/\*|\*\//gu
+const marksIn = (text: string) => text.match(MARK)?.length ?? 0
+const BARE_MARK = /^(?:\\n|\s)*(?:#+!?|\/\/+|\/\*+|\*+\/)(?:\\n|\s)*$/u
+const PY_REPLACE =
+  /\.replace\(\s*(["'])((?:\\.|(?!\1)[^\\\n])*)\1\s*,\s*(["'])((?:\\.|(?!\3)[^\\\n])*)\3/gu
+// A slice from inside a line, which may drop its first characters.
+const PY_CUT = /\[\s*-?\d+\s*:/u
+const pythonCutsMark = (code: string, literals: string[]) =>
+  PY_CUT.test(code) ||
+  literals.some((l) => BARE_MARK.test(l)) ||
+  [...code.matchAll(PY_REPLACE)].some((m) => marksIn(m[2] ?? '') > marksIn(m[4] ?? ''))
+// `s/#.*//` takes the comment along with its mark, and `^.` may match one.
+const TO_LINE_END = /#\.\*\$?$/u
+const LINE_START = /^\^(?:[.([]|\\\()/u
+const sedCutsMark = (pattern: string, insert: string) =>
+  marksIn(pattern.replace(TO_LINE_END, '')) > marksIn(insert) || LINE_START.test(pattern)
 const sedInserts = (script: string) => {
   const out: string[] = []
   for (let rest = script; rest.trim() !== ''; ) {
     const m = SED_CMD.exec(rest)
-    if (!m) {
+    if (!m || (m[3] !== undefined && sedCutsMark(m[3], m[4] ?? ''))) {
       return
     }
     out.push(m[4] ?? m[7] ?? '')
@@ -71,7 +105,7 @@ const readerText = (ctx: Ctx, c: Call) => {
   const args = c.argv.slice(1)
   for (let i = 0; i < args.length; i++) {
     const v = args[i]?.value
-    if (v === '-n' || v === '-c') {
+    if (v === '-n') {
       i += 1
     } else if (v?.startsWith('-') === true) {
       return
@@ -119,14 +153,30 @@ const stdoutText = (ctx: Ctx, c: Call): Promise<string[] | undefined> | string[]
 }
 // A python program that only reads files, slices and replaces strings and writes: its source files and every
 // literal it holds, also run together as the concatenation can join them.
-const pythonText = async (ctx: Ctx, c: Call, path: string) => {
-  const code = [
+const inlineText = (c: Call) =>
+  [
     ...c.argv
       .slice(1)
       .filter((a) => !(a.value ?? '-').startsWith('-'))
       .map((a) => a.text),
     ...c.redirects.flatMap((r) => r.body?.text ?? []),
   ].join('\n')
+const PY_ESCAPE = /\\(?:\n|x([\da-fA-F]{2})|u([\da-fA-F]{4})|([\s\S]))/gu
+const PY_CONTROL: Record<string, string> = { n: '\n', t: '\t', r: '\r' }
+const unescaped = (text: string) =>
+  text.replace(PY_ESCAPE, (_, x?: string, u?: string, one?: string) =>
+    one === undefined
+      ? String.fromCharCode(Number.parseInt(x ?? u ?? '20', 16))
+      : (PY_CONTROL[one] ?? one),
+  )
+const PY_RAW = /[rR][bB]?$/u
+const literalsOf = (code: string) =>
+  [...code.matchAll(PY_LITERAL_TEXT)].map((m) => {
+    const text = m[1] ?? m[2] ?? m[4] ?? ''
+    return PY_RAW.test(code.slice(Math.max(0, m.index - 2), m.index)) ? text : unescaped(text)
+  })
+const pythonText = async (ctx: Ctx, c: Call, path: string) => {
+  const code = inlineText(c)
   if (
     c.argv.some((a) => a.value === undefined) ||
     PY_RUNS.test(pythonCode(code)) ||
@@ -134,8 +184,12 @@ const pythonText = async (ctx: Ctx, c: Call, path: string) => {
   ) {
     return
   }
-  const literals = [...code.matchAll(PY_LITERAL_TEXT)].map((m) => m[1] ?? m[2] ?? m[4] ?? '')
-  const sources = [...code.matchAll(PY_OPEN)].map((m) => absOf(c, m[2]))
+  const literals = literalsOf(code)
+  if (pythonCutsMark(code, literals)) {
+    return
+  }
+  const named = plainNames(code)
+  const sources = [...code.matchAll(PY_OPENED)].map((m) => absOf(c, m[2] ?? named.get(m[3] ?? '')))
   const read = await filesText(
     ctx,
     c,
@@ -150,6 +204,8 @@ const writerText = (ctx: Ctx, c: Call, path: string) =>
 // paths to dozens, so a scan per path is their product.
 type Index = {
   writers: Map<string, Call[]>
+  // Writers only `namedWrites` finds: a text they leave unknown is read from the disk as before.
+  named: Map<string, Call[]>
   opaque: Call[]
   ran: Map<string, number>
   venvs: number[]
@@ -165,7 +221,13 @@ const indexOf = (calls: Call[], writes?: WriteOptions) => {
   if (kept) {
     return kept
   }
-  const index: Index = { writers: new Map(), opaque: [], ran: new Map(), venvs: [] }
+  const index: Index = {
+    writers: new Map(),
+    named: new Map(),
+    opaque: [],
+    ran: new Map(),
+    venvs: [],
+  }
   calls.forEach((c, i) => {
     for (const path of new Set(writeTexts(c, writes).map((t) => absOf(c, t)))) {
       if (path !== undefined) {
@@ -176,6 +238,9 @@ const indexOf = (calls: Call[], writes?: WriteOptions) => {
           index.writers.set(path, [c])
         }
       }
+    }
+    for (const path of new Set(namedWrites(c))) {
+      index.named.set(path, [...(index.named.get(path) ?? []), c])
     }
     if (opaqueWriter(c) || unknownWrite(c)) {
       index.opaque.push(c)
@@ -194,7 +259,8 @@ const indexOf = (calls: Call[], writes?: WriteOptions) => {
 
 async function boundedText(ctx: Ctx, path: string) {
   const index = indexOf(ctx.calls, ctx.writes)
-  const writers = index.writers.get(path) ?? []
+  const known = index.writers.get(path) ?? []
+  const writers = [...known, ...(index.named.get(path) ?? []).filter((c) => !known.includes(c))]
   const other = index.opaque.some((c) => !writers.includes(c))
   if (writers.length === 0 || other) {
     return
@@ -299,6 +365,12 @@ const venvLink = async (calls: Call[], path: string, read: Reader, writes?: Writ
 
 // Pins the text of each path the command builds from readable sources as the file's body (so it is read as a
 // written-out script is), and returns those paths.
+// A file whose run cannot be judged: python leaves it without a comment mark it had.
+const cutByName = (ctx: Ctx, path: string) =>
+  (indexOf(ctx.calls, ctx.writes).named.get(path) ?? []).some((c) => {
+    const code = inlineText(c)
+    return pythonCutsMark(code, literalsOf(code))
+  })
 export async function buildFiles(
   calls: Call[],
   paths: Iterable<string>,
@@ -325,6 +397,7 @@ export async function buildFiles(
   }
   const files = script.files as PinnedFiles
   const built = new Set<string>()
+  const cut: string[] = []
   const ctx = {
     calls,
     read: async (p: string) => files.get(p) ?? read(p),
@@ -342,7 +415,9 @@ export async function buildFiles(
       files.pin(path, text)
       script.unknown?.delete(path)
       built.add(path)
+    } else if (cutByName(ctx, path)) {
+      cut.push(path)
     }
   }
-  return built
+  return { built, cut }
 }

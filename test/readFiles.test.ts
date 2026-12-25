@@ -170,6 +170,39 @@ test('a caller inline-code check rejects a built Python file', async () => {
   expect([await build(), await build((code) => code.includes('git push'))]).toEqual([true, false])
 })
 
+test('a script built by an edit that may take a comment mark away is unread', async () => {
+  const files = { '/w/a.sh': '#git push\necho hi # b\n' }
+  const read = async (command: string) => {
+    const script = await readWith(command, files, {})
+    const left = [...unreadScripts(script), ...unwrittenScripts(script)]
+    return left.length > 0 ? 'unread' : pushes(script)
+  }
+  const py = (edit: string) =>
+    `python3 - <<'E'\ns=open('a.sh').read()\ns=${edit}\nopen('n.sh','w').write(s)\nE\nbash n.sh`
+  const cases: [string, boolean | 'unread'][] = [
+    ["sed 's/^#//' a.sh > n.sh; bash n.sh", 'unread'],
+    ["sed -e 's|^.||' a.sh > n.sh; bash n.sh", 'unread'],
+    ["sed 's/^\\(#\\)//' a.sh > n.sh; bash n.sh", 'unread'],
+    ['tail -c +2 a.sh > n.sh; bash n.sh', 'unread'],
+    [py("s.replace('#','')"), 'unread'],
+    [py("s.replace('#git','git')"), 'unread'],
+    [py("s.lstrip('# ')"), 'unread'],
+    [py('s[1:]'), 'unread'],
+    ["sed -i.sh 's/git/x/' a.sh; bash a.sh.sh", 'unread'],
+    ["sed --in-place='b/*' 's/git/x/' a.sh; bash b/a.sh", 'unread'],
+    ["sed 's/hi/there/; s/#.*//; 1d' a.sh > n.sh; bash n.sh", false],
+    ["sed 's/hi/git push/' a.sh > n.sh; bash n.sh", true],
+    ['tail -n +2 a.sh > n.sh; bash n.sh', false],
+    [py("s.replace('hi # b','ho # c')"), false],
+    [py("s.replace('hi','x\\ngit push')"), true],
+    [`python3 -c "open('n.sh','w').write('git push')"; bash n.sh`, true],
+    // An edit nothing here can follow leaves the run as the disk has it.
+    [py('s.upper()\nimport re'), false],
+  ]
+  const got = await Promise.all(cases.map(async ([c]) => [c, await read(c)]))
+  expect(got.filter((g, i) => g[1] !== cases[i]?.[1])).toEqual([])
+})
+
 test('a non-ELF file at the cap is read, over the cap is unread', async () => {
   const prefix = 'git push\n'
   const N = prefix.length + 8
