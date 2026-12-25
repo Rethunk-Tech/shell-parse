@@ -110,9 +110,9 @@ const REDIRECT_OPS = ['>', '>>', '<', '<>', '<&', '>&', '>|', '<<', '<<-', '<<<'
 for (const [i, op] of REDIRECT_OPS.entries()) {
   CODE_OPS.set(FIRST_REDIRECT + i, op)
 }
-// ${X:-d}, ${X-d} and ${X+d} arrive as text only (shfmt 3.13 and later).
+// ${X:-d}, ${X-d}, ${X:?m}, ${X?m} and ${X+d} arrive as text only (shfmt 3.13 and later).
 // ${X%P}, ${X^^} and their like too.
-const PARAM_OPS = [':-', '-', '+', '#', '##', '%', '%%', '^', '^^', ',', ',,']
+const PARAM_OPS = [':-', '-', ':?', '?', '+', '#', '##', '%', '%%', '^', '^^', ',', ',,']
 const KNOWN_OPS = new Set([...CODE_OPS.values(), ...PARAM_OPS])
 const decodeOp = (v: unknown) => {
   const op = isNumber(v) ? CODE_OPS.get(v) : v

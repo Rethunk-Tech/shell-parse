@@ -306,11 +306,7 @@ const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
     return { ...dflt, empty: !quoted && dflt.empty }
   }
   const name = namesSourceZero(p) ? 'BASH_SOURCE' : pname
-  const given = ctx.scope.positional
-  const inFunction = given !== undefined && POSITIONAL.test(name)
-  const env = inFunction
-    ? nthArg(given, Number(name))
-    : (ctx.scope.env.get(name) ?? pwdOf(ctx, name))
+  const env = heldBy(ctx, name)
   const complex = !isSourceZero(p) && COMPLEX_PARAM.some((k) => Boolean(p[k]))
   const formed = complex ? formedValue(ctx, p, name, env) : undefined
   // A default withDefault could not settle still runs any command it holds, so walk it.
@@ -344,6 +340,13 @@ const formedValue = (ctx: Ctx, p: Node, name: string, env: string) => {
   // An array's name alone is its first element, which env does not hold.
   const read = PLAIN_NAME.test(name) && !env.includes(DYN) && !all
   return read ? paramValue(p, COMPLEX_PARAM, env) : undefined
+}
+// What a name holds: one of the known arguments ($1 to $9), or a variable.
+const heldBy = (ctx: Ctx, name: string) => {
+  const given = ctx.scope.positional
+  return given !== undefined && POSITIONAL.test(name)
+    ? nthArg(given, Number(name))
+    : (ctx.scope.env.get(name) ?? pwdOf(ctx, name))
 }
 // $PWD is the cwd the caller passed, until the command assigns it.
 const pwdOf = (ctx: Ctx, name: string) =>
@@ -387,19 +390,24 @@ const listAll = (ctx: Ctx, p: Node, name: string) => {
   }
   return { all: all.slice(from, from + length), star }
 }
+const DEFAULT_OPS = [':-', '-', ':?', '?']
 const isPlainDefault = (p: Node) => {
   const op = rawOp(one(p, 'Exp'))
-  return (op === ':-' || op === '-') && !COMPLEX_PARAM.some((k) => k !== 'Exp' && Boolean(p[k]))
+  return DEFAULT_OPS.includes(op) && !COMPLEX_PARAM.some((k) => k !== 'Exp' && Boolean(p[k]))
 }
-// `${VAR:-d}` / `${VAR-d}` where the walk knows VAR (assigned, or passed in vars): its value, else the default.
+// `${VAR:-d}` / `${VAR-d}` where the walk knows VAR (assigned, passed in vars, or a known argument): its value, else
+// the default. `${VAR:?message}` / `${VAR?message}` is the value too, or ends the shell.
 // A name the walk never saw may be set in the real environment, so it stays DYN.
 const withDefault = (w: W, ctx: Ctx, p: Node, name: string): Val | undefined => {
   const exp = one(p, 'Exp')
-  const known = isPlainDefault(p) ? (ctx.scope.env.get(name) ?? pwdOf(ctx, name)) : DYN
-  if (known.includes(DYN)) {
+  const known = isPlainDefault(p) ? heldBy(ctx, name) : DYN
+  const op = rawOp(exp)
+  const colon = op.startsWith(':')
+  // An argument that reads as empty may be unset, which only the colon forms treat alike.
+  const unsure = op.endsWith('?') || (!colon && POSITIONAL.test(name))
+  if (known.includes(DYN) || (known === '' && unsure)) {
     return undefined
   }
-  const colon = rawOp(exp) === ':-'
   if (known !== '' || !colon) {
     return known.length > 0 && splits(known, ctx.scope.env.get('IFS'))
       ? undefined

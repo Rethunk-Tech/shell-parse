@@ -5,6 +5,7 @@
 ### Added
 
 - `Read.wait`: what one script's async walks wait on when they hand the event loop back, so a host with several walks in flight can pause or drop one alone.
+- `${1:-d}` of a known argument, and `${x:?message}` and `${x?message}` of a known value.
 
 ### Fixed
 

@@ -27,6 +27,8 @@ const KNOWN = [
   'x=/a/b.tar.gz; printf "[%s]" "${x:3}" "${x:1:2}" "${x:99}" "${x^^}" "${x^}" "${#x}" ${x##*/}',
   `x="A.b.c"; printf "[%s]" "\${x,,}" "\${x,}" "\${x#A.}" "\${x#"A."}" "\${x%'.c'}" "\${x#*.*.}" "\${x##a}"`,
   'a=(p "q r"); f(){ printf "[%s]" "${1##*/}" "${#1}" "${#a[@]}"; }; f /x/yz',
+  'f(){ printf "[%s]" "${1:-d}" "${2:-d}" "${3:-d}" "${1:?no}" "${1-d}" "${1?no}"; }; f /x ""',
+  'set -- /r /o; OUT=${2:?usage: x}; x=/a; printf "[%s]" "$OUT" "${x:?no}" "${3:-$1/z}"',
   'printf "[%s]" "$(cat <<\'EOF\'\n$HOME `ls` \\ "q"\n\n  two\n\nEOF\n)" z',
   'v=1; printf "[%s]" "$(cat <<EOF\nv=$v \\$x\nEOF\n)" "$(cat <<<"a  b")" $(cat <<<"c d")',
 ]
@@ -88,7 +90,12 @@ const UNKNOWN = [
   'a=(x); source "$LIB"; echo "${a[@]}"',
   'f(){ . "$LIB"; echo "$1"; }; f x',
   '. "$LIB"; echo "$(dirname /a/b)"',
+  // The shell ends there, or the argument may be unset.
+  'f(){ echo "${2:?no}"; }; f x',
+  'f(){ echo "${2-d}"; }; f x',
+  'echo "${X:?no}"',
   // Positions only the run knows.
+  'b(){ echo "${2:-d}"; }; b $L git',
   'b(){ echo "${@:2}"; }; b $L git push',
   'b(){ echo "${@:$n}"; }; b git push',
   'b(){ echo "${@: -1}"; }; b git push',
