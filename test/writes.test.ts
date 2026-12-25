@@ -106,12 +106,13 @@ test('buildFiles indexes an interpreter write under each WriteOptions', async ()
 
 test('open(PATH) is a read only while the name open is the builtin', () => {
   const reads = (code: string) =>
-    [`python3 - <<'EOF'\n${code}\nEOF`, `python3 -c '${code}'`].map(
+    [`python3 - <<'EOF'\n${code}\nEOF`, `python3 -c '${code.replaceAll("'", `'\\''`)}'`].map(
       (c) => !texts(c).some((t) => t.includes('/h/f')),
     )
   for (const code of [
     'print(open("/h/f").read())',
     'x = open("/h/f", "r")',
+    `if __name__ == '__main__':\n    print(f"{d['a']} {x!r}")  # open it\n    x = open("/h/f")`,
     'with open("/h/f") as f: print(f)',
     'for line in open("/h/f"): print(line)',
     'n = sum(1 for _ in open("/h/f"))  # exec the open tasks',
@@ -131,6 +132,15 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     'globals()["op" "en"] = w\nopen("/h/f")',
     'if (open := w): open("/h/f")',
     'x = open = w\nopen("/h/f")',
+    'g = globals\ng()["open"] = w\nopen("/h/f")',
+    'e = exec\ne("open = w")\nopen("/h/f")',
+    `x = f"{"'"}"; open = w; y = 'z'\nopen("/h/f")`,
+    `x = f"{'}' + "'"}"; open = w; y = 'z'\nopen("/h/f")`,
+    '(lambda: 0).__globals__["open"] = w\nopen("/h/f")',
+    'sys._getframe().f_globals["open"] = w\nopen("/h/f")',
+    'def \\\nopen(p): return w(p)\nopen("/h/f")',
+    'def \uff4fpen(p): return w(p)\nopen("/h/f")',
+    'io = Path("/h/f"); io.open("w")',
     '(open) = w\nopen("/h/f")',
     'if 1 == 1: open = w\nopen("/h/f")',
     'import io\nio.open = w\nio.open("/h/f")',
