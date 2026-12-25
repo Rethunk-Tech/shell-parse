@@ -135,7 +135,8 @@ type Val = {
   empty?: boolean
 }
 
-const LINE_CONT = /\\\n/gu
+// A backslash that is itself escaped continues nothing.
+const LINE_CONT = /(?<!\\)((?:\\\\)*)\\\n/gu
 const BARE_ESC = /\\(.)/gsu
 const QUOTED_ESC = /\\([$`"\\])/gu
 // An unquoted brace list or range expands to several words before the command runs.
@@ -546,7 +547,7 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
       const raw = str(p, 'Value') ?? ''
       // Every unescape below needs a backslash; a regex replace is far slower under frozen prototypes.
       const esc = raw.includes('\\')
-      const v = esc ? raw.replace(LINE_CONT, '') : raw
+      const v = esc ? raw.replace(LINE_CONT, '$1') : raw
       if (quoted) {
         return lit(esc ? v.replace(QUOTED_ESC, '$1') : v)
       }
@@ -590,7 +591,7 @@ const pieceOf = (parts: Node[], v: Val, r: ReturnType<typeof range>): Piece => {
     const text = r.raw.slice(1, -1)
     // A word holding a variable hands the shell the value it holds, not the source bytes: it has no base.
     const escaped = text.includes('\\')
-    const shown = escaped ? text.replace(LINE_CONT, '').replace(QUOTED_ESC, '$1') : text
+    const shown = escaped ? text.replace(LINE_CONT, '$1').replace(QUOTED_ESC, '$1') : text
     return v.expands && !v.text.includes(DYN)
       ? { text: v.text, base: undefined }
       : { text: shown, base: escaped ? undefined : inside }
