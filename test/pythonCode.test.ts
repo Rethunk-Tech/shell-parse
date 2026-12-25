@@ -18,6 +18,9 @@ test('an f-string keeps the code in its braces, whatever quotes they hold', () =
   ])
   expect(names(`s = f"{{"  # x\\\nv1`)).toEqual(['v1'])
   expect(names(`# it's v1\nv2 # "\nv3`)).toEqual(['v2', 'v3'])
+  expect(names(`x = 1 and'a'; v1; y = ''`)).toEqual(['v1'])
+  expect(names(`x = 1 if'{'else 2; v1; z = '}'`)).toEqual(['v1'])
+  expect(pythonCode('x = 1 if 0 else\\\nv1')).toBe('x = 1 if 0 else v1')
   // Text no python runs stays whole, in time that does not grow with the nesting.
   const broken = `${'f"{'.repeat(20_000)}v1`
   expect(pythonCode(broken)).toBe(broken)

@@ -130,7 +130,8 @@ export const pythonModuleFiles = (c: Call) => {
   const path = module.name.replaceAll('.', '/')
   return [`${path}.py`, `${path}/__main__.py`]
 }
-const PY_QUOTE = /(?<!\w)([a-zA-Z]{0,2})('''|"""|["'])/uy
+// A keyword may touch the quote after it (`and'a'`): only a real prefix that starts a word is one.
+const PY_QUOTE = /((?<!\w)(?:[rR][bBfFtT]|[bBfFtT][rR]|[rRbBuUfFtT]))?('''|"""|["'])/uy
 const PY_NAMED = /\\N\{[^}\n]*\}/uy
 const PY_COMMENT = /#[^\n]*|\\\n/uy
 const PY_CONVERSION = /![^:}]*/uy
@@ -210,7 +211,7 @@ const BROKEN = { code: '', end: -1 }
 const pythonToken = (text: string, i: number, depth: number): Scan | undefined => {
   const skipped = matchAt(PY_COMMENT, text, i)
   if (skipped) {
-    return { code: '', end: i + skipped[0].length }
+    return { code: skipped[0].startsWith('#') ? '' : ' ', end: i + skipped[0].length }
   }
   const [opened, prefix = '', quote = ''] = matchAt(PY_QUOTE, text, i) ?? []
   if (!opened) {
