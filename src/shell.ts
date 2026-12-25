@@ -1089,6 +1089,10 @@ const spelledFile = ({ file, spelled = DYN }: Piece) => (file === undefined ? un
 // Has a text not parsed yet parsed where the walk meets it, when the walk is a completing one.
 function* askFor(w: W, ctx: Ctx, key: string): Walking {
   if (ctx.depth < MAX_DEPTH && !w.script.nested.has(key)) {
+    if (w.script.ready?.has(key)) {
+      w.script.nested.set(key, w.script.ready.get(key))
+      return
+    }
     const answer = (yield key) as Answer | undefined
     if (answer) {
       w.script.nested.set(key, answer.tree)

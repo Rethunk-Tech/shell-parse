@@ -237,6 +237,14 @@ test('a chain of sourced scripts is found a round at a time', async () => {
   expect(walks).toBe(6)
 })
 
+test('a script file run inside a substitution costs no walk of its own', async () => {
+  const before = walksRun()
+  const script = await readWith('echo "$(bash ./a.sh)"', { '/w/a.sh': 'git push\n' }, {})
+  const walks = walksRun() - before
+  expect(pushes(script)).toBe(true)
+  expect(walks).toBe(3)
+})
+
 test('no walk follows one cut at the call cap', async () => {
   // 100,006 calls from nested functions (a replay each), and a chain of files the cut walk would still find.
   const cut = [

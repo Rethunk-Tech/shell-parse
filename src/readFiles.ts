@@ -26,12 +26,13 @@ import {
   type Call,
   DYN,
   MAX_CALLS,
+  nestedKey,
   type Script,
   type ShellEnv,
   type WalkOptions,
 } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
-import { joinPath } from './shellWords.ts'
+import { joinPath, UNKNOWN_MARK } from './shellWords.ts'
 import { spellReadSources } from './sourcedPaths.ts'
 import { isString, readJson } from './util.ts'
 import { tick } from './walkSteps.ts'
@@ -643,6 +644,17 @@ async function fillScriptFiles(
   return { unread, missing }
 }
 
+// A file run from inside a substitution has its tree before the walk meets it, or the command is walked again.
+async function parseAhead(script: Script, parse: AsyncParse, files: Map<string, string>) {
+  script.ready ??= new Map()
+  for (const file of files.values()) {
+    const text = file.replaceAll(DYN, UNKNOWN_MARK)
+    const key = nestedKey(text)
+    if (isShScript(file) && !script.ready.has(key)) {
+      script.ready.set(key, await parse(text, 'bash'))
+    }
+  }
+}
 /**
  * Reads every script file and recipe the script runs into `script.files`, a round at a time, and completes
  * the parse with their text. `opts.cwd` is where the command starts; `passes` and `fileCap` bound the work.
@@ -744,6 +756,7 @@ export async function readScriptFiles(
       return
     }
     await spellReadSources((p) => reader.exists(p), files, walk.cwd)
+    await parseAhead(script, parse, files)
     await completeAsync(script, parse, walk)
     completed = files.size
   }

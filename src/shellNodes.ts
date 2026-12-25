@@ -209,6 +209,8 @@ export type Script = {
   copies?: Map<string, string>
   // Paths `realpath` is asked for, as the reader resolved them; '' where the run may find another.
   real?: Map<string, string>
+  // Trees of the script files read, by nested key, for a walk inside a word: it cannot wait for a parse.
+  ready?: Map<string, Node | undefined>
 }
 export type Word = {
   // The word as the shell would pass it, DYN where only the run knows.
