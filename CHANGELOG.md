@@ -11,6 +11,7 @@
 
 - A Python triple-quoted string holding an escaped quote ends where Python ends it.
 - A path `realpath` is asked for and the reader cannot resolve no longer walks the command again.
+- A script file run from inside a substitution costs no completion pass of its own, so deeply nested runs are read where the pass limit left them unparsed.
 
 ## [0.6.0] - 2026-12-23
 
