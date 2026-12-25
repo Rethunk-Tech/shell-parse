@@ -175,6 +175,8 @@ test('a script built by an edit that may take a comment mark away is unread', as
     '/w/a.sh': '#git push\necho hi # b\n',
     '/w/a.js': "//require('child_process').execSync('git push')\n",
     '/w/d.txt': 'a\nb\n',
+    '/w/b.sh': 'git push\n',
+    '/w/c.sh': 'echo ok\n',
   }
   const read = async (command: string) => {
     const script = await readWith(command, files, {})
@@ -194,6 +196,7 @@ test('a script built by an edit that may take a comment mark away is unread', as
     sed("'1s/.//'"),
     sed("-E 's/^\\W//'"),
     sed("'s/\\x23//'"),
+    sed("'s/^ *.//'"),
     ...["'s/^\\/\\///'", "'s/\\/\\///'", "-E 's/^\\/{2}//'", "'s|//||'"].map(
       (s) => `sed ${s} a.js > n.js; node n.js`,
     ),
@@ -208,6 +211,13 @@ test('a script built by an edit that may take a comment mark away is unread', as
       "s.split('#')[1]",
       's[1:]',
       's[0x1:]',
+      's[ +1:]',
+      "s.replace('\\043','')",
+      "s.replace('\\N{NUMBER SIGN}','')",
+      "s.replace('\\U00000023git','git')",
+      "s.replace('#git'  ' ','git ')",
+      "s.replace('#',\\\n'')",
+      `f"{d['#']}"+s.replace('#','')`,
     ].map((e) => py(e)),
     py('s.replace(old,g)', "g='git'\nold='#git'\n"),
     ...[
@@ -233,6 +243,11 @@ test('a script built by an edit that may take a comment mark away is unread', as
     written('"""git pu\\\nsh"""'),
     written("rf'echo \\# ; git push'"),
     written("'git pu\\x73h'"),
+    pyRun("s=open('b.sh' if 1 else 'c').read()\nopen('/w/n.sh','w').write(s)", 'bash /w/n.sh'),
+    pyRun(
+      `d={'#':1}; x=f"{d["#"]}"; s=open('b.sh').read()\nopen('/w/n.sh','w').write(s)`,
+      'bash /w/n.sh',
+    ),
   ]
   const harmless = [
     sed("'s/hi/there/; s/#.*//; 1d'"),
@@ -240,6 +255,12 @@ test('a script built by an edit that may take a comment mark away is unread', as
     sed("'s/^\\([[:space:]]*\\)echo/\\1printf/'"),
     sed("-E 's/^(PORT)=.*/\\1=2/'"),
     sed("'s|http://localhost:3000|$URL|'"),
+    sed("'s/# .*//; s/ # TODO.*//'"),
+    sed("'s/^\\([^=]*\\)=.*/\\1=x/'"),
+    pyRun(
+      "p='c.sh'\ns=open(p).read()\nb='c.sh.bak'\nopen(b,'w').write(s)\nprint(s[-200:], 'v1.2'[1:])\nopen(p,'w').write(s.replace('ok','fine'))",
+      'bash c.sh',
+    ),
     'tail -n +2 a.sh > n.sh; bash n.sh',
     'head -c 500 a.sh > n.sh; bash n.sh',
     py("s.replace('hi # b','ho # c')"),

@@ -45,7 +45,7 @@ const sedInserts = (script: string) => {
   const out: string[] = []
   for (let rest = script; rest.trim() !== ''; ) {
     const m = SED_CMD.exec(rest)
-    if (!m || (m[3] !== undefined && (cutsMark(m[3], m[4] ?? '') || cutsAtLineStart(m[3])))) {
+    if (!m || (m[3] !== undefined && (cutsMark(m[3], m[4] ?? '') || cutsAtLineStart(m[3], m[4])))) {
       return
     }
     out.push(m[4] ?? m[7] ?? '')
@@ -151,13 +151,20 @@ const pythonText = async (ctx: Ctx, c: Call, path: string) => {
     return
   }
   const { literals } = python
-  const sources = openedNames(python).map((p) => absOf(c, p))
-  const read = await filesText(
-    ctx,
-    c,
-    sources.filter((s) => s !== path),
+  // A file only this call writes, and that is not there yet, holds nothing the program can read.
+  const own = new Set(writtenNames(python).map((p) => absOf(c, p)))
+  const index = indexOf(ctx.calls, ctx.writes)
+  const fresh = (p: string) =>
+    own.has(p) &&
+    [...(index.writers.get(p) ?? []), ...(index.named.get(p) ?? [])].every((w) => w === c)
+  const sources = openedNames(python)
+    .map((p) => absOf(c, p))
+    .filter((p) => p !== undefined && p !== path) as string[]
+  const texts = await Promise.all(
+    sources.map(async (p) => (await ctx.read(p)) ?? (fresh(p) ? '' : undefined)),
   )
-  return read && [...read, ...literals, literals.join('')]
+  const read = texts.every((t) => t !== undefined) && (texts as string[])
+  return read ? [...read, ...literals, literals.join('')] : undefined
 }
 const writerText = (ctx: Ctx, c: Call, path: string) =>
   PYTHON_NAME.test(c.name) ? pythonText(ctx, c, path) : stdoutText(ctx, c)

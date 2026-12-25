@@ -246,6 +246,29 @@ const pythonUntil = (text: string, from: number, depth: number): Scan | undefine
   }
   return depth > 0 ? undefined : { code, end: i }
 }
+type PythonString = { prefix: string; body: string }
+/** Python's code with each string as its number in quotes, and the strings; undefined for text no python runs. */
+export const pythonStrings = (text: string) => {
+  const strings: PythonString[] = []
+  let code = ''
+  let i = 0
+  while (i < text.length) {
+    const token = pythonToken(text, i, 0)
+    if (token === BROKEN) {
+      return
+    }
+    const [opened, prefix = '', quote = ''] = (token && matchAt(PY_QUOTE, text, i)) ?? []
+    if (token && opened) {
+      const body = text.slice(i + opened.length, token.end - quote.length)
+      code += `"${strings.length}"${token.code.slice(2)}`
+      strings.push({ prefix, body })
+    } else {
+      code += token?.code ?? text[i]
+    }
+    i = token?.end ?? i + 1
+  }
+  return { code, strings }
+}
 /** Python's code without its comments and the text of its strings; what an f-string's braces hold stays. */
 export const pythonCode = (text: string) => pythonUntil(text, 0, 0)?.code ?? text
 // Bun's options that take the next word (`bun --filter web run ship` runs no file named web).
