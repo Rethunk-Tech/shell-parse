@@ -130,17 +130,123 @@ export const pythonModuleFiles = (c: Call) => {
   const path = module.name.replaceAll('.', '/')
   return [`${path}.py`, `${path}/__main__.py`]
 }
-// Python's strings and comments, read left to right so an apostrophe in a comment opens nothing; a single-quoted
-// string ends on its own line. An f-string holds code in its braces and stays.
-const PY_LITERAL =
-  /((?:[fF][rR]?|[rR][fF])?)(?:('''|""")(?:\\[\s\S]|(?!\2)[^\\])*\2|(["'])(?:\\.|(?!\3)[^\\\n])*\3)|#[^\n]*/gu
-export const pythonCode = (text: string) =>
-  text.replace(PY_LITERAL, (m, fstring?: string) => {
-    if (fstring) {
-      return m
+const PY_QUOTE = /(?<!\w)([a-zA-Z]{0,2})('''|"""|["'])/uy
+const PY_NAMED = /\\N\{[^}\n]*\}/uy
+const PY_COMMENT = /#[^\n]*|\\\n/uy
+const PY_CONVERSION = /![^:}]*/uy
+const HOLDS_CODE = /[ft]/iu
+const RAW = /r/iu
+// Python itself refuses f-strings nested deeper.
+const PY_DEPTH = 150
+const matchAt = (pattern: RegExp, text: string, at: number) => {
+  pattern.lastIndex = at
+  return pattern.exec(text)
+}
+type Scan = { code: string; end: number }
+// The part of a string no brace can open in: its escapes and `{{`, or one character.
+const literalEnd = (text: string, i: number, prefix: string) => {
+  const fields = HOLDS_CODE.test(prefix)
+  const named = fields && !RAW.test(prefix) ? matchAt(PY_NAMED, text, i) : null
+  if (named) {
+    return i + named[0].length
+  }
+  const next = text[i + 1] ?? ''
+  if (text[i] === '\\') {
+    return i + (fields && (next === '{' || next === '}') ? 1 : 2)
+  }
+  return i + (fields && text[i] === '{' && next === '{' ? 2 : 1)
+}
+// A string from after its quote: the code its braces hold (an f- or t-string's), or undefined when it never closes.
+const pythonString = (
+  text: string,
+  from: number,
+  [prefix, quote]: readonly [string, string],
+  depth: number,
+): Scan | undefined => {
+  let code = ''
+  let i = from
+  while (i < text.length && (text[i] !== '\n' || quote.length > 1)) {
+    if (text.startsWith(quote, i)) {
+      return { code, end: i + quote.length }
     }
-    return m.startsWith('#') ? '' : '""'
-  })
+    const next = literalEnd(text, i, prefix)
+    if (text[i] === '{' && next === i + 1 && HOLDS_CODE.test(prefix)) {
+      const field = pythonField(text, next, depth + 1)
+      if (!field) {
+        return
+      }
+      code += field.code
+      i = field.end
+    } else {
+      i = next
+    }
+  }
+  return
+}
+// One replacement field from after its `{`: its expression, then what the format after its `:` holds.
+const pythonField = (text: string, from: number, depth: number): Scan | undefined => {
+  const expression = pythonUntil(text, from, depth)
+  if (!expression) {
+    return
+  }
+  let { code, end } = expression
+  end += matchAt(PY_CONVERSION, text, end)?.[0].length ?? 0
+  if (text[end] === ':') {
+    while (end < text.length && text[end] !== '}') {
+      const inner =
+        text[end] === '{' ? pythonField(text, end + 1, depth + 1) : { code: '', end: end + 1 }
+      if (!inner) {
+        return
+      }
+      code += inner.code
+      end = inner.end
+    }
+  }
+  return { code: ` (${code}) `, end: end + 1 }
+}
+// A comment, a continued line or a string at an index, as the code it leaves, or undefined where there is none. A
+// field or an f-string that never closes is `BROKEN`: no python runs it.
+const BROKEN = { code: '', end: -1 }
+const pythonToken = (text: string, i: number, depth: number): Scan | undefined => {
+  const skipped = matchAt(PY_COMMENT, text, i)
+  if (skipped) {
+    return { code: '', end: i + skipped[0].length }
+  }
+  const [opened, prefix = '', quote = ''] = matchAt(PY_QUOTE, text, i) ?? []
+  if (!opened) {
+    return
+  }
+  const string = pythonString(text, i + opened.length, [prefix, quote], depth)
+  if (string) {
+    return { code: `""${string.code}`, end: string.end }
+  }
+  return depth > 0 || HOLDS_CODE.test(prefix) ? BROKEN : undefined
+}
+const nestingOf = (c: string) => Number('([{'.includes(c)) - Number(')]}'.includes(c))
+const endsExpression = (text: string, i: number) =>
+  text[i] === '}' || text[i] === ':' || (text[i] === '!' && text[i + 1] !== '=')
+// Code up to the end of the text or, inside a field (`depth` over 0), of its expression.
+const pythonUntil = (text: string, from: number, depth: number): Scan | undefined => {
+  let code = ''
+  let open = 0
+  let i = from
+  while (i < text.length && depth <= PY_DEPTH) {
+    if (depth > 0 && open === 0 && endsExpression(text, i)) {
+      return { code, end: i }
+    }
+    const c = text[i] ?? ''
+    const token = pythonToken(text, i, depth) ?? { code: c, end: i + 1 }
+    if (token === BROKEN) {
+      return
+    }
+    open += token.code === c ? nestingOf(c) : 0
+    code += token.code
+    i = token.end
+  }
+  return depth > 0 ? undefined : { code, end: i }
+}
+/** Python's code without its comments and the text of its strings; what an f-string's braces hold stays. */
+export const pythonCode = (text: string) => pythonUntil(text, 0, 0)?.code ?? text
 // Bun's options that take the next word (`bun --filter web run ship` runs no file named web).
 export const BUN_VALUE_FLAGS = new Set([
   '--cwd',

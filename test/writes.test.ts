@@ -112,6 +112,7 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
   for (const code of [
     'print(open("/h/f").read())',
     'x = open("/h/f", "r")',
+    'print(f"open issues: {len(open(\'/h/f\').read())}")',
     `if __name__ == '__main__':\n    print(f"{d['a']} {x!r}")  # open it\n    x = open("/h/f")`,
     'with open("/h/f") as f: print(f)',
     'for line in open("/h/f"): print(line)',
@@ -136,6 +137,8 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     'e = exec\ne("open = w")\nopen("/h/f")',
     `x = f"{"'"}"; open = w; y = 'z'\nopen("/h/f")`,
     `x = f"{'}' + "'"}"; open = w; y = 'z'\nopen("/h/f")`,
+    `x = f"{ {} or "'"}"; open = w; y = 'z'\nopen("/h/f")`,
+    's = f"{{"  # x\\\nopen = w\nopen("/h/f")',
     '(lambda: 0).__globals__["open"] = w\nopen("/h/f")',
     'sys._getframe().f_globals["open"] = w\nopen("/h/f")',
     'def \\\nopen(p): return w(p)\nopen("/h/f")',

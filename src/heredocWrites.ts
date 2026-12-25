@@ -71,15 +71,10 @@ const READ_ONLY_OPEN =
 // of it, or a way to the namespace that holds it: it may be something else by the time it is called.
 const OTHER_OPEN =
   /\bopen\b(?!\()|\b(?:def|class|function)\s+open\b|(?<!\.)\b(?:globals|locals|vars|exec|eval|setattr)\b|\b(?:builtins|__(?:builtins|dict|import|globals)__|f_(?:globals|locals|builtins))\b|\b(?:io|codecs)\s*=(?!=)|\bsys\.modules\b|\bimport\s*\*/u
-// An f-string whose braces hold its own quote (python 3.12) ends later than `pythonCode` takes it to.
-const NESTED_QUOTE =
-  /\b(?:[fF][rR]?|[rR][fF])(?:"[^"]*\{(?:'[^'\n]*'|[^'"}])*"|'[^']*\{(?:"[^"\n]*"|[^'"}])*')/u
-const codeOf = (script: string) =>
-  (NESTED_QUOTE.test(script) ? script : pythonCode(script)).replaceAll('\\\n', '').normalize('NFKC')
 const NOTHING = /(?!)/gu
 /** What matches the calls in a script that only read: none once the script gives `open` another meaning. */
 export const plainReads = (script: string) =>
-  OTHER_OPEN.test(codeOf(script)) ? NOTHING : READ_ONLY_OPEN
+  OTHER_OPEN.test(pythonCode(script).normalize('NFKC')) ? NOTHING : READ_ONLY_OPEN
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a
 // file or within the next few lines of one (a call's argument on its own line), spelled there or through a
