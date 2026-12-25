@@ -23,7 +23,7 @@ const printfText = (format: string, args: string[]) => {
     let out = ''
     let last = 0
     for (const m of format.matchAll(PRINTF_DIRECTIVE)) {
-      out += ansiC(format.slice(last, m.index))
+      out += ansiC(format.slice(last, m.index), 'format')
       last = m.index + m[0].length
       if (m[0] === '%%') {
         out += '%'
@@ -35,7 +35,7 @@ const printfText = (format: string, args: string[]) => {
         }
       }
     }
-    return out + ansiC(format.slice(last))
+    return out + ansiC(format.slice(last), 'format')
   }
   let out = pass()
   while (!stopped && used > 0 && used < args.length) {
