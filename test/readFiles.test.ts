@@ -201,6 +201,13 @@ test('a script built by an edit that may take a comment mark away is unread', as
       (s) => `sed ${s} a.js > n.js; node n.js`,
     ),
     'tail -c +2 a.sh > n.sh; bash n.sh',
+    `python3 -c "s=open('a.sh').read(); print(s[1:])" > n.sh; bash n.sh`,
+    pyRun("s=open('a.sh').read()\nprint(s[1:], file=open('/w/n.sh','w'))", 'bash /w/n.sh'),
+    `git checkout HEAD -- g.sh && ${pyRun(
+      "open('g.sh','a').write('')\ns=open('g.sh').read()\nopen('/w/n.sh','w').write(s)",
+      'bash /w/n.sh',
+    )}`,
+    pyRun(`open('/w/n.sh','w').write(f"echo '{open('b.sh').read()}'")`, 'bash /w/n.sh'),
     "sed -i.sh 's/git/x/' a.sh; bash a.sh.sh",
     "sed --in-place='b/*' 's/git/x/' a.sh; bash b/a.sh",
     ...[

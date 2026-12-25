@@ -24,6 +24,8 @@ type Ctx = {
 // Python that runs nothing: no import, dynamic lookup, interpreter hook or os/sys/subprocess/pathlib name.
 const PY_RUNS =
   /\b(?:import|from|exec|eval|compile|getattr|setattr|globals|locals|vars|breakpoint|input|os|sys|subprocess|Path|pathlib|shutil|__\w+__)\b/u
+// A string inside an f-string's braces has no number, so a file opened there has no name.
+const OPENS_IN_FIELD = /\bopen\(\s*""/u
 // The files inline python opens to write by a name beside it: `writeTexts` keeps the line for one with no directory.
 const namedWrites = (c: Call) => {
   if (!PYTHON_NAME.test(c.name)) {
@@ -147,23 +149,15 @@ const pythonText = async (ctx: Ctx, c: Call, path: string) => {
     return
   }
   const python = readPython(code)
-  if (pythonCutsMark(python)) {
+  if (pythonCutsMark(python) || OPENS_IN_FIELD.test(python.bare)) {
     return
   }
   const { literals } = python
-  // A file only this call writes, and that is not there yet, holds nothing the program can read.
-  const own = new Set(writtenNames(python).map((p) => absOf(c, p)))
-  const index = indexOf(ctx.calls, ctx.writes)
-  const fresh = (p: string) =>
-    own.has(p) &&
-    [...(index.writers.get(p) ?? []), ...(index.named.get(p) ?? [])].every((w) => w === c)
-  const sources = openedNames(python)
-    .map((p) => absOf(c, p))
-    .filter((p) => p !== undefined && p !== path) as string[]
-  const texts = await Promise.all(
-    sources.map(async (p) => (await ctx.read(p)) ?? (fresh(p) ? '' : undefined)),
+  const read = await filesText(
+    ctx,
+    c,
+    openedNames(python).filter((p) => absOf(c, p) !== path),
   )
-  const read = texts.every((t) => t !== undefined) && (texts as string[])
   return read ? [...read, ...literals, literals.join('')] : undefined
 }
 const writerText = (ctx: Ctx, c: Call, path: string) =>

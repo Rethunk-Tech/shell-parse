@@ -28,6 +28,7 @@ const unescaped = (text: string) =>
 
 const RAW = /r/iu
 const WRITES = /[wax+]/u
+const WRITES_ONLY = /^[bt]*[wax][bt]*$/u
 const INLINE_FLAGS = /^\(\?\w+\)/u
 const ARG = String.raw`\s*(?:"(\d+)"|(\w+))`
 const re = (text: string) =>
@@ -48,8 +49,10 @@ const STRIPPED = re(String.raw`\.l?strip\(ARG`)
 const SPLIT = re(String.raw`\.(?:removeprefix|r?split|r?partition)\(ARG[^()]*\)(?!\[0\])`)
 const LINES = String.raw`\.(?:readlines|splitlines|split)\([^()]*\)`
 const LINE_LIST = re(String.raw`\b(\w+)[ \t]*=[^=\n;]*${LINES}[ \t]*(?=[;\n]|$)`)
-// What is sliced: a list of lines, a string, or a name, alone in a `print`.
-const SLICE = re(String.raw`(?:(${LINES})|"(\d+)"|(\bprint\(\s*)?\b(\w+))?\[\s*([-+]?\s*\d\w*)\s*:`)
+// What is sliced: a list of lines, a string, or a name, first in a `print` (a tail shown to the reader).
+const SLICE = re(
+  String.raw`(?:(${LINES})|"(\d+)"|(\bprint\(\s*)?\b(\w+))?\[\s*((?:[-+]\s*)?\d\w*)\s*:`,
+)
 const STRIPS_MARK = /#|\/\//u
 
 const ADJACENT = /"\d+"(?:[ \t]+"\d+")+/gu
@@ -82,8 +85,19 @@ export const readPython = (code: string): Python => {
 }
 
 const defined = <T>(list: (T | undefined)[]) => list.filter((x) => x !== undefined)
-export const openedNames = ({ bare, argText }: Python) =>
-  defined([...bare.matchAll(OPENED)].map((m) => argText(m[1], m[2], m.index)))
+/** The files the code opens to read: one opened only to write or append gives it no text. */
+export const openedNames = ({ bare, argText, literals }: Python) => {
+  const writeOnly = new Set(
+    [...bare.matchAll(WRITTEN)]
+      .filter((m) => WRITES_ONLY.test(literals[Number(m[3])] ?? ''))
+      .map((m) => m.index),
+  )
+  return defined(
+    [...bare.matchAll(OPENED)]
+      .filter((m) => !writeOnly.has(m.index))
+      .map((m) => argText(m[1], m[2], m.index)),
+  )
+}
 export const writtenNames = ({ bare, argText, literals }: Python) =>
   defined([
     ...[...bare.matchAll(WRITTEN)]
@@ -115,7 +129,7 @@ export const pythonCutsMark = ({ bare, argText }: Python) => {
     [...bare.matchAll(SLICE)].some(
       ([, lines, literal, printed, name, start]) =>
         lines === undefined &&
-        printed === undefined &&
+        !(printed !== undefined && start?.startsWith('-')) &&
         name !== 'argv' &&
         !lists.has(name) &&
         (literal === undefined || marksIn(argText(literal, undefined, 0) ?? '') > 0) &&
