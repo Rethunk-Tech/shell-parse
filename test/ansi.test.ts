@@ -45,3 +45,11 @@ test('every short quoted or bare word is the text bash passes', () => {
 test('a shell handed a double-quoted script runs the lines after an escaped backslash', () => {
   expect(calls('bash -c "true #\\\\\nrm x"').map((c) => c.name)).toContain('rm')
 })
+
+test('a heredoc delimiter split over two lines is as bare as it was', () => {
+  const body = (delimiter: string) =>
+    calls(`python3 - <<${delimiter}\na = '\\\\'\nEF`)[0]?.redirects[0]?.body?.text
+  expect(body('EF')).toBe("a = '\\'\n")
+  expect(body('E\\\nF')).toBe("a = '\\'\n")
+  expect(body("'EF'")).toBe("a = '\\\\'\n")
+})

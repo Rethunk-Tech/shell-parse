@@ -111,8 +111,11 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     )
   for (const code of [
     'print(open("/h/f").read())',
-    'x = open("/h/f", "r")\nif open == x: pass',
+    'x = open("/h/f", "r")',
     'with open("/h/f") as f: print(f)',
+    'for line in open("/h/f"): print(line)',
+    'n = sum(1 for _ in open("/h/f"))  # exec the open tasks',
+    'print(open("/h/f").read(), "open = vars")',
   ]) {
     expect([code, ...reads(code)]).toEqual([code, true, true])
   }
@@ -127,6 +130,15 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     'from m import w as open\nopen("/h/f")',
     'globals()["op" "en"] = w\nopen("/h/f")',
     'if (open := w): open("/h/f")',
+    'x = open = w\nopen("/h/f")',
+    '(open) = w\nopen("/h/f")',
+    'if 1 == 1: open = w\nopen("/h/f")',
+    'import io\nio.open = w\nio.open("/h/f")',
+    'match w:\n  case open: open("/h/f")',
+    'from shelve import open\nopen("/h/f")',
+    'def f(a,\n  open): open("/h/f")',
+    'for [open] in [[w]]: open("/h/f")',
+    'open \\\n = w\nopen("/h/f")',
   ]) {
     expect([code, ...reads(code)]).toEqual([code, false, false])
   }

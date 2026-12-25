@@ -649,7 +649,7 @@ const heredocBody = (w: W, ctx: Ctx, hdoc: Node, delim: Word | undefined): Piece
   const r = range(ctx, hdoc)
   const end = delim?.text ?? ''
   const raw = r.raw.endsWith(end) ? r.raw.slice(0, -end.length || undefined) : r.raw
-  if (QUOTED_DELIMITER.test(delim?.raw ?? '')) {
+  if (QUOTED_DELIMITER.test((delim?.raw ?? '').replace(LINE_CONT, '$1'))) {
     anyIn(w, ctx, hdoc)
     return { text: unmarked(raw), base: r.start }
   }

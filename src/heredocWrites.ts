@@ -1,5 +1,7 @@
 // Which paths an interpreter's, sed's or awk's script text writes, read from the text alone.
 
+import { pythonCode } from './inlineCode.ts'
+
 // A sed command: its addresses and `s` or `y` bodies are matched text, and only `w`, `W` and the `w` flag
 // name a file, which runs to the end of the line.
 const SED_REGEX = String.raw`(?:\/(?:\\.|[^\\/\n])*\/|\\(.)(?:\\.|(?!\1)[^\\\n])*\1)[IM]*`
@@ -65,13 +67,14 @@ const withoutMultilineStrings = (script: string, interpreter: string) => {
 // A method's `.open("w")` takes a mode, not a path; only io's and codecs' `.open` take one.
 const READ_ONLY_OPEN =
   /(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*(["'])[^"'\n]*\1\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)/gu
-// Code that gives the name `open` to something else (a def, an assignment, a parameter, a loop or import target), or
-// reaches the namespace that holds it.
-const REBINDS_OPEN =
-  /\b(?:def|class|function|as)\s+open\b|\b(?:def\s+\w+\s*\(|lambda\b)[^:\n]*\bopen\b|\bfor\s+[\w\s,()*]*\bopen\b|^[^=\n('"]*(?<![.\w])open\b[^=\n('"]*=(?!=)|(?<![.\w])open\s*:=|;\s*open\s*=(?!=)|\b(?:globals|locals|vars|builtins|__builtins__|exec|eval)\b|\bimport\s+\*/mu
+// The name `open` anywhere but in a call of it (an assignment, a parameter, an import, a loop target), a definition
+// of it, or a way to the namespace that holds it: it may be something else by the time it is called.
+const OTHER_OPEN =
+  /\bopen\b(?!\()|\b(?:def|class|function)\s+open\b|\b(?:globals|locals|vars|exec|eval|setattr)\s*\(|\b(?:builtins|__builtins__|__dict__|__import__)\b|\bsys\.modules\b|\bimport\s*\*/u
 const NOTHING = /(?!)/gu
 /** What matches the calls in a script that only read: none once the script gives `open` another meaning. */
-export const plainReads = (script: string) => (REBINDS_OPEN.test(script) ? NOTHING : READ_ONLY_OPEN)
+export const plainReads = (script: string) =>
+  script.includes('open') && OTHER_OPEN.test(pythonCode(script)) ? NOTHING : READ_ONLY_OPEN
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a
 // file or within the next few lines of one (a call's argument on its own line), spelled there or through a

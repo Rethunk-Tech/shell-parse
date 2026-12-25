@@ -11,6 +11,7 @@
 
 - An escaped backslash at a line end no longer joins the next line to it.
 - `open(PATH)` in a script that gives `open` another meaning is a possible write.
+- A heredoc delimiter split over two lines does not count as quoted.
 - `$'..'` reads `\x{..}`, an octal above `\377` and `\c` before a digit, `?` or `\\` as bash does.
 - A Python triple-quoted string holding an escaped quote ends where Python ends it.
 - A path `realpath` is asked for and the reader cannot resolve no longer walks the command again.
