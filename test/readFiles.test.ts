@@ -354,6 +354,15 @@ test('a path realpath is asked for is the one the reader resolves', async () => 
   expect(await linked('bash "$(realpath l/s.sh)"', links, files)).toEqual(['/z'])
   expect(await linked('git status; echo "$(realpath l)"; rm -rf l', links)).toEqual(['/z'])
 })
+test('a path realpath cannot resolve costs no further walk', async () => {
+  const walksOf = async (command: string) => {
+    const before = walksRun()
+    await linked(command, {}, { '/w/a.sh': 'true' })
+    return walksRun() - before
+  }
+  const asked = await walksOf('. ./a.sh; echo "$(realpath missing)"')
+  expect(asked).toBe(await walksOf('. ./a.sh; echo "$(realpath "$X")"'))
+})
 test.each([
   'echo "$(realpath missing)"',
   'echo "$(realpath -s l)"',

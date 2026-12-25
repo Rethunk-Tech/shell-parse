@@ -10,6 +10,7 @@
 ### Fixed
 
 - A Python triple-quoted string holding an escaped quote ends where Python ends it.
+- A path `realpath` is asked for and the reader cannot resolve no longer walks the command again.
 
 ## [0.6.0] - 2026-12-23
 

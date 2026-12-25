@@ -37,13 +37,15 @@ const varsKey = (vars: WalkOptions['vars']) =>
   JSON.stringify(
     vars === undefined ? undefined : Object.entries(vars).sort(([a], [b]) => a.localeCompare(b)),
   )
+// '' records a path asked and not resolved, which a walk reads as it does a path never asked.
+const answered = (real: Script['real']) => new Map([...(real ?? [])].filter(([, v]) => v !== ''))
 const snapshot = (script: Script, opts: WalkOptions): Seen => ({
   vars: varsKey(opts.vars),
   nested: new Map([...script.nested].map(([k, v]) => [k, v !== undefined])),
   files: new Map(script.files),
   unknown: new Set(script.unknown),
   copies: new Map(script.copies),
-  real: new Map(script.real),
+  real: answered(script.real),
   tools: [...(script.tools ?? [])],
 })
 const sameMap = <V>(a: Map<string, V>, b: Map<string, V> | undefined) =>
@@ -60,7 +62,7 @@ const unchanged = (seen: Seen, script: Script, opts: WalkOptions) => {
     seen.unknown.size === (script.unknown?.size ?? 0) &&
     [...seen.unknown].every((k) => script.unknown?.has(k)) &&
     sameMap(seen.copies, script.copies) &&
-    sameMap(seen.real, script.real)
+    sameMap(seen.real, answered(script.real))
   )
 }
 const walkKey = (script: Script, opts: WalkOptions) =>
@@ -70,7 +72,7 @@ const walkKey = (script: Script, opts: WalkOptions) =>
     [...(script.files ?? [])],
     [...(script.unknown ?? [])],
     [...(script.copies ?? [])],
-    [...(script.real ?? [])],
+    [...answered(script.real)],
   ])
 
 // Walks of other scripts, kept across commands: the same command text over the same script files, alias and
@@ -444,7 +446,12 @@ export const readsFrom = (at: number): Reads => {
   return reads
 }
 const standing = (s: Script, path: string) =>
-  JSON.stringify([s.files?.get(path), s.copies?.get(path), s.unknown?.has(path), s.real?.get(path)])
+  JSON.stringify([
+    s.files?.get(path),
+    s.copies?.get(path),
+    s.unknown?.has(path),
+    s.real?.get(path) || undefined,
+  ])
 export const noteRead = (s: Script, path: string) => {
   const top = reading.at(-1)
   if (top && !top.has(path)) {
