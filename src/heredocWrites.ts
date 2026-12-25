@@ -63,8 +63,15 @@ const withoutMultilineStrings = (script: string, interpreter: string) => {
 }
 // python's open(PATH) or open(PATH, 'r'), with the path a literal, only reads it: the call is no write target.
 // A method's `.open("w")` takes a mode, not a path; only io's and codecs' `.open` take one.
-export const READ_ONLY_OPEN =
+const READ_ONLY_OPEN =
   /(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*(["'])[^"'\n]*\1\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)/gu
+// Code that gives the name `open` to something else (a def, an assignment, a parameter, a loop or import target), or
+// reaches the namespace that holds it.
+const REBINDS_OPEN =
+  /\b(?:def|class|function|as)\s+open\b|\b(?:def\s+\w+\s*\(|lambda\b)[^:\n]*\bopen\b|\bfor\s+[\w\s,()*]*\bopen\b|^[^=\n('"]*(?<![.\w])open\b[^=\n('"]*=(?!=)|(?<![.\w])open\s*:=|;\s*open\s*=(?!=)|\b(?:globals|locals|vars|builtins|__builtins__|exec|eval)\b|\bimport\s+\*/mu
+const NOTHING = /(?!)/gu
+/** What matches the calls in a script that only read: none once the script gives `open` another meaning. */
+export const plainReads = (script: string) => (REBINDS_OPEN.test(script) ? NOTHING : READ_ONLY_OPEN)
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a
 // file or within the next few lines of one (a call's argument on its own line), spelled there or through a
@@ -91,10 +98,10 @@ const withoutProse = (line: string) =>
 // relative word, which would place `open('/etc/x', 'w')` inside the fence; a line that only reads names none.
 const READ_CALL =
   /\b(?:exists|isfile|isdir|listdir|readdir|readFile\w*|read_text|read_bytes|stat|lstat|access|walk|glob|scandir|getsize|realpath|abspath)\b/u
-const absoluteWrites = (line: string) =>
+const absoluteWrites = (line: string, reads: RegExp) =>
   READ_CALL.test(line)
     ? []
-    : [...line.replace(READ_ONLY_OPEN, '').matchAll(QUOTED_PATH)].flatMap((q) =>
+    : [...line.replace(reads, '').matchAll(QUOTED_PATH)].flatMap((q) =>
         q[2]?.startsWith('/') || q[2]?.startsWith('~') ? [q[2]] : [],
       )
 const FROM_IMPORT = /^\s*from\s+(?:os|shutil)\s+import\s+([\w, \t]+)/gmu
@@ -128,6 +135,7 @@ export const writesComputed = (script: string, interpreter: string) =>
   COMPUTED_WRITE.test(withoutMultilineStrings(script, interpreter))
 export const heredocWrites = (text: string, interpreter: string) => {
   const api = writeApi(text)
+  const reads = plainReads(text)
   const lines = withoutMultilineStrings(text, interpreter).split('\n')
   const paths = new Map<string, string[]>()
   for (const line of lines) {
@@ -148,13 +156,13 @@ export const heredocWrites = (text: string, interpreter: string) => {
         .reverse()
         .some((l, k) => {
           open += k > 0 ? (l.match(/[([{]/gu)?.length ?? 0) - (l.match(/[)\]}]/gu)?.length ?? 0) : 0
-          const bare = l.replace(READ_ONLY_OPEN, (m) => (REDIRECTS.test(m) ? m : ''))
+          const bare = l.replace(reads, (m) => (REDIRECTS.test(m) ? m : ''))
           return (k === 0 || open > 0) && writesFile(api, bare)
         })
     })
     .flatMap((line) => [
       withoutProse(line.replace(ADJOINING_LITERALS, '')),
-      ...absoluteWrites(line),
+      ...absoluteWrites(line, reads),
       ...[...paths].flatMap(([name, found]) =>
         new RegExp(`(?<![\\w$])\\$?${name}(?!\\w)`, 'u').test(line) ? found : [],
       ),

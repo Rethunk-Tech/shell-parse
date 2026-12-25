@@ -7,7 +7,7 @@ import {
   ADJOINING_LITERALS,
   awkWrites,
   heredocWrites,
-  READ_ONLY_OPEN,
+  plainReads,
   sedWrites,
   writesComputed,
 } from './heredocWrites.ts'
@@ -135,7 +135,7 @@ const withoutFetchedUrls = (c: Call, args: Word[]) => {
 }
 const FIND_WRITE = /^-(?:fprint0?|fprintf|fls)$/u
 const withoutReadOnlyOpens = (a: Word) => {
-  const text = a.text.replace(READ_ONLY_OPEN, 'open()')
+  const text = a.text.replace(plainReads(a.text), 'open()')
   return text === a.text ? a : withText(a, text)
 }
 const runsInline = (c: Call) => INTERPRETER.test(c.name) && inlineCode(c)

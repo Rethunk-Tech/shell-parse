@@ -103,3 +103,31 @@ test('buildFiles indexes an interpreter write under each WriteOptions', async ()
   expect([...first]).toEqual([path])
   expect([...second]).toEqual([])
 })
+
+test('open(PATH) is a read only while the name open is the builtin', () => {
+  const reads = (code: string) =>
+    [`python3 - <<'EOF'\n${code}\nEOF`, `python3 -c '${code}'`].map(
+      (c) => !texts(c).some((t) => t.includes('/h/f')),
+    )
+  for (const code of [
+    'print(open("/h/f").read())',
+    'x = open("/h/f", "r")\nif open == x: pass',
+    'with open("/h/f") as f: print(f)',
+  ]) {
+    expect([code, ...reads(code)]).toEqual([code, true, true])
+  }
+  for (const code of [
+    'o = open\ndef open(p, m): return o(p, "w")\nopen("/h/f", "r")',
+    'o = open\nopen = lambda p: o(p, "w")\nopen("/h/f")',
+    'o = open\nx, open = 1, lambda p: o(p, "w")\nopen("/h/f")',
+    'o = open\nx = 1; open = lambda p: o(p, "w")\nopen("/h/f")',
+    'o = open\nfor open in [lambda p: o(p, "w")]: open("/h/f")',
+    'w = lambda p: 1\ndef f(open): open("/h/f")\nf(w)',
+    '(lambda open: open("/h/f"))(w)',
+    'from m import w as open\nopen("/h/f")',
+    'globals()["op" "en"] = w\nopen("/h/f")',
+    'if (open := w): open("/h/f")',
+  ]) {
+    expect([code, ...reads(code)]).toEqual([code, false, false])
+  }
+})
