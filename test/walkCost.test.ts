@@ -95,12 +95,20 @@ const walked = (text: string) => {
 
 // The digest is the calls the walk produced before function walks were kept: a faster walk gives the same calls.
 test('mutually calling functions are expanded once per state, not once per definition', () => {
-  const { out, expansions } = walked(chainOf(60))
+  // An eval of an unknown text may run any of them, so each definition is walked.
+  const { out: all, expansions } = walked(`${chainOf(60)}\neval "$x"`)
+  const out = all.slice(
+    0,
+    all.findIndex((c) => c.name === 'eval'),
+  )
   expect([out.length, Bun.hash(JSON.stringify(out)).toString()]).toEqual([
     3720,
     '14351940772366069886',
   ])
   expect(expansions).toBeLessThan(400)
+  // With only calls the walk follows, each body is walked where it is called and nowhere else, on both walks of the text.
+  const followed = walked(chainOf(60))
+  expect([followed.out.length, followed.expansions]).toEqual([120, 120])
 })
 
 test('a function called from a substitution in a piped stage keeps its own pipes and its via', () => {
@@ -111,10 +119,10 @@ test('a function called from a substitution in a piped stage keeps its own pipes
     'prep | sha256sum',
   ].join('\n')
   const { out } = walked(text)
-  // The substitution's cat is in no pipeline, each echo is stage 0 of its own, numbered after the one before,
+  // First comes inner's own body, which the text of an echo names. The substitution's cat is in no pipeline, each echo is stage 0 of its own, numbered after the one before,
   // and the second prep replays the first.
   expect(
-    out.map((c) => [c.name, c.via, c.subst, c.pipes.map((p) => `${p.id}:${p.stage}`)]).slice(4),
+    out.map((c) => [c.name, c.via, c.subst, c.pipes.map((p) => `${p.id}:${p.stage}`)]).slice(1),
   ).toEqual([
     ['prep', undefined, false, ['0:0']],
     ['inner', 'prep', true, []],
@@ -158,7 +166,7 @@ test('a long walk hands control back and finds the calls a sync walk finds', asy
     const yielded = await commandsOfAsync(await fresh(), { cwd: '/R' })
     expect(yieldsRun() - before).toBeGreaterThan(5)
     expect(JSON.stringify(yielded)).toBe(JSON.stringify(commandsOf(await fresh(), { cwd: '/R' })))
-    expect(yielded).toHaveLength(301)
+    expect(yielded).toHaveLength(300)
   } finally {
     setYieldSlice(10)
   }

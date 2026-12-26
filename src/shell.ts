@@ -1,7 +1,7 @@
 // A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run.
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
-import { callFunction } from './callWalk.ts'
+import { callFunction, textId } from './callWalk.ts'
 import { containerRun } from './containers.ts'
 import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
 import { readsJobFiles } from './launcherScripts.ts'
@@ -47,7 +47,10 @@ import {
   dropUncalled,
   isDefinitionCall,
   noteExportedFunctions,
+  noteFollowed,
+  noteUnread,
   setsOption,
+  unwalked,
 } from './shellExport.ts'
 import { braceExpand, fieldsOf } from './shellFields.ts'
 import {
@@ -798,6 +801,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
     call.argv[verb.at] = runOnly(verbWord)
   }
   w.out.calls.push(call)
+  noteUnread(ctx, call)
   const input = stdinOf(own, ctx)
   noteStdin(call, input)
   noteFileOps(w, call, own, ctx)
@@ -1176,6 +1180,7 @@ function* nest(
     file: spelledFile(piece),
     runs,
     args,
+    shell: [...w.chain, key].map((t) => textId(w, t)).join(' '),
   })
   if (params) {
     scope.positional = params.positional
@@ -1268,6 +1273,7 @@ function* expand(w: W, ctx: Ctx, call: Call, first: Word | undefined): Walking {
   } else if (fn || shared) {
     noteFunctionDepth(ctx.fdepth)
     if (ctx.fdepth >= MAX_FUNCTION_DEPTH) {
+      tooDeep(w)
       // The body is not walked, and it may run any word it was given.
       for (const a of call.argv.slice(1)) {
         w.out.missing.add(nestedKey(a.script.text))
@@ -1277,6 +1283,7 @@ function* expand(w: W, ctx: Ctx, call: Call, first: Word | undefined): Walking {
       w.script.nested.set(CALLS_CUT, undefined)
       return
     } else if (fn) {
+      noteFollowed(call)
       yield* callFunction(
         w,
         { ...deeper, src: { ...fn.src, base: undefined } },
@@ -1330,10 +1337,22 @@ const cutAt = new WeakMap<Script, boolean>()
 /** Whether the walk that last completed `script` was cut at the call cap (no new walk to tell). */
 export const completionCut = (script: Script) => cutAt.get(script) === true
 
-function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
+// Past these walks every definition is walked: a chain of such runs would take a walk for each link.
+const DEFINITION_WALKS = 3
+const EVERY_DEFINITION = { has: () => true }
+// Calls nested past the limit: bodies walked from the first definition up are replayed, where a walk down from the
+// last call repeats them.
+const TOO_DEEP = new Error('calls nest too deep')
+const tooDeep = ({ wanted }: W) => {
+  if (wanted !== EVERY_DEFINITION) {
+    throw TOO_DEEP
+  }
+}
+function* walkOnce(script: Script, opts: WalkOptions, wanted: W['wanted']): Walking<W> {
   const w: W = {
     script,
     opts,
+    wanted,
     out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
     steps: 0,
@@ -1384,7 +1403,32 @@ function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
     many(script.file, 'Stmts'),
   )
   dropUncalled(w)
-  return w.out
+  return w
+}
+// A definition is walked only where a run may reach the function other than by a call the walk follows, so a script's
+// unused functions cost nothing. Each further walk can meet such a run inside a definition the one before skipped.
+// Kept for the script's next walk, once more of its files are read: it reaches the same functions and others.
+const wantedIn = new WeakMap<Script, Set<string>>()
+function* walkFresh(script: Script, opts: WalkOptions): Walking<W['out']> {
+  const wanted = wantedIn.get(script) ?? new Set<string>()
+  wantedIn.set(script, wanted)
+  try {
+    for (let walks = 0; walks < DEFINITION_WALKS; walks += 1) {
+      const w = yield* walkOnce(script, opts, new Set(wanted))
+      const more = unwalked(w)
+      if (more.size === 0) {
+        return w.out
+      }
+      for (const name of more) {
+        wanted.add(name)
+      }
+    }
+  } catch (e) {
+    if (e !== TOO_DEEP) {
+      throw e
+    }
+  }
+  return (yield* walkOnce(script, opts, EVERY_DEFINITION)).out
 }
 
 let walkRuns = 0

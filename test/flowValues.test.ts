@@ -124,6 +124,44 @@ test('a case on a known argument walks only the arms it can take', () => {
   expect(seen('down', 'case $1 in up) A=1;; *) A=2;; esac; echo $A')).toContain('echo 2')
 })
 
+test('a definition is walked where a run may reach the function other than by a followed call', () => {
+  const arms = 'f() { case $1 in a) echo a;; *) rm -rf /x;; esac; }; '
+  const runs = (text: string) => texts(text).some((t) => t.startsWith('rm '))
+  expect(runs(`${arms}f a`)).toBe(false)
+  for (const reach of [
+    'trap f EXIT',
+    'timeout 5 f b',
+    'export -f f; bash -c "$x"',
+    '$x b',
+    'eval "$x"',
+    '. "$x"',
+    'g() { trap f EXIT; }; g',
+    'g() { $x; }; trap g EXIT',
+  ]) {
+    expect([reach, runs(`${arms}f a; ${reach}`)]).toEqual([reach, true])
+  }
+  expect(runs(`set -a; ${arms}set +a; f a`)).toBe(true)
+  // A quoted path ends in its own file name, which f does not; unquoted, it may split into f and an argument.
+  expect(runs(`${arms}f a; "$x/install.sh"`)).toBe(false)
+  expect(runs(`${arms}f a; $x/install.sh`)).toBe(true)
+  expect(runs(`${arms}f a; "$@/install.sh"`)).toBe(true)
+  expect(runs('d/install.sh() { rm -rf /x; }; "$x/install.sh"')).toBe(true)
+})
+
+test('an unreadable name in a script file runs only the functions that shell declared', () => {
+  const read = (child: string, before = '') =>
+    commandsOf(
+      scriptOf(`${before}f() { rm -rf /x; }; ./c.sh`, parse, undefined, {
+        cwd: '/s',
+        files: new Map([['/s/c.sh', child]]),
+      }) as never,
+      { cwd: '/s' },
+    ).flatMap((c) => (c.name === 'rm' ? [c.argv.at(-1)?.value] : []))
+  expect(read('g() { rm /y; }; $x')).toEqual(['/y'])
+  expect(read('g() { rm /y; }; $x', 'set -a; ')).toEqual(['/x', '/y'])
+  expect(read('g() { rm /y; }; $x; bash -c "$y"', 'export -f f; ').sort()).toEqual(['/x', '/y'])
+})
+
 test('a function named, or possibly run, only by one that never runs is dropped', () => {
   const defs = 'a() { b; "$X" y; }; b() { probe; }; c() { b; }; '
   expect(texts(`${defs}echo hi`)).toEqual(['echo hi'])

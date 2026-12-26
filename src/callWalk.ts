@@ -73,7 +73,7 @@ const storeOf = ({ script }: W) => {
 }
 
 // The texts a walk is inside are whole scripts: a key holds a number for each.
-const textId = (w: W, text: string) => {
+export const textId = (w: W, text: string) => {
   const ids = storeOf(w).texts
   const id = ids.get(text) ?? ids.size
   ids.set(text, id)
@@ -92,6 +92,7 @@ const keyOf = (w: W, ctx: Ctx, { body, name, positional }: Called) => {
   return JSON.stringify([
     idOf(body),
     name,
+    scope.shell,
     [positional, splitAt(positional)],
     [
       ctx.file,

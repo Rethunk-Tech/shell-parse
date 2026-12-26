@@ -136,13 +136,14 @@ const metOf = (w: W) => {
 const fromDefinition = new WeakSet<Call>()
 export const isDefinitionCall = (c: Call) => fromDefinition.has(c)
 // The definitions a later run of the same script declared again, still uncalled when it did.
-const earlierIn = new WeakMap<W, { name: string; own: Call[]; guesses: Call[] }[]>()
-const noteDefinition = (w: W, name: string, body: Node, calls: Call[]) => {
+const earlierIn = new WeakMap<W, (Defined & { own: Call[]; guesses: Call[] })[]>()
+const noteDefinition = (w: W, defined: Defined, calls: Call[]) => {
+  const { body } = defined
   const own = definitionCalls(w).get(body)
   if (own !== undefined) {
     const earlier = earlierIn.get(w) ?? []
     earlierIn.set(w, earlier)
-    earlier.push({ name, own, guesses: metOf(w).has(body) ? guessesOf(w, body) : [] })
+    earlier.push({ ...defined, own, guesses: metOf(w).has(body) ? guessesOf(w, body) : [] })
     metOf(w).delete(body)
   }
   definitionCalls(w).set(body, calls)
@@ -161,24 +162,31 @@ export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
   const body = one(cmd, 'Body')
   if (body) {
     ctx.scope.funcs.set(name, { body, src: ctx.src })
-    const before = w.out.calls.length
-    const expanding = new Set([...ctx.expanding, name])
-    // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
-    yield* w.walkStmt(
-      { ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true },
-      body,
-    )
-    noteDefinition(w, name, body, w.out.calls.slice(before))
-    definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
+    const { shell, allexport } = ctx.scope
+    const defined = { name, body, shell, exported: allexport === true }
+    const skipped = !walksDefinition(w, defined)
+    if (!skipped) {
+      const before = w.out.calls.length
+      const expanding = new Set([...ctx.expanding, name])
+      // The definition runs with no call site, so `$1` is unknown there, never the enclosing script's own argument.
+      yield* w.walkStmt(
+        { ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true },
+        body,
+      )
+      noteDefinition(w, defined, w.out.calls.slice(before))
+    }
+    definedIn.set(w, [...(definedIn.get(w) ?? []), { ...defined, skipped }])
     declareNames(w, [{ name }])
   }
 }
-const definedIn = new WeakMap<W, { name: string; body: Node }[]>()
+// `exported`: declared under `set -a`, so a child shell has it too.
+type Defined = { name: string; body: Node; shell: string | undefined; exported: boolean }
+const definedIn = new WeakMap<W, (Defined & { skipped: boolean })[]>()
 // What a stretch of a walk declared, for a kept walk of a script file (walkMemo): each function, and where in
 // the stretch's calls its definition calls sit (none once a call has retired them).
-export type Declared = {
-  name: string
-  body: Node
+export type Declared = Defined & {
+  // Its definition was not walked: no run had named it.
+  skipped: boolean
   calls: number[] | undefined
   met: boolean
 }
@@ -186,24 +194,23 @@ export const isOpen = (w: W, body: Node) => definitionCalls(w).has(body) && !met
 export const declaredCount = (w: W) => definedIn.get(w)?.length ?? 0
 export const declaredSince = (w: W, from: number, calls: Call[]): Declared[] => {
   const at = new Map(calls.map((c, i) => [c, i]))
-  return (definedIn.get(w) ?? []).slice(from).map(({ name, body }) => ({
-    name,
-    body,
+  return (definedIn.get(w) ?? []).slice(from).map((d) => ({
+    ...d,
     calls: definitionCalls(w)
-      .get(body)
+      .get(d.body)
       ?.flatMap((c) => at.get(c) ?? []),
-    met: metOf(w).has(body),
+    met: metOf(w).has(d.body),
   }))
 }
 export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
-  for (const { name, body, calls: own, met } of declared) {
+  for (const d of declared) {
+    const { body, calls: own, met } = d
     if (own === undefined) {
       definitionCalls(w).delete(body)
     } else {
       noteDefinition(
         w,
-        name,
-        body,
+        d,
         own.flatMap((i) => calls[i] ?? []),
       )
       if (met) {
@@ -227,6 +234,27 @@ const mayRunAnyFunction = (c: Call) =>
 // Functions the shell itself calls (bash's not-found handler, zsh's hook functions and TRAP handlers).
 const HOOK_FUNCTION =
   /^(?:command_not_found_handl[er]|precmd|preexec|chpwd|periodic|zshaddhistory|zshexit|TRAP[A-Z0-9]+)$/u
+// Where each such call stands, by its argv, which a replayed call shares.
+const shellAt = new WeakMap<Word[], string | undefined>()
+// Calls the walk followed into the function they name, by argv.
+const followed = new WeakSet<Word[]>()
+export const noteFollowed = (c: Call) => followed.add(c.argv)
+export const noteUnread = (ctx: Ctx, c: Call) => {
+  if (mayRunAnyFunction(c)) {
+    shellAt.set(c.argv, ctx.scope.shell)
+  }
+}
+// One quoted word that ends in a written-out file name can only name a function that ends so.
+const QUOTED_TAIL = /^"[^"@]*(?<tail>\/[\w.-]+)"$/u
+const mayRun = (c: Call) => {
+  const [first] = c.argv
+  const tail =
+    first && first.value === undefined ? QUOTED_TAIL.exec(first.raw)?.groups?.tail : undefined
+  const anywhere = !shellAt.has(c.argv)
+  const shell = shellAt.get(c.argv)
+  return (d: Defined) =>
+    (anywhere || d.exported || d.shell === shell) && (tail === undefined || d.name.endsWith(tail))
+}
 // The names `export -f` hands to children, held by the declaration's argv, which a replayed call shares. An
 // absent name is one only the run knows.
 const exportedFunctions = new WeakMap<Word[], (string | undefined)[]>()
@@ -258,9 +286,9 @@ const uncalled = (w: W): Iterable<Call> => {
   const { calls } = w.out
   const exported = new Set(calls.flatMap((c) => exportedFunctions.get(c.argv) ?? []))
   const open = [
-    ...(definedIn.get(w) ?? []).flatMap(({ name, body }) => {
-      const own = definitionCalls(w).get(body)
-      return own ? [{ name, own }] : []
+    ...(definedIn.get(w) ?? []).flatMap((d) => {
+      const own = definitionCalls(w).get(d.body)
+      return own ? [{ ...d, own }] : []
     }),
     ...(earlierIn.get(w) ?? []),
   ].filter(
@@ -285,8 +313,12 @@ const uncalled = (w: W): Iterable<Call> => {
   }
   const run = calls.filter((c) => !held.has(c))
   for (const c of run) {
-    if (held.size === 0 || mayRunAnyFunction(c)) {
+    if (held.size === 0) {
       return []
+    }
+    if (mayRunAnyFunction(c)) {
+      const runs = mayRun(c)
+      run.push(...open.filter(runs).flatMap((d) => release(d.own)))
     }
     for (const token of new Set(c.argv.flatMap((a) => a.raw.split(NOT_NAME)))) {
       run.push(...release(named.get(token) ?? []))
@@ -294,6 +326,34 @@ const uncalled = (w: W): Iterable<Call> => {
     }
   }
   return held.keys()
+}
+// Whether a definition is walked where it stands: the shell itself may call it, or an earlier walk found a run of it
+// that no call the walk followed shows.
+export const walksDefinition = (w: W, { name, exported }: Pick<Defined, 'name' | 'exported'>) =>
+  exported || w.wanted.has(name) || HOOK_FUNCTION.test(name)
+const reachedBy = (c: Call) => {
+  const words = followed.has(c.argv) ? c.argv.slice(1) : c.argv
+  const named = new Set<string | undefined>([
+    ...words.flatMap((a) => a.raw.split(NOT_NAME)),
+    ...(exportedFunctions.get(c.argv) ?? []),
+  ])
+  const runs = mayRunAnyFunction(c) ? mayRun(c) : undefined
+  // An absent name is an export of one only the run knows.
+  return (d: Defined) => named.has(d.name) || named.has(undefined) || runs?.(d) === true
+}
+// The skipped functions a finished walk's runs name or may run without a call the walk followed.
+export const unwalked = (w: W): Set<string> => {
+  const names = new Set<string>()
+  let open = (definedIn.get(w) ?? []).filter((d) => d.skipped)
+  // A walk cut at the cap is final.
+  for (const c of w.out.calls.length >= MAX_CALLS ? [] : w.out.calls) {
+    if (open.length === 0) {
+      break
+    }
+    const reached = reachedBy(c)
+    open = open.filter((d) => !(reached(d) && names.add(d.name)))
+  }
+  return names
 }
 export const dropUncalled = (w: W) => {
   // A walk cut at the cap never reached the calls that could name a function.

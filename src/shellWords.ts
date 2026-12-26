@@ -62,6 +62,8 @@ export type Scope = {
   noclobber?: boolean | undefined
   cwd: string | undefined
   funcs: Map<string, { body: Node; src: Src }>
+  // Which shell process this is, by the texts that lead to it: one runs only the functions it declared itself.
+  shell?: string | undefined
   aliases: Map<string, string>
   // Inside a function: the words of its call site ($1, $2, "$@"), DYN for one only the run knows.
   positional?: string[]
@@ -114,6 +116,8 @@ export type W = {
   steps: number
   // Every function name declared so far, in any scope: a sourced file's functions reach this shell unseen.
   declared?: Set<string>
+  // The functions whose definition is walked where it stands: a run names them without the walk expanding them.
+  wanted: Pick<ReadonlySet<string>, 'has'>
   // A path with its symlinks followed, where the script's reader resolved it.
   real: (path: string) => string | undefined
   stmts: (ctx: Ctx, stmts: Node[]) => void
@@ -182,6 +186,7 @@ export const cloneScope = (s: Scope, keepArgs = true): Scope => ({
   noclobber: s.noclobber,
   cwd: s.cwd,
   funcs: trackedMap('funcs', s.funcs),
+  shell: s.shell,
   aliases: trackedMap('aliases', s.aliases),
   positional: keepArgs ? s.positional : undefined,
   arrays: trackedMap('arrays', s.arrays),

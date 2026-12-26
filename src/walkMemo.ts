@@ -1,6 +1,13 @@
 import { splitAt } from './positionals.ts'
 import { markOpaque } from './scopeReads.ts'
-import { type Declared, declaredCount, declaredSince, isOpen, redeclare } from './shellExport.ts'
+import {
+  type Declared,
+  declaredCount,
+  declaredSince,
+  isOpen,
+  redeclare,
+  walksDefinition,
+} from './shellExport.ts'
 import {
   CALLS_CUT,
   type Call,
@@ -564,6 +571,7 @@ export function* walkedFile(w: W, ctx: Ctx, text: string, walk: () => Walking): 
   if (
     hit &&
     readsHold(script, hit.reads) &&
+    hit.declared.every((d) => d.skipped !== walksDefinition(w, d)) &&
     hit.missing.every((k) => !script.nested.get(k)) &&
     out.expanded + hit.expanded <= MAX_EXPANSIONS
   ) {

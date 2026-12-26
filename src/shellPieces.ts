@@ -139,6 +139,8 @@ export const bindScope = (
     file: string | undefined
     runs: 'program' | 'source' | undefined
     args: Word[] | undefined
+    // What a script file run as a program names its own shell.
+    shell: string
   },
 ) => {
   if (!o.sameShell) {
@@ -153,6 +155,7 @@ export const bindScope = (
   }
   if (o.file !== undefined && o.runs !== undefined) {
     if (o.runs === 'program') {
+      scope.shell = o.shell
       scope.env.set('0', o.file)
       scope.positional = o.args && argsOf(o.args, parent.positional)
     } else {
