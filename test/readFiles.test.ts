@@ -580,3 +580,27 @@ test('a path through a directory link is read where the kernel opens it', async 
   }
   expect(unreadScripts(await through('sed -i s/a/b/ d/k.sh && bash r/a.sh', files))).toEqual([])
 })
+
+test('the files ssh only reads in rsync -e are not scripts', async () => {
+  const unread = async (command: string) => unreadScripts(await run(command, {}))
+  for (const command of [
+    'ls; rsync -a -e "ssh -i /k/id -o UserKnownHostsFile=/dev/null -p 22" a h:',
+    'ls; rsync -a --rsh="ssh -i/k/id -oIdentityFile=/k/other" a h:',
+    'ls; rsync -a -e "ssh -o GlobalKnownHostsFile=/dev/null" a h:',
+  ]) {
+    expect([command, await unread(command)]).toEqual([command, []])
+  }
+  const files = { '/k/cfg': '#!/bin/sh\ngit push', '/k/x.sh': 'git push', '/k/id': 'git push' }
+  for (const command of [
+    'ls; rsync -a -e "ssh -F /k/cfg" a h:',
+    'ls; rsync -a -e "ssh -o ProxyCommand=/k/x.sh" a h:',
+    `ls; rsync -a -e "ssh -o 'ProxyCommand=sh -i /k/x.sh'" a h:`,
+    'ls; rsync -a -e "/k/x.sh -i /k/id" a h:',
+    'ls; bash < /k/x.sh',
+  ]) {
+    const read = (await run(command, files)).files
+    expect([command, read?.has('/k/cfg') || read?.has('/k/x.sh')]).toEqual([command, true])
+  }
+  expect((await run('ls; rsync -a -e "ssh -i /k/id" a h:', files)).files?.size ?? 0).toBe(0)
+  expect(await unread('ls; . /dev/stdin')).toEqual(['/dev/stdin'])
+})

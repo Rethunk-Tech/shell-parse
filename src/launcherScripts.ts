@@ -78,6 +78,12 @@ const optionValues = (call: Call, long: string[], short: string[] = []) => {
 // An ssh option that runs a program locally, and sqlite3's dot-commands that run a shell.
 const PROGRAM_OPTION = /^(?:proxycommand|localcommand)\b/iu
 const SQLITE_SHELL = /^\s*\.(?:shell|system)\b/mu
+// ssh only reads its identity and known-hosts files. Only a flat `ssh ...` command is trimmed: in a quoted one
+// an `-i` may belong to another program, such as a ProxyCommand.
+const FLAT_SSH = /^ssh(?:[ \t]+[\w.,:/@%+~=-]+)*$/u
+const SSH_DATA =
+  /(?<=[ \t])(?:-i[ \t]*|-o[ \t]*(?:IdentityFile|UserKnownHostsFile|GlobalKnownHostsFile)=)[^ \t]+/giu
+const withoutSshData = (text: string) => (FLAT_SSH.test(text) ? text.replace(SSH_DATA, '') : text)
 // The text a heredoc or here-string feeds a program's stdin.
 const stdinText = (call: Call) =>
   call.redirects.flatMap((r) => {
@@ -107,7 +113,7 @@ const handedCommands = (call: Call) => {
         ['-I', '-F'],
       )
     case 'rsync':
-      return optionValues(call, ['--rsh'], ['-e'])
+      return optionValues(call, ['--rsh'], ['-e']).map(withoutSshData)
     case 'make':
     case 'gmake':
       return optionValues(call, ['--eval'], ['-E'])

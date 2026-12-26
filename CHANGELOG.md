@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- `rsync -e "ssh …"` no longer reads the identity and known-hosts files ssh only reads as scripts.
+
 - A script run after an in-place edit that names no file (`sed -i … *.sh`, `"$f"` in a `while read` loop) is reported unread, and so is a globbed or xargs-named run after an edit.
 - A script path whose `..` crosses a directory link is read where the kernel opens it, and a write through one spelling of a linked directory is seen by a run through another.
 - A writer no longer names words that are no file: curl's option values and the URLs it only fetches, the mode or owner `chmod`, `chown` and `chgrp` take first, and a Python `open(name)` that only reads.
