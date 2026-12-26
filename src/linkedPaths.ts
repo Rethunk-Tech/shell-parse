@@ -49,10 +49,11 @@ export const notePhysical = async (
     }
   }
 }
+export type Run = [path: string, call: number, shell: boolean]
 // A run is stale when an earlier call wrote its file, under this path or another one a directory link gives it.
 export async function noteStale(
   stale: Set<string>,
-  runs: [path: string, call: number][],
+  runs: Run[],
   firstWrite: Map<string, number>,
   { edits, realpath }: { edits: ReturnType<typeof editedRuns>; realpath: FileReader['realpath'] },
 ) {
@@ -61,10 +62,10 @@ export async function noteStale(
     const to = await canonical(realpath as NonNullable<typeof realpath>, p)
     followed.set(to, Math.min(i, followed.get(to) ?? i))
   }
-  for (const [p, call] of runs) {
+  for (const [p, call, shell] of runs) {
     const to = realpath && firstWrite.size > 0 ? await canonical(realpath, p) : p
     const written = Math.min(firstWrite.get(p) ?? call, followed.get(to) ?? call)
-    if (edits.rewrote(p, call) || written < call) {
+    if ((shell && edits.rewrote(p, call)) || written < call) {
       stale.add(p)
     }
   }

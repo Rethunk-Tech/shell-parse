@@ -543,6 +543,7 @@ test('a run after an in-place edit that names no file is of unknown text', async
   }
   for (const command of [
     "sed -i 's/a/b/' *.md && bash a.sh",
+    "rg -l a | xargs sed -i 's/a/b/' && bun gen.ts",
     "bash a.sh && sed -i 's/a/b/' *.sh",
     "sed -i 's/a/b/' *.sh && echo a.sh | xargs bash -n",
     'while read f; do sed -i s/x/y/ "docs/$f.md"; done < list; bash a.sh',

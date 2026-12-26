@@ -7,7 +7,7 @@ import { editedRuns } from './editedRuns.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
 import { launcherScripts } from './launcherScripts.ts'
-import { notePhysical, noteStale, throughLinks } from './linkedPaths.ts'
+import { notePhysical, noteStale, type Run, throughLinks } from './linkedPaths.ts'
 import { commandsResolved } from './realPaths.ts'
 import { recipeBody } from './recipeBody.ts'
 import {
@@ -468,9 +468,11 @@ async function unreadFiles(
   }
   // The files a call runs after an earlier one writes them: what is on disk is not what runs.
   const stale = new Set<string>()
-  const runsOf: [path: string, call: number][] = []
-  const runsAt = (p: string, call: number) => {
-    runsOf.push([p, call])
+  const runsOf: Run[] = []
+  // `shell`: the call runs the file as a script. An edit naming no file is not held against an interpreter's
+  // program, which the same rewrite of source files would nearly always refuse for nothing.
+  const runsAt = (p: string, call: number, shell = false) => {
+    runsOf.push([p, call, shell])
   }
   const searched = new Set<string>()
   // A definition lists a function's runs without its writes: where a call of it read the text, that run decides.
@@ -490,11 +492,11 @@ async function unreadFiles(
     }
     if (!read(c, scriptFile) && unread(scriptFile)) {
       wanted.add(source(scriptFile))
-      runsAt(source(scriptFile), i)
+      runsAt(source(scriptFile), i, true)
     }
     if (!read(c, exec) && unread(exec)) {
       named.add(source(exec))
-      runsAt(source(exec), i)
+      runsAt(source(exec), i, true)
     }
   }
   // Each pass over every call runs for a long time on a long script; the loop gets the event loop back between.
