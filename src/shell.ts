@@ -125,8 +125,9 @@ import { known } from './zshTypes.ts'
 const MAX_UNROLL = 16
 const NAME = /^[A-Za-z_]\w*$/u
 const GLOB = /[*?[{]/u
-const POSITIONAL_WORD = /^(?:\$[1-9]|\$\{[1-9](?::-)?\}|"\$[1-9]"|"\$\{[1-9](?::-)?\}")$/u
-const POSITIONAL_DIGIT = /[1-9]/u
+// `$1`, `${1}` or `${1:-word}`, quoted or not.
+const POSITIONAL_WORD =
+  /^(?<q>"?)\$(?:(?<bare>[1-9])|\{(?<n>[1-9])(?::-(?<or>[a-zA-Z0-9_./-]*))?\})\k<q>$/u
 const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
 // What a body that may have run (or run again) changed is unknown afterwards.
@@ -423,12 +424,12 @@ const rereads = (w: W, key: string, file: Node | undefined) =>
 const NOCASE = '\0nocasematch'
 const sameFolded = (a: string, b: string) => a !== b && a.toLowerCase() === b.toLowerCase()
 const positionalValue = (ctx: Ctx, n: Node | undefined) => {
-  if (!(n && POSITIONAL_WORD.test(range(ctx, n).raw))) {
+  const m = n && POSITIONAL_WORD.exec(range(ctx, n).raw)?.groups
+  if (!(m && ctx.scope.positional)) {
     return
   }
-  const index = Number(range(ctx, n).raw.match(POSITIONAL_DIGIT)?.[0])
-  const value = ctx.scope.positional ? nthArg(ctx.scope.positional, index) : DYN
-  return value.includes(DYN) ? undefined : value
+  const value = nthArg(ctx.scope.positional, Number(m.bare ?? m.n))
+  return value.includes(DYN) ? undefined : value || (m.or ?? '')
 }
 const literalWord = (ctx: Ctx, n: Node | undefined) => {
   if (!n) {
@@ -593,28 +594,33 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       anyIn(w, ctx, one(cmd, 'Word'))
       const items = many(cmd, 'Items')
       const value = positionalValue(ctx, one(cmd, 'Word'))
-      const patterns = items.map((item) => many(item, 'Patterns').map((p) => literalWord(ctx, p)))
       const folds = ctx.scope.env.has(NOCASE)
-      const decidable =
-        value !== undefined &&
-        items.every(
-          (item, i) =>
-            (item.Op === ';;' || item.Op === undefined) &&
-            patterns[i]?.length &&
-            patterns[i]?.every((p) => p !== undefined && !(folds && sameFolded(p, value))),
+      // Whether a known word takes the arm: undefined when a pattern of it is no plain word and none is the word.
+      const takes = (item: Node) => {
+        const patterns = many(item, 'Patterns').map((p) =>
+          range(ctx, p).raw === '*' ? value : literalWord(ctx, p),
         )
-      if (decidable) {
+        if (value === undefined || patterns.includes(value)) {
+          return value === undefined ? undefined : true
+        }
+        return patterns.some((p) => p === undefined || (folds && sameFolded(p, value)))
+          ? undefined
+          : false
+      }
+      // Under `;&` and `;;&` a later arm runs too.
+      const stops = items.every((item) => item.Op === ';;' || item.Op === undefined)
+      const arms = items.map((item) => (stops ? takes(item) : undefined))
+      const taken = arms.indexOf(true)
+      const reached = arms.map((a, i) => a !== false && (taken < 0 || i <= taken))
+      const sure = reached.filter(Boolean).length === 1 && taken >= 0
+      if (reached.includes(false)) {
         notePruned(w, cmd)
       }
       for (const [i, item] of items.entries()) {
         anyIn(w, ctx, item.Patterns)
-        if (!decidable || patterns[i]?.includes(value)) {
+        if (reached[i]) {
           const run = () => stmtsIn(w, ctx, many(item, 'Stmts'))
-          if (decidable) {
-            yield* run()
-          } else {
-            yield* maybe(w, ctx, run)
-          }
+          yield* sure ? run() : maybe(w, ctx, run)
         }
       }
       break

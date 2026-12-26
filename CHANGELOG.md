@@ -7,6 +7,10 @@
 - `Read.wait`: what one script's async walks wait on when they hand the event loop back, so a host with several walks in flight can pause or drop one alone.
 - `${1:-d}` of a known argument, and `${x:?message}` and `${x?message}` of a known value.
 
+### Changed
+
+- A `case` on a known argument walks only the arms it can take, with a `*` or glob arm among them and for `${1:-word}` too.
+
 ### Fixed
 
 - An escaped backslash at a line end no longer joins the next line to it.

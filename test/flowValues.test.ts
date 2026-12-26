@@ -93,3 +93,33 @@ test('nocasematch keeps the case branch that differs only in case', () => {
     expect.arrayContaining(['probe PUSH']),
   ])
 })
+
+test('a case on a known argument walks only the arms it can take', () => {
+  const seen = (args: string, body: string) => texts(`bash x.sh ${args}`, { '/s/x.sh': body })
+  const arms = 'up) echo up;; down) echo down;; *) echo other;; esac'
+  const only = (all: string[]) =>
+    ['echo up', 'echo down', 'echo other', 'echo glob'].filter((t) => all.includes(t))
+  expect(only(seen('down', `case $1 in ${arms}`))).toEqual(['echo down'])
+  expect(only(seen('x', `case "\${1:-up}" in ${arms}`))).toEqual(['echo other'])
+  expect(only(seen('', `case \${1:-up} in ${arms}`))).toEqual(['echo up'])
+  expect(only(seen('', `case $1 in ${arms}`))).toEqual(['echo other'])
+  // A glob arm may take the word, so it and the arm that surely does both stay.
+  expect(only(seen('down', `case $1 in d*) echo glob;; ${arms}`))).toEqual([
+    'echo down',
+    'echo glob',
+  ])
+  expect(
+    only(seen('down', 'case $1 in up) echo up;; *) echo other;; d*) echo glob;; esac')),
+  ).toEqual(['echo other'])
+  // An unknown word, a fall-through and a default that is not plain text rule nothing out.
+  for (const [args, body] of [
+    ['"$X"', `case $1 in ${arms}`],
+    ['up', `case $1 in ${arms.replaceAll(';;', ';&')}`],
+    ['', `case \${1:-$X} in ${arms}`],
+  ] as const) {
+    expect(only(seen(args, body))).toEqual(['echo up', 'echo down', 'echo other'])
+  }
+  // What one of two possible arms sets is not certain after it.
+  expect(seen('down', 'case $1 in d*) A=1;; down) A=2;; esac; echo $A')).toContain('echo ?')
+  expect(seen('down', 'case $1 in up) A=1;; *) A=2;; esac; echo $A')).toContain('echo 2')
+})
