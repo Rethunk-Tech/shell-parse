@@ -194,7 +194,7 @@ test('an async walk waits on the yielder a host sets', async () => {
 test('two walks in flight each wait on their own script’s wait', async () => {
   const text = Array.from({ length: 100 }, (_, i) => `echo ${i}`).join('; ')
   const waits = { a: 0, b: 0 }
-  const scriptOf = async (name: 'a' | 'b', parked: boolean) =>
+  const namedScript = async (name: 'a' | 'b', parked: boolean) =>
     (await scriptOfAsync(text, async (t: string) => parse(t), undefined, {
       tools: TOOLS,
       wait: async () => {
@@ -204,7 +204,7 @@ test('two walks in flight each wait on their own script’s wait', async () => {
     })) as NonNullable<Awaited<ReturnType<typeof scriptOfAsync>>>
   setYieldSlice(0)
   try {
-    const [a, b] = await Promise.all([scriptOf('a', true), scriptOf('b', false)])
+    const [a, b] = await Promise.all([namedScript('a', true), namedScript('b', false)])
     const parked = Promise.all(
       Array.from({ length: 5 }, () => commandsOfAsync({ ...a }, { cwd: '/R' })),
     )
