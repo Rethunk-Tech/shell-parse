@@ -549,6 +549,16 @@ const backups = (c: Call, args: Word[], files: Words): Words => {
     return withText(f, name.includes('/') ? name : path.slice(0, at) + name)
   })
 }
+/** The files an in-place edit names, as written (a glob, or DYN where only the run knows), with one DYN when
+ * its input appends more. Empty for any other call. */
+export const editTargets = (c: Call): string[] => {
+  const args = c.argv.slice(1)
+  if (!(IN_PLACE_EDITORS.has(c.name) && editsInPlace(c, args)) || dryRun(c)) {
+    return []
+  }
+  const named = editedFiles(c.argv).map((a) => a.value ?? a.text)
+  return c.stdinArgs ? [...named, DYN] : named
+}
 /** The words of a call's arguments that name or feed what it writes. */
 export const argWriteWords = (c: Call): Words => {
   const args = c.argv.slice(1)

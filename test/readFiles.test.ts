@@ -530,3 +530,23 @@ test('a binary run by path is not refused as a script that does not parse', asyn
   await readScriptFiles(found, asyncParse, reader, { cwd: '/R', home: '/h', vars: {} })
   expect([...found.nested].filter(([, file]) => file === undefined)).toEqual([])
 })
+
+test('a run after an in-place edit that names no file is of unknown text', async () => {
+  const files = { '/w/a.sh': 'echo a\n', '/w/list': 'x\n' }
+  for (const command of [
+    "sed -i 's/a/b/' *.sh && bash a.sh",
+    'while read f; do sed -i s/x/y/ "$f"; done < list; bash a.sh',
+    "sed -i 's/a/b/' a.sh && bash a.*",
+    "sed -i 's/a/b/' a.sh && echo a.sh | xargs bash",
+  ]) {
+    expect([command, unreadScripts(await run(command, files)).length]).toEqual([command, 1])
+  }
+  for (const command of [
+    "sed -i 's/a/b/' *.md && bash a.sh",
+    "bash a.sh && sed -i 's/a/b/' *.sh",
+    "sed -i 's/a/b/' *.sh && echo a.sh | xargs bash -n",
+    'while read f; do sed -i s/x/y/ "docs/$f.md"; done < list; bash a.sh',
+  ]) {
+    expect([command, unreadScripts(await run(command, files))]).toEqual([command, []])
+  }
+})

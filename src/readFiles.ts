@@ -3,6 +3,7 @@
 
 import { buildFiles, cutFiles } from './boundedFiles.ts'
 import { worktreeMade } from './checkouts.ts'
+import { editedRuns } from './editedRuns.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
 import { launcherScripts } from './launcherScripts.ts'
@@ -451,7 +452,9 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   const wanted = new Set<string>()
   const named = new Set<string>()
   const firstWrite = new Map<string, number>()
+  const edits = editedRuns()
   for (const [i, c] of runs.entries()) {
+    edits.note(c, i)
     for (const p of KEEPS_TEXT.has(c.name) ? [] : namedWrittenBy([c], writes)) {
       if (!firstWrite.has(p)) {
         firstWrite.set(p, i)
@@ -461,7 +464,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   // The files a call runs after an earlier one writes them: what is on disk is not what runs.
   const stale = new Set<string>()
   const runsAt = (p: string, call: number) => {
-    if ((firstWrite.get(p) ?? call) < call) {
+    if (edits.rewrote(p, call) || (firstWrite.get(p) ?? call) < call) {
       stale.add(p)
     }
   }
@@ -499,9 +502,10 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     runsAt,
   )
   const modules = new Set([...inModules].filter((p) => !interpreted.has(p)))
-  const hidden = [...ran].filter(
-    (p) => script.unknown?.has(p) === true || source(p).startsWith('/dev/'),
-  )
+  const hidden = [
+    ...edits.lost,
+    ...[...ran].filter((p) => script.unknown?.has(p) === true || source(p).startsWith('/dev/')),
+  ]
   return {
     source,
     wanted,
