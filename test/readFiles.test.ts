@@ -550,3 +550,32 @@ test('a run after an in-place edit that names no file is of unknown text', async
     expect([command, unreadScripts(await run(command, files))]).toEqual([command, []])
   }
 })
+
+test('a path through a directory link is read where the kernel opens it', async () => {
+  // /w/l and /w/d are links to /w/r/sub and /w/r.
+  const followed = (p: string) =>
+    p.replace(/^\/w\/l(?=\/|$)/u, '/w/r/sub').replace(/^\/w\/d(?=\/|$)/u, '/w/r')
+  const through = async (command: string, on: Record<string, string>) => {
+    const disk = memory(on)
+    const script = await scriptOfFiles(
+      command,
+      asyncParse,
+      { ...disk, realpath: async (p) => followed(p) },
+      undefined,
+      { cwd: CWD, walk: WALK },
+    )
+    return script as Script
+  }
+  const push = 'git push\n'
+  const files = { '/w/r/k.sh': push, '/w/k.sh': 'true\n', '/w/r/a.sh': push, '/w/a.sh': 'true\n' }
+  expect(pushes(await through('cd l && bash ../k.sh', files))).toBe(true)
+  expect(pushes(await through('bash l/../a.sh', files))).toBe(true)
+  expect(pushes(await through('cd r && bash ../k.sh', files))).toBe(false)
+  for (const command of [
+    'cp k.sh d/a.sh && bash r/a.sh',
+    'sed -i s/true/false/ d/a.sh && bash r/a.sh',
+  ]) {
+    expect(unreadScripts(await through(command, files))).toEqual(['/w/r/a.sh'])
+  }
+  expect(unreadScripts(await through('sed -i s/a/b/ d/k.sh && bash r/a.sh', files))).toEqual([])
+})

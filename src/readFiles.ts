@@ -7,6 +7,7 @@ import { editedRuns } from './editedRuns.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
 import { launcherScripts } from './launcherScripts.ts'
+import { notePhysical, noteStale, throughLinks } from './linkedPaths.ts'
 import { commandsResolved } from './realPaths.ts'
 import { recipeBody } from './recipeBody.ts'
 import {
@@ -435,7 +436,11 @@ const maybeWritten = (script: Script, c: Call, start: string | undefined) =>
   )
 // A container's files are not this host's.
 const hostCalls = (calls: Call[]) => calls.filter((c) => !c.remote)
-async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptions | undefined) {
+async function unreadFiles(
+  script: Script,
+  opts: WalkOptions,
+  { writes, realpath }: { writes: WriteOptions | undefined; realpath: FileReader['realpath'] },
+) {
   const runs = hostCalls(commandsOf(script, opts))
   const source = (p: string) => {
     let at = p
@@ -463,10 +468,9 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
   }
   // The files a call runs after an earlier one writes them: what is on disk is not what runs.
   const stale = new Set<string>()
+  const runsOf: [path: string, call: number][] = []
   const runsAt = (p: string, call: number) => {
-    if (edits.rewrote(p, call) || (firstWrite.get(p) ?? call) < call) {
-      stale.add(p)
-    }
+    runsOf.push([p, call])
   }
   const searched = new Set<string>()
   // A definition lists a function's runs without its writes: where a call of it read the text, that run decides.
@@ -501,6 +505,7 @@ async function unreadFiles(script: Script, opts: WalkOptions, writes: WriteOptio
     source,
     runsAt,
   )
+  await noteStale(stale, runsOf, firstWrite, { edits, realpath })
   const modules = new Set([...inModules].filter((p) => !interpreted.has(p)))
   const hidden = [
     ...edits.lost,
@@ -679,17 +684,22 @@ export async function readScriptFiles(
   tooDeep.delete(script)
   unwritten.delete(script)
   let completed = 0
+  // Paths whose `..` crosses a directory link, to the file the kernel opens there.
+  const moved = new Map<string, string>()
   for (let pass = 0; pass <= passes; pass++) {
     if (completionCut(script)) {
       return
     }
     // The walk runs here, yielding; the sync readers below then find it memoized.
     await commandsResolved(script, walk, { reader: disk, writes, rounds: passes })
-    const found = await unreadFiles(script, walk, writes)
+    const found = await unreadFiles(script, walk, { writes, realpath: disk.realpath })
     const { recipes, modules, hidden } = found
     const walked = commandsOf(script, walk)
     const calls = hostCalls(walked)
-    const reader = throughWorktrees(disk, calls.flatMap(worktreeMade))
+    if (disk.realpath) {
+      await notePhysical(disk.realpath, calls, moved)
+    }
+    const reader = throughLinks(throughWorktrees(disk, calls.flatMap(worktreeMade)), moved)
     const onDisk = async (p: string) =>
       (await reader.exists(p)) ? readCapped(reader, p, fileCap) : undefined
     if (walked.length >= MAX_CALLS && script.nested.has(CALLS_CUT)) {
