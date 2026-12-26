@@ -163,7 +163,13 @@ export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
   if (body) {
     ctx.scope.funcs.set(name, { body, src: ctx.src })
     const { shell, allexport } = ctx.scope
-    const defined = { name, body, shell, exported: allexport === true }
+    const defined = {
+      name,
+      body,
+      shell,
+      exported: allexport === true,
+      typed: ctx.src.base !== undefined,
+    }
     const skipped = !walksDefinition(w, defined)
     if (!skipped) {
       const before = w.out.calls.length
@@ -179,8 +185,15 @@ export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
     declareNames(w, [{ name }])
   }
 }
-// `exported`: declared under `set -a`, so a child shell has it too.
-type Defined = { name: string; body: Node; shell: string | undefined; exported: boolean }
+// `exported`: declared under `set -a`, so a child shell has it too. `typed`: it stands in the command's own text, and
+// only its definition's calls say where.
+type Defined = {
+  name: string
+  body: Node
+  shell: string | undefined
+  exported: boolean
+  typed: boolean
+}
 const definedIn = new WeakMap<W, (Defined & { skipped: boolean })[]>()
 // What a stretch of a walk declared, for a kept walk of a script file (walkMemo): each function, and where in
 // the stretch's calls its definition calls sit (none once a call has retired them).
@@ -327,10 +340,10 @@ const uncalled = (w: W): Iterable<Call> => {
   }
   return held.keys()
 }
-// Whether a definition is walked where it stands: the shell itself may call it, or an earlier walk found a run of it
+// Whether a definition is walked where it stands: the command holds it, the shell itself may call it, or an earlier walk found a run of it
 // that no call the walk followed shows.
-export const walksDefinition = (w: W, { name, exported }: Pick<Defined, 'name' | 'exported'>) =>
-  exported || w.wanted.has(name) || HOOK_FUNCTION.test(name)
+export const walksDefinition = (w: W, { name, exported, typed }: Defined) =>
+  typed || exported || w.wanted.has(name) || HOOK_FUNCTION.test(name)
 const reachedBy = (c: Call) => {
   const words = followed.has(c.argv) ? c.argv.slice(1) : c.argv
   const named = new Set<string | undefined>([

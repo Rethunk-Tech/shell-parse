@@ -10,7 +10,7 @@
 ### Changed
 
 - A function is dropped as never called when only functions that never run name it, or hold the unreadable call that could run it.
-- A function's definition is walked only where a run may reach the function other than by a call the walk follows, so its calls are no longer listed twice and unused functions cost nothing.
+- A script file's function is walked at its definition only where a run may reach the function other than by a call the walk follows, so its calls are no longer listed twice and unused functions cost nothing.
 - A call name only the run knows, in a script file, may run only the functions that file's shell declared; a quoted one that ends in a file name (`"$x/install.sh"`) only a function named so.
 - A `case` on a known argument walks only the arms it can take, with a `*` or glob arm among them and for `${1:-word}` too.
 

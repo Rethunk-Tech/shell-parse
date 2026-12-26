@@ -5,6 +5,7 @@ import {
   commandsOfAsync,
   expandRepeats,
   expansionsRun,
+  scriptOf,
   scriptOfAsync,
   walksRun,
 } from '../src/shell.ts'
@@ -95,20 +96,18 @@ const walked = (text: string) => {
 
 // The digest is the calls the walk produced before function walks were kept: a faster walk gives the same calls.
 test('mutually calling functions are expanded once per state, not once per definition', () => {
-  // An eval of an unknown text may run any of them, so each definition is walked.
-  const { out: all, expansions } = walked(`${chainOf(60)}\neval "$x"`)
-  const out = all.slice(
-    0,
-    all.findIndex((c) => c.name === 'eval'),
-  )
+  const { out, expansions } = walked(chainOf(60))
   expect([out.length, Bun.hash(JSON.stringify(out)).toString()]).toEqual([
     3720,
     '14351940772366069886',
   ])
   expect(expansions).toBeLessThan(400)
-  // With only calls the walk follows, each body is walked where it is called and nowhere else, on both walks of the text.
-  const followed = walked(chainOf(60))
-  expect([followed.out.length, followed.expansions]).toEqual([120, 120])
+  // In a script file, a body only followed calls reach is walked where it is called and nowhere else.
+  const script = scriptOf('bash /s/a.sh', parse, undefined, {
+    cwd: '/s',
+    files: new Map([['/s/a.sh', chainOf(60)]]),
+  })
+  expect(commandsOf(script as NonNullable<typeof script>, { cwd: '/s' })).toHaveLength(121)
 })
 
 test('a function called from a substitution in a piped stage keeps its own pipes and its via', () => {
@@ -119,10 +118,10 @@ test('a function called from a substitution in a piped stage keeps its own pipes
     'prep | sha256sum',
   ].join('\n')
   const { out } = walked(text)
-  // First comes inner's own body, which the text of an echo names. The substitution's cat is in no pipeline, each echo is stage 0 of its own, numbered after the one before,
+  // The substitution's cat is in no pipeline, each echo is stage 0 of its own, numbered after the one before,
   // and the second prep replays the first.
   expect(
-    out.map((c) => [c.name, c.via, c.subst, c.pipes.map((p) => `${p.id}:${p.stage}`)]).slice(1),
+    out.map((c) => [c.name, c.via, c.subst, c.pipes.map((p) => `${p.id}:${p.stage}`)]).slice(4),
   ).toEqual([
     ['prep', undefined, false, ['0:0']],
     ['inner', 'prep', true, []],
@@ -166,7 +165,7 @@ test('a long walk hands control back and finds the calls a sync walk finds', asy
     const yielded = await commandsOfAsync(await fresh(), { cwd: '/R' })
     expect(yieldsRun() - before).toBeGreaterThan(5)
     expect(JSON.stringify(yielded)).toBe(JSON.stringify(commandsOf(await fresh(), { cwd: '/R' })))
-    expect(yielded).toHaveLength(300)
+    expect(yielded).toHaveLength(301)
   } finally {
     setYieldSlice(10)
   }

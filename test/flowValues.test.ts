@@ -126,7 +126,8 @@ test('a case on a known argument walks only the arms it can take', () => {
 
 test('a definition is walked where a run may reach the function other than by a followed call', () => {
   const arms = 'f() { case $1 in a) echo a;; *) rm -rf /x;; esac; }; '
-  const runs = (text: string) => texts(text).some((t) => t.startsWith('rm '))
+  const runs = (text: string) =>
+    texts('bash /s/a.sh', { '/s/a.sh': text }).some((t) => t.startsWith('rm '))
   expect(runs(`${arms}f a`)).toBe(false)
   for (const reach of [
     'trap f EXIT',
@@ -141,19 +142,24 @@ test('a definition is walked where a run may reach the function other than by a 
     expect([reach, runs(`${arms}f a; ${reach}`)]).toEqual([reach, true])
   }
   expect(runs(`set -a; ${arms}set +a; f a`)).toBe(true)
+  // The command's own functions are always walked: only there do the calls say where they stand.
+  expect(texts(`${arms}f a`)).toContain('rm -rf /x')
   // A quoted path ends in its own file name, which f does not; unquoted, it may split into f and an argument.
   expect(runs(`${arms}f a; "$x/install.sh"`)).toBe(false)
   expect(runs(`${arms}f a; $x/install.sh`)).toBe(true)
-  expect(runs(`${arms}f a; "$@/install.sh"`)).toBe(true)
+  expect(runs(`${arms}f a; "\${a[@]}/install.sh"`)).toBe(true)
   expect(runs('d/install.sh() { rm -rf /x; }; "$x/install.sh"')).toBe(true)
 })
 
 test('an unreadable name in a script file runs only the functions that shell declared', () => {
   const read = (child: string, before = '') =>
     commandsOf(
-      scriptOf(`${before}f() { rm -rf /x; }; ./c.sh`, parse, undefined, {
+      scriptOf('bash /s/p.sh', parse, undefined, {
         cwd: '/s',
-        files: new Map([['/s/c.sh', child]]),
+        files: new Map([
+          ['/s/p.sh', `${before}f() { rm -rf /x; }; ./c.sh`],
+          ['/s/c.sh', child],
+        ]),
       }) as never,
       { cwd: '/s' },
     ).flatMap((c) => (c.name === 'rm' ? [c.argv.at(-1)?.value] : []))
