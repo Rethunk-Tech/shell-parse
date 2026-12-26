@@ -40,14 +40,14 @@ jobs:
         run: ./scripts/shfmt --dir >> "$GITHUB_PATH"
 
       - name: Set up Bun
-        uses: Rethunk-Tech/gh-actions/setup-bun@87cc6c4b486ae89f253f44bc5fa028e21ceaaf35 # v1.38
+        uses: Rethunk-Tech/gh-actions/setup-bun@f0d929d6021298eb90360c8630c208e854957def # v1.39
         with:
           node-version: "26"
           run-audit: "true"
 
       # `gate` is a Go program; the toolchain exists only to install it.
       - name: Set up Go
-        uses: Rethunk-Tech/gh-actions/setup-go@87cc6c4b486ae89f253f44bc5fa028e21ceaaf35 # v1.38
+        uses: Rethunk-Tech/gh-actions/setup-go@f0d929d6021298eb90360c8630c208e854957def # v1.39
         with:
           go-version: stable
 
