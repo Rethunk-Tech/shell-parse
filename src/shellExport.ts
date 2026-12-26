@@ -1,7 +1,7 @@
 // Which shell variables reach a child's environment: export, an -x flag on declare, typeset or
 // local, and set -a mark them; and which names a function's local keeps to its call.
 
-import { type Call, many, type Node, one, str, type Word } from './shellNodes.ts'
+import { type Call, MAX_CALLS, many, type Node, one, str, type Word } from './shellNodes.ts'
 import { type Ctx, cloneScope, range, type Scope, type W, word } from './shellWords.ts'
 import type { Walking } from './walkSteps.ts'
 
@@ -125,9 +125,26 @@ const definitionCalls = (w: W) => {
   definitionsOf.set(w, known)
   return known
 }
+// The functions only another function's definition walk has called so far: whether that one runs, and this one
+// with it, is known once the walk is done (dropUncalled).
+const metIn = new WeakMap<W, Set<Node>>()
+const metOf = (w: W) => {
+  const known = metIn.get(w) ?? new Set<Node>()
+  metIn.set(w, known)
+  return known
+}
 const fromDefinition = new WeakSet<Call>()
 export const isDefinitionCall = (c: Call) => fromDefinition.has(c)
-const noteDefinition = (w: W, body: Node, calls: Call[]) => {
+// The definitions a later run of the same script declared again, still uncalled when it did.
+const earlierIn = new WeakMap<W, { name: string; own: Call[]; guesses: Call[] }[]>()
+const noteDefinition = (w: W, name: string, body: Node, calls: Call[]) => {
+  const own = definitionCalls(w).get(body)
+  if (own !== undefined) {
+    const earlier = earlierIn.get(w) ?? []
+    earlierIn.set(w, earlier)
+    earlier.push({ name, own, guesses: metOf(w).has(body) ? guessesOf(w, body) : [] })
+    metOf(w).delete(body)
+  }
   definitionCalls(w).set(body, calls)
   for (const c of calls) {
     fromDefinition.add(c)
@@ -151,7 +168,7 @@ export function* declareFunction(w: W, ctx: Ctx, cmd: Node): Walking {
       { ...ctx, scope: cloneScope(ctx.scope, false), expanding, defining: true },
       body,
     )
-    noteDefinition(w, body, w.out.calls.slice(before))
+    noteDefinition(w, name, body, w.out.calls.slice(before))
     definedIn.set(w, [...(definedIn.get(w) ?? []), { name, body }])
     declareNames(w, [{ name }])
   }
@@ -163,8 +180,9 @@ export type Declared = {
   name: string
   body: Node
   calls: number[] | undefined
+  met: boolean
 }
-export const isOpen = (w: W, body: Node) => definitionCalls(w).has(body)
+export const isOpen = (w: W, body: Node) => definitionCalls(w).has(body) && !metOf(w).has(body)
 export const declaredCount = (w: W) => definedIn.get(w)?.length ?? 0
 export const declaredSince = (w: W, from: number, calls: Call[]): Declared[] => {
   const at = new Map(calls.map((c, i) => [c, i]))
@@ -174,18 +192,23 @@ export const declaredSince = (w: W, from: number, calls: Call[]): Declared[] => 
     calls: definitionCalls(w)
       .get(body)
       ?.flatMap((c) => at.get(c) ?? []),
+    met: metOf(w).has(body),
   }))
 }
 export const redeclare = (w: W, declared: Declared[], calls: Call[]) => {
-  for (const { body, calls: own } of declared) {
+  for (const { name, body, calls: own, met } of declared) {
     if (own === undefined) {
       definitionCalls(w).delete(body)
     } else {
       noteDefinition(
         w,
+        name,
         body,
         own.flatMap((i) => calls[i] ?? []),
       )
+      if (met) {
+        metOf(w).add(body)
+      }
     }
   }
   definedIn.set(w, [...(definedIn.get(w) ?? []), ...declared])
@@ -226,36 +249,64 @@ export const noteExportedFunctions = (w: W, ctx: Ctx, n: Node, call: Call | unde
     )
   }
 }
-// A function no word of the run names never runs, so the calls its definition walk guessed are dropped.
-export const dropUncalled = (w: W) => {
-  const exported = new Set(w.out.calls.flatMap((c) => exportedFunctions.get(c.argv) ?? []))
-  const open = (definedIn.get(w) ?? []).filter(
-    (d) =>
-      definitionCalls(w).has(d.body) &&
-      !HOOK_FUNCTION.test(d.name) &&
-      !exported.has(d.name) &&
-      !exported.has(undefined),
+// The calls of a definition walk that name a positional parameter.
+const guessesOf = (w: W, body: Node) =>
+  (definitionCalls(w).get(body) ?? []).filter((c) => c.argv.some((a) => POSITIONAL_REF.test(a.raw)))
+// A function no call that runs names never runs, so the calls its definition walk guessed go. What
+// only such a function's own calls name, or could run by an unread name, does not run either.
+const uncalled = (w: W): Iterable<Call> => {
+  const { calls } = w.out
+  const exported = new Set(calls.flatMap((c) => exportedFunctions.get(c.argv) ?? []))
+  const open = [
+    ...(definedIn.get(w) ?? []).flatMap(({ name, body }) => {
+      const own = definitionCalls(w).get(body)
+      return own ? [{ name, own }] : []
+    }),
+    ...(earlierIn.get(w) ?? []),
+  ].filter(
+    ({ name }) => !(HOOK_FUNCTION.test(name) || exported.has(name) || exported.has(undefined)),
   )
-  if (open.length === 0 || w.out.calls.some(mayRunAnyFunction)) {
+  // How many definitions not known to run hold each call: one held by none runs.
+  const held = new Map<Call, number>()
+  for (const { own } of open) {
+    for (const c of own) {
+      held.set(c, (held.get(c) ?? 0) + 1)
+    }
+  }
+  const release = (own: Call[]) =>
+    own.filter((c) => {
+      const left = (held.get(c) ?? 1) - 1
+      held.set(c, left)
+      return left === 0 && held.delete(c)
+    })
+  const named = new Map<string, Call[]>()
+  for (const { name, own } of open) {
+    named.set(name, [...(named.get(name) ?? []), ...own])
+  }
+  const run = calls.filter((c) => !held.has(c))
+  for (const c of run) {
+    if (held.size === 0 || mayRunAnyFunction(c)) {
+      return []
+    }
+    for (const token of new Set(c.argv.flatMap((a) => a.raw.split(NOT_NAME)))) {
+      run.push(...release(named.get(token) ?? []))
+      named.delete(token)
+    }
+  }
+  return held.keys()
+}
+export const dropUncalled = (w: W) => {
+  // A walk cut at the cap never reached the calls that could name a function.
+  if (w.out.calls.length >= MAX_CALLS) {
     return
   }
-  const words = new Map<Call, Set<string>>()
-  const naming = new Map<string, number>()
-  for (const c of w.out.calls) {
-    const said = new Set(c.argv.flatMap((a) => a.raw.split(NOT_NAME)))
-    words.set(c, said)
-    for (const token of said) {
-      naming.set(token, (naming.get(token) ?? 0) + 1)
-    }
-  }
-  const dead = new Set<Call>()
-  for (const { name, body } of open) {
-    const own = definitionCalls(w).get(body) ?? []
-    if ((naming.get(name) ?? 0) === own.filter((c) => words.get(c)?.has(name)).length) {
-      for (const c of own) {
-        dead.add(c)
-      }
-    }
+  const dead = new Set(uncalled(w))
+  const met = [
+    ...[...metOf(w)].flatMap((body) => guessesOf(w, body)),
+    ...(earlierIn.get(w) ?? []).flatMap((d) => d.guesses),
+  ]
+  for (const c of met) {
+    dead.add(c)
   }
   if (dead.size > 0) {
     w.out.calls.splice(0, w.out.calls.length, ...w.out.calls.filter((c) => !dead.has(c)))
@@ -263,10 +314,16 @@ export const dropUncalled = (w: W) => {
 }
 // A call that runs the function reads its positional parameters from the call site, which replaces the
 // definition's guesses.
-export const retireDefinition = (w: W, body: Node) => {
-  const defined = definitionCalls(w).get(body) ?? []
+export const retireDefinition = (w: W, body: Node, defining: boolean) => {
+  if (defining) {
+    if (definitionCalls(w).has(body)) {
+      metOf(w).add(body)
+    }
+    return
+  }
+  const dead = new Set(guessesOf(w, body))
   definitionCalls(w).delete(body)
-  const dead = new Set(defined.filter((c) => c.argv.some((a) => POSITIONAL_REF.test(a.raw))))
+  metOf(w).delete(body)
   if (dead.size === 0) {
     return
   }

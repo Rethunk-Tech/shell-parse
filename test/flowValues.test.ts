@@ -123,3 +123,16 @@ test('a case on a known argument walks only the arms it can take', () => {
   expect(seen('down', 'case $1 in d*) A=1;; down) A=2;; esac; echo $A')).toContain('echo ?')
   expect(seen('down', 'case $1 in up) A=1;; *) A=2;; esac; echo $A')).toContain('echo 2')
 })
+
+test('a function named, or possibly run, only by one that never runs is dropped', () => {
+  const defs = 'a() { b; "$X" y; }; b() { probe; }; c() { b; }; '
+  expect(texts(`${defs}echo hi`)).toEqual(['echo hi'])
+  expect(texts(`${defs}c`)).toEqual(expect.arrayContaining(['c', 'probe']))
+  expect(texts(`${defs}c`)).not.toContain('? y')
+  expect(texts(`${defs}a`)).toEqual(expect.arrayContaining(['? y', 'probe']))
+  expect(texts(`${defs}"$Z"`)).toEqual(expect.arrayContaining(['? y', 'probe']))
+  expect(texts(`${defs}trap c EXIT`)).toContain('probe')
+  // A function another one defines runs only when both are named.
+  expect(texts('a() { d() { probe; }; }; echo d')).toEqual(['echo d'])
+  expect(texts('a() { d() { probe; }; }; a; d')).toContain('probe')
+})

@@ -1105,9 +1105,9 @@ test('a script file run again from the same state is walked once, and its calls 
   const pipes = found.filter((c) => c.name === 'tee').map((c) => c.pipes.map((p) => p.id))
   expect(pipes.map((p) => p.length)).toEqual([1, 2, 2])
   expect(new Set(pipes.flat()).size).toBe(pipes.flat().length)
-  // The replayed run declares its functions as a walked one does: the last declaration's unused body is dropped.
+  // The replayed run declares its functions as a walked one does: every run's unused body is dropped.
   expect(found.map((c) => c.name).join(' ')).toBe(
-    'bash pkill say echo tee bash pkill say echo tee cat bash say echo tee cat',
+    'bash say echo tee bash say echo tee cat bash say echo tee cat',
   )
   // An edited file is walked again.
   const edited = walk('say() { echo "$1"; git push; }\nsay "$1" | tee /dev/null\n')
@@ -1309,7 +1309,7 @@ test('gate -- sh -c "$P" hands the child shell the value P holds; an unknown P s
 test('a function forwards its call site words through "$@" and $1; unknown words stay unknown', () => {
   expect(spelled('f() { "$@"; }; f echo hi')).not.toContain('?')
   expect(spelled('f() { "$@"; }; f echo hi')).toContain('echo hi')
-  expect(spelled('f() { "$@"; }')).toContain('?')
+  expect(spelled('f() { "$@"; }; . "$X"')).toContain('?')
   expect(spelled('f() { git -C /x log "$@"; }; f -1')).toContain('git -C /x log -1')
   expect(spelled('f() { git "$1" origin; }; f push')).toContain('git push origin')
   expect(spelled('f() { git "$@"; }; f push origin')).toContain('git push origin')

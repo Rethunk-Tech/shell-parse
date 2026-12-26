@@ -9,6 +9,7 @@
 
 ### Changed
 
+- A function is dropped as never called when only functions that never run name it, or hold the unreadable call that could run it.
 - A `case` on a known argument walks only the arms it can take, with a `*` or glob arm among them and for `${1:-word}` too.
 
 ### Fixed

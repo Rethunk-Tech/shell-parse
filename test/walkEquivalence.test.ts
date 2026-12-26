@@ -19,7 +19,7 @@ const walk = (text: string, files?: Map<string, string>) => {
   return commandsOf(s as NonNullable<typeof s>, { cwd: '/R', home: '/h' })
 }
 
-// The expected digests are what the walk produced before the walk-cost change: a faster walk gives the same calls.
+// The expected digests pin what the walk lists: a change that only makes it faster leaves them as they are.
 test('the walk of the harness fixture and a snippet corpus is unchanged', async () => {
   const files = new Map([
     [`${R}/vm/harness`, await Bun.file(`${FIXTURES}/harness`).text()],
@@ -28,10 +28,10 @@ test('the walk of the harness fixture and a snippet corpus is unchanged', async 
   const cmd = [1, 2, 3, 4].map((i) => `scripts/vm/harness a${i} b${i}`).join('; ')
   const harness = walk(cmd, files)
   expect([harness.length, digest(harness), ...SNIPPETS.map((t) => digest(walk(t)))]).toEqual([
-    19_630,
-    '4728103256266810675',
+    84,
+    '8147003175781892365',
     '746073529392521999',
-    '9536642442313427474',
+    '12948883990368249989',
     '9182581359582349889',
     '16751472938967088625',
   ])
@@ -60,9 +60,9 @@ test('reading the harness walks each state of the script once', async () => {
   })
   await readScriptFiles(script as NonNullable<typeof script>, asyncParse, reader, opts)
   const calls = commandsOf(script as NonNullable<typeof script>, opts)
-  expect(calls.length).toBe(3556)
+  expect(calls.length).toBe(21)
   // One walk before any file is read, then one per state the reading changed: a text is parsed as the walk meets it.
-  expect(walksRun() - before).toBe(4)
+  expect(walksRun() - before).toBe(3)
 })
 
 test('the same vars in another key order are served from the memo', () => {

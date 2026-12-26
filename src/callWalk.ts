@@ -326,5 +326,5 @@ export function* callFunction(
   } else {
     yield* walkedCall(w, ctx, { body, name, positional }, run)
   }
-  retireDefinition(w, body)
+  retireDefinition(w, body, ctx.defining === true)
 }
