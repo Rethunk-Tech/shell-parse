@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- A writer no longer names words that are no file: curl's option values and the URLs it only fetches, the mode or owner `chmod`, `chown` and `chgrp` take first, and a Python `open(name)` that only reads.
+- `chgrp` writes the files it names.
 - An escaped backslash at a line end no longer joins the next line to it.
 - `open(PATH)` in a script that gives `open` another meaning is a possible write.
 - More ways to give `open` another meaning are seen: a namespace held in a name, an f-string that nests its own quote.

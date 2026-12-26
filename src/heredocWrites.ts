@@ -64,17 +64,30 @@ const withoutMultilineStrings = (script: string, interpreter: string) => {
     : script
 }
 // python's open(PATH) or open(PATH, 'r'), with the path a literal, only reads it: the call is no write target.
-// A method's `.open("w")` takes a mode, not a path; only io's and codecs' `.open` take one.
-const READ_ONLY_OPEN =
-  /(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*(["'])[^"'\n]*\1\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)/gu
+// A method's `.open("w")` takes a mode, not a path; only io's and codecs' `.open` take one. In Python the path
+// may also be a name, attribute or subscript: elsewhere such an `open` may be anything.
+const readOnlyOpen = (path: string) =>
+  new RegExp(
+    String.raw`(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*${path}\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)`,
+    'gu',
+  )
+const LITERAL_PATH = String.raw`(?:"[^"'\n]*"|'[^"'\n]*')`
+const READ_ONLY_OPEN = readOnlyOpen(LITERAL_PATH)
+const PY_READ_ONLY_OPEN = readOnlyOpen(
+  String.raw`(?:${LITERAL_PATH}|[A-Za-z_][\w.]*(?:\[[\w'"]+\])*)`,
+)
 // The name `open` anywhere but in a call of it (an assignment, a parameter, an import, a loop target), a definition
 // of it, or a way to the namespace that holds it: it may be something else by the time it is called.
 const OTHER_OPEN =
   /\bopen\b(?!\()|\b(?:def|class|function)\s+open\b|(?<!\.)\b(?:globals|locals|vars|exec|eval|setattr)\b|\b(?:builtins|__(?:builtins|dict|import|globals)__|f_(?:globals|locals|builtins))\b|\b(?:io|codecs)\s*=(?!=)|\bsys\.modules\b|\bimport\s*\*/u
 const NOTHING = /(?!)/gu
 /** What matches the calls in a script that only read: none once the script gives `open` another meaning. */
-export const plainReads = (script: string) =>
-  OTHER_OPEN.test(pythonCode(script).normalize('NFKC')) ? NOTHING : READ_ONLY_OPEN
+export const plainReads = (script: string, python = false) => {
+  if (OTHER_OPEN.test(pythonCode(script).normalize('NFKC'))) {
+    return NOTHING
+  }
+  return python ? PY_READ_ONLY_OPEN : READ_ONLY_OPEN
+}
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a
 // file or within the next few lines of one (a call's argument on its own line), spelled there or through a
@@ -138,7 +151,7 @@ export const writesComputed = (script: string, interpreter: string) =>
   COMPUTED_WRITE.test(withoutMultilineStrings(script, interpreter))
 export const heredocWrites = (text: string, interpreter: string) => {
   const api = writeApi(text)
-  const reads = plainReads(text)
+  const reads = plainReads(text, interpreter.startsWith('python'))
   const lines = withoutMultilineStrings(text, interpreter).split('\n')
   const paths = new Map<string, string[]>()
   for (const line of lines) {

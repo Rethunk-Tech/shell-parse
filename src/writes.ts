@@ -3,6 +3,7 @@
 // misses: a writer's option words (`tee -a`) are listed with its paths, so match the result against guarded paths.
 
 import { clonedDir, gitDir, movedTo } from './checkouts.ts'
+import { curlWords, OWNING, withoutMode } from './fileWords.ts'
 import {
   ADJOINING_LITERALS,
   awkWrites,
@@ -46,6 +47,7 @@ import { WRAPPERS } from './wrappers.ts'
 
 // Commands that write every path they name.
 const WRITERS = new Set([
+  'chgrp',
   'chmod',
   'chown',
   'ed',
@@ -134,8 +136,8 @@ const withoutFetchedUrls = (c: Call, args: Word[]) => {
   return kept
 }
 const FIND_WRITE = /^-(?:fprint0?|fprintf|fls)$/u
-const withoutReadOnlyOpens = (a: Word) => {
-  const text = a.text.replace(plainReads(a.text), 'open()')
+const withoutReadOnlyOpens = (python: boolean) => (a: Word) => {
+  const text = a.text.replace(plainReads(a.text, python), 'open()')
   return text === a.text ? a : withText(a, text)
 }
 const runsInline = (c: Call) => INTERPRETER.test(c.name) && inlineCode(c)
@@ -553,6 +555,9 @@ export const argWriteWords = (c: Call): Words => {
   if (dryRun(c)) {
     return []
   }
+  if (OWNING.has(c.name)) {
+    return withoutMode(c.name, args)
+  }
   if (WRITERS.has(c.name)) {
     return writerWords(c, args)
   }
@@ -567,7 +572,8 @@ export const argWriteWords = (c: Call): Words => {
     return args.filter((a) => a.text.startsWith('of='))
   }
   if (DOWNLOADERS.has(c.name)) {
-    return [...withoutFetchedUrls(c, args), ...downloaded(c, args)]
+    const words = withoutFetchedUrls(c, args)
+    return [...(c.name === 'curl' ? curlWords(words) : words), ...downloaded(c, args)]
   }
   if (c.name === 'ln') {
     return linkWords(c, args)
@@ -595,7 +601,7 @@ export const argWriteWords = (c: Call): Words => {
       LOOPS_OVER_FILES.test(c.name) && args.some((a) => LOOP_FLAG.test(a.value ?? ''))
         ? loopCode(args)
         : args
-    ).map(withoutReadOnlyOpens)
+    ).map(withoutReadOnlyOpens(c.name.startsWith('python')))
   }
   const flags = OUTPUT_FLAGS[c.name]
   return [
