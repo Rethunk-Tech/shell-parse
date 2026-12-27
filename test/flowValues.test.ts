@@ -181,6 +181,48 @@ test('a function named, or possibly run, only by one that never runs is dropped'
   expect(texts('a() { d() { probe; }; }; a; d')).toContain('probe')
 })
 
+test("a variable's name is no run of the function it shares it with", () => {
+  const ran = (rest: string) => texts(`b() { probe; }; ${rest}`).includes('probe')
+  for (const named of [
+    'run "$b"',
+    'run $b ${b} "${#b}" "${b[@]}"',
+    'run "${b:-x}" "${b#x}"',
+    'run "$((b + 1))" $((b))',
+    'b=1; run "$b"',
+  ]) {
+    expect([named, ran(named)]).toEqual([named, false])
+  }
+  for (const used of [
+    '"$b" x',
+    '${b[@]} x',
+    'eval "$b"',
+    'timeout 5 "$b"',
+    'env "$b"',
+    'exec "$b"',
+    'echo x | xargs "$b"',
+    'trap "$b" EXIT',
+    'command "$b"',
+    'builtin "$b"',
+    'mapfile -C "$b" a',
+    'complete -F "$b" c',
+    'compgen -C "$b"',
+    'declare -n r="$b"; $r',
+    'run "${!b}"',
+    'run b "$x"',
+    'run "${x:-b}"',
+    'run "${x-b}"',
+    'x=b; run "$x"',
+    'run $$b',
+    "run '$b'",
+    'run "$(b)"',
+    'run "${x:-$(b)}"',
+    'run "${a[$(b)]}"',
+    'run "$(($(b) + 1))"',
+  ]) {
+    expect([used, ran(used)]).toEqual([used, true])
+  }
+})
+
 test('a function name only printed, tested or read into is no run of it', () => {
   const b = 'b() { probe; }; '
   const ran = (rest: string, files?: Record<string, string>) =>

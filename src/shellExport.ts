@@ -352,6 +352,26 @@ const inertIn = (w: W) => {
     return !args.some((a) => SUBSCRIPT_RUNS.test(a.raw))
   }
 }
+// A variable's name in `$x`, `${x…}` or `$((x+1))` is no word the shell can run; its value may be. An
+// operand stays, cut from its operator. `$$` is consumed first; `${!x}` is not matched.
+const EXPANSION =
+  /\$\$|\$\(\([\w\s+*/%<>=!&|^~?:,$-]*\)\)|\$\{#?[A-Za-z_]\w*[:=?+-]*|\$[A-Za-z_]\w*/gu
+// Quoting or an escape can make the `$` literal text, so such a word is read whole.
+const QUOTED = /['\\]/u
+// Builtins that keep or run a word as code, which no unread value marks otherwise.
+const TAKES_CODE = new Set(
+  'alias bind builtin command compgen complete coproc enable eval fc mapfile readarray source . trap'.split(
+    ' ',
+  ),
+)
+const namesIn = (c: Call): string[] => {
+  const whole = TAKES_CODE.has(c.name)
+  return c.argv.flatMap(({ raw, value }) =>
+    (whole || QUOTED.test(raw) ? raw : `${raw.replace(EXPANSION, ' ')} ${value ?? ''}`).split(
+      NOT_NAME,
+    ),
+  )
+}
 // A function no call that runs names never runs, so the calls its definition walk guessed go. What
 // only such a function's own calls name, or could run by an unread name, does not run either.
 const uncalled = (w: W): Iterable<Call> => {
@@ -393,8 +413,7 @@ const uncalled = (w: W): Iterable<Call> => {
       const runs = mayRun(c)
       run.push(...open.filter(runs).flatMap((d) => release(d.own)))
     }
-    const words = inert(c) ? [] : c.argv
-    for (const token of new Set(words.flatMap((a) => a.raw.split(NOT_NAME)))) {
+    for (const token of new Set(inert(c) ? [] : namesIn(c))) {
       run.push(...release(named.get(token) ?? []))
       named.delete(token)
     }
