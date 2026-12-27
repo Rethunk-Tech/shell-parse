@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- A function name that a builtin `echo`, `printf`, `[`, `test` or `read` only prints, tests or reads into no longer counts as a run of the function, unless the call's output can be read back.
 - `rsync -e "ssh …"` no longer reads the identity and known-hosts files ssh only reads as scripts.
 
 - A script run after an in-place edit that names no file (`sed -i … *.sh`, `"$f"` in a `while read` loop) is reported unread, and so is a globbed or xargs-named run after an edit.

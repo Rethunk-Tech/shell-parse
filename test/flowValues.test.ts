@@ -180,3 +180,73 @@ test('a function named, or possibly run, only by one that never runs is dropped'
   expect(texts('a() { d() { probe; }; }; echo d')).toEqual(['echo d'])
   expect(texts('a() { d() { probe; }; }; a; d')).toContain('probe')
 })
+
+test('a function name only printed, tested or read into is no run of it', () => {
+  const b = 'b() { probe; }; '
+  const ran = (rest: string, files?: Record<string, string>) =>
+    texts(`${b}${rest}`, files).includes('probe')
+  for (const inert of [
+    'echo b c',
+    'echo "stop b" >&2',
+    'echo b 2>/dev/null',
+    "printf '%s\\n' b",
+    '[ "$1" = b ]',
+    'test b = "$x"',
+    'read -r pid b _',
+    'if [ x = b ]; then echo b; fi',
+  ]) {
+    expect([inert, ran(inert)]).toEqual([inert, false])
+  }
+  // A sourced file's echo is captured where the source is.
+  expect(ran('. ./c.sh | sh', { '/s/c.sh': 'echo b' })).toBe(true)
+  expect(ran('. ./c.sh > f; . ./f', { '/s/c.sh': 'echo b' })).toBe(true)
+  expect(ran('eval "echo b" > f; . ./f')).toBe(true)
+  expect(ran('{ . ./c.sh; } > f; . ./f', { '/s/c.sh': 'echo b' })).toBe(true)
+  expect(ran('s() { . ./c.sh; }; s > f; . ./f', { '/s/c.sh': 'echo b' })).toBe(true)
+  for (const used of [
+    '$(echo b)',
+    '`echo b`',
+    'x=$(echo b); $x',
+    'eval "$(echo b)"',
+    'echo b | sh',
+    'echo b | bash',
+    '{ echo b; } | sh',
+    'p() { echo b; }; p | sh',
+    '. <(echo b)',
+    'echo b > f; . ./f',
+    '{ echo b; } > f; . ./f',
+    'exec > f; echo b; . ./f',
+    'while read l; do $l; done < <(echo b)',
+    'run b',
+    'f() { "$@"; }; f b',
+    'trap b EXIT',
+    'eval b',
+    'command b',
+    'builtin b',
+    'echo x | xargs b',
+    'export -f b; bash -c b',
+    'find . -exec b {} ";"',
+    'read x; "$x"',
+    'printf -v x b; $x',
+    'printf "$o" x b; $x',
+    'echo() { "$1"; }; echo b',
+    'alias echo=eval; echo b',
+    'mapfile -C b a',
+    'complete -F b c',
+    "[ -v 'a[$(b)]' ]",
+    "read 'a[$(b)]'",
+    'echo b |& sh',
+    'echo b >> f; source ./f',
+    'echo b | tee f; . ./f',
+    'printf b 1<> f; . ./f',
+    '{ echo b >&2; } 2> f; . ./f',
+    'exec 2> f; echo b >&2; . ./f',
+    'p() { echo b; }; p > f; . ./f',
+    'p() { echo b >&2; }; p 2> f; . ./f',
+    'p() { echo b; } > f; p; . ./f',
+    'p() { echo b; }; x=$(p); $x',
+    'coproc echo b; read -u "${COPROC[0]}" x; "$x"',
+  ]) {
+    expect([used, ran(used)]).toEqual([used, true])
+  }
+})

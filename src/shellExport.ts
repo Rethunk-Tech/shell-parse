@@ -293,6 +293,60 @@ export const noteExportedFunctions = (w: W, ctx: Ctx, n: Node, call: Call | unde
 // The calls of a definition walk that name a positional parameter.
 const guessesOf = (w: W, body: Node) =>
   (definitionCalls(w).get(body) ?? []).filter((c) => c.argv.some((a) => POSITIONAL_REF.test(a.raw)))
+// Builtins that run none of their words: they print them, test them or take them as names to read into.
+const INERT = new Set(['echo', 'printf', '[', 'test', 'read'])
+const SAME_SHELL_TEXT = new Set(['.', 'source', 'eval'])
+const STD_FD = /^[12]$/u
+const INPUT_OPS = new Set(['<', '<<', '<<-', '<<<'])
+// Arithmetic in an array subscript runs a substitution even where the word is quoted.
+const SUBSCRIPT_RUNS = /\[.*(?:\$\(|`)/su
+// True unless what the call prints can be read back as code: piped, captured or sent to a file.
+const printsAway = (c: Call) =>
+  c.pipes.length === 0 &&
+  !c.subst &&
+  c.redirects.every(
+    (r) =>
+      INPUT_OPS.has(r.op) ||
+      (r.op === '>&' && STD_FD.test(r.target?.value ?? '')) ||
+      r.target?.value === '/dev/null',
+  )
+// Which calls' words name no function they may run. A name the script or session redefines is not the builtin.
+const inertIn = (w: W) => {
+  const { calls } = w.out
+  const { env } = w.script
+  // `exec >file` sends what every later call prints there; a sourced or eval'd text does not carry its caller's redirect.
+  const redirected = calls.some(
+    (c) =>
+      (SAME_SHELL_TEXT.has(c.name) || (c.name === 'exec' && c.argv.length === 1)) && !printsAway(c),
+  )
+  // The words `alias` is given, read once.
+  const aliases = calls.flatMap((c) => (c.name === 'alias' ? c.argv.slice(1) : []))
+  const aliased = (name: string) =>
+    aliases.some((a) => a.value === undefined || a.value.startsWith(`${name}=`))
+  return (c: Call) => {
+    const { name, argv } = c
+    if (redirected || !INERT.has(name) || argv[0]?.value !== name || !printsAway(c)) {
+      return false
+    }
+    if (
+      w.declared?.has(name) ||
+      env?.functions.has(name) ||
+      env?.aliases.has(name) ||
+      aliased(name)
+    ) {
+      return false
+    }
+    const args = argv.slice(1)
+    if (name === 'echo') {
+      return true
+    }
+    // `printf -v` binds a variable the script may then run.
+    if (name === 'printf') {
+      return args[0]?.value !== undefined && !args[0].value.startsWith('-v')
+    }
+    return !args.some((a) => SUBSCRIPT_RUNS.test(a.raw))
+  }
+}
 // A function no call that runs names never runs, so the calls its definition walk guessed go. What
 // only such a function's own calls name, or could run by an unread name, does not run either.
 const uncalled = (w: W): Iterable<Call> => {
@@ -325,6 +379,7 @@ const uncalled = (w: W): Iterable<Call> => {
     named.set(name, [...(named.get(name) ?? []), ...own])
   }
   const run = calls.filter((c) => !held.has(c))
+  const inert = inertIn(w)
   for (const c of run) {
     if (held.size === 0) {
       return []
@@ -333,7 +388,8 @@ const uncalled = (w: W): Iterable<Call> => {
       const runs = mayRun(c)
       run.push(...open.filter(runs).flatMap((d) => release(d.own)))
     }
-    for (const token of new Set(c.argv.flatMap((a) => a.raw.split(NOT_NAME)))) {
+    const words = inert(c) ? [] : c.argv
+    for (const token of new Set(words.flatMap((a) => a.raw.split(NOT_NAME)))) {
       run.push(...release(named.get(token) ?? []))
       named.delete(token)
     }

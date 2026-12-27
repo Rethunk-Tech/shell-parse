@@ -604,3 +604,12 @@ test('the files ssh only reads in rsync -e are not scripts', async () => {
   expect((await run('ls; rsync -a -e "ssh -i /k/id" a h:', files)).files?.size ?? 0).toBe(0)
   expect(await unread('ls; . /dev/stdin')).toEqual(['/dev/stdin'])
 })
+
+test('a printed function name does not make its writes hold against another function runs', async () => {
+  const defs = 'b(){ cp "$SRC" bin; }\nc(){ ./bin; }\n'
+  const unread = async (rest: string) =>
+    unreadScripts(await run('bash x.sh', { '/w/x.sh': `${defs}${rest}`, '/w/bin': '\x7fELF' }))
+  expect(await unread('echo b c')).toEqual([])
+  expect(await unread('b; c')).toEqual(['/w/bin'])
+  expect(await unread('$(echo b); c')).toEqual(['/w/bin'])
+})
