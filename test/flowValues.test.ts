@@ -194,6 +194,7 @@ test('a function name only printed, tested or read into is no run of it', () => 
     'test b = "$x"',
     'read -r pid b _',
     'if [ x = b ]; then echo b; fi',
+    'exec 9> /s/lock; echo b; exec 9>&-',
   ]) {
     expect([inert, ran(inert)]).toEqual([inert, false])
   }
@@ -241,6 +242,8 @@ test('a function name only printed, tested or read into is no run of it', () => 
     'printf b 1<> f; . ./f',
     '{ echo b >&2; } 2> f; . ./f',
     'exec 2> f; echo b >&2; . ./f',
+    'exec 3> f; exec 1>&3; echo b; . ./f',
+    'exec 3> f; echo b >&3; . ./f',
     'p() { echo b; }; p > f; . ./f',
     'p() { echo b >&2; }; p 2> f; . ./f',
     'p() { echo b; } > f; p; . ./f',

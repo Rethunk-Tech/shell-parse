@@ -297,6 +297,7 @@ const guessesOf = (w: W, body: Node) =>
 const INERT = new Set(['echo', 'printf', '[', 'test', 'read'])
 const SAME_SHELL_TEXT = new Set(['.', 'source', 'eval'])
 const STD_FD = /^[12]$/u
+const HIGH_FD = /^(?:[3-9]|\d{2,})$/u
 const INPUT_OPS = new Set(['<', '<<', '<<-', '<<<'])
 // Arithmetic in an array subscript runs a substitution even where the word is quoted.
 const SUBSCRIPT_RUNS = /\[.*(?:\$\(|`)/su
@@ -317,7 +318,11 @@ const inertIn = (w: W) => {
   // `exec >file` sends what every later call prints there; a sourced or eval'd text does not carry its caller's redirect.
   const redirected = calls.some(
     (c) =>
-      (SAME_SHELL_TEXT.has(c.name) || (c.name === 'exec' && c.argv.length === 1)) && !printsAway(c),
+      (SAME_SHELL_TEXT.has(c.name) && !printsAway(c)) ||
+      // A descriptor past 2 takes nothing printed unless a later dup, which is no `printsAway`, points there.
+      (c.name === 'exec' &&
+        c.argv.length === 1 &&
+        !printsAway({ ...c, redirects: c.redirects.filter((r) => !HIGH_FD.test(r.fd ?? '')) })),
   )
   // The words `alias` is given, read once.
   const aliases = calls.flatMap((c) => (c.name === 'alias' ? c.argv.slice(1) : []))
