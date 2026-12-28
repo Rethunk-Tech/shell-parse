@@ -68,7 +68,7 @@ const withoutMultilineStrings = (script: string, interpreter: string) => {
 // may also be a name, attribute or subscript: elsewhere such an `open` may be anything.
 const readOnlyOpen = (path: string) =>
   new RegExp(
-    String.raw`(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*${path}\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*encoding=["'][\w-]+["']\s*)?\)`,
+    String.raw`(?:(?<!\.)|(?<=\b(?:io|codecs)\.))\bopen\(\s*${path}\s*(?:,\s*["']r[bt]?["']\s*)?(?:,\s*(?:encoding|errors)=["'][\w-]+["']\s*)*\)`,
     'gu',
   )
 const LITERAL_PATH = String.raw`(?:"[^"'\n]*"|'[^"'\n]*')`

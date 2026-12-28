@@ -141,11 +141,15 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     'with open("/h/f") as f: print(f)',
     'for line in open("/h/f"): print(line)',
     'n = sum(1 for _ in open("/h/f"))  # exec the open tasks',
+    "for l in open('/h/f',errors='replace'): print(l)",
+    'x = open("/h/f", "r", encoding="utf-8", errors="replace")',
     'print(open("/h/f").read(), "open = vars")',
   ]) {
     expect([code, ...reads(code)]).toEqual([code, true, true])
   }
   for (const code of [
+    'open("/h/f", "w", errors="replace")',
+    'open("/h/f", errors="replace", mode="w")',
     'o = open\ndef open(p, m): return o(p, "w")\nopen("/h/f", "r")',
     'o = open\nopen = lambda p: o(p, "w")\nopen("/h/f")',
     'o = open\nx, open = 1, lambda p: o(p, "w")\nopen("/h/f")',
