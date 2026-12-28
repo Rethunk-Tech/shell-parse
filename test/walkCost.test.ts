@@ -268,6 +268,14 @@ test('six runs of a long script stay under the call cap', async () => {
   expect(expandRepeats(list).length).toBe(6 * 20_001)
 })
 
+test('a function holding a call only the run knows is released once while another stays uncalled', async () => {
+  const list = await walkedDisk(
+    { '/R/a.sh': 'f() {\n"$x"\necho in-f\n}\n"$x"\n' },
+    'g() { git push; }; bash a.sh',
+  )
+  expect(list.map((c) => c.name)).toEqual(['bash', '', 'echo', ''])
+})
+
 test('a harness-sized script that rewrites what it reads is kept and listed once', async () => {
   const body = `cat /R/f\necho y > /R/f\n${'echo x\n'.repeat(30_000)}`
   const list = await walkedDisk(

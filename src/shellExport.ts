@@ -393,10 +393,13 @@ const uncalled = (w: W): Iterable<Call> => {
       held.set(c, (held.get(c) ?? 0) + 1)
     }
   }
+  // A call already released is not released again: a function's own unreadable call may run that function.
   const release = (own: Call[]) =>
     own.filter((c) => {
-      const left = (held.get(c) ?? 1) - 1
-      held.set(c, left)
+      const left = (held.get(c) ?? 0) - 1
+      if (left > 0) {
+        held.set(c, left)
+      }
       return left === 0 && held.delete(c)
     })
   const named = new Map<string, Call[]>()
