@@ -22,7 +22,6 @@ jobs:
   gate:
     permissions:
       contents: read
-      actions: write # setup-go deletes the cache entry it superseded
     # The same `gate` a contributor runs. A check that exists only in this file does not run locally.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,16 +46,10 @@ jobs:
           node-version: "26"
           run-audit: "true"
 
-      # `gate` is a Go program; the toolchain exists only to install it.
-      - name: Set up Go
-        uses: Rethunk-Tech/gh-actions/setup-go@f0d929d6021298eb90360c8630c208e854957def # v1.39
-        with:
-          go-version: stable
-
       # Pinned rather than floating: a gate release that changes detection must not change this
       # repository's verdict without a commit here.
       - name: Install gate
-        run: go install github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate@v0.13.0
+        uses: Rethunk-Tech/gh-actions/setup-gate@dcd8d1d8718ba599e0bf9a24d5745bc20e891c7d # v1.40
 
       - name: Gate
         run: gate --timeout 15m
