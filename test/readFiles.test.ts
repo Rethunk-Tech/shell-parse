@@ -438,15 +438,24 @@ test('a script in a worktree the command adds is read from the checkout git runs
   expect(pushes(await run('git worktree list && wt/s.sh', files))).toBe(false)
 })
 
-test('a missing script with an extension that PATH holds runs the copy there, so it is unread', async () => {
-  const files = { '/usr/bin/gettext.sh': 'git push' }
-  for (const [command, unread] of [
-    ['true; bash gettext.sh', ['/w/gettext.sh']],
-    ['true; bash other.sh', []],
-    ['true; . gettext.sh', []],
+test('a script not in the current directory is read from the first copy on PATH', async () => {
+  const gettext = '#!/bin/sh\n# gettext helpers\neval_gettext () {\n  gettext "$1"\n}\n'
+  const elf = '\x7fELF\u0002\u0001 git push'
+  for (const [command, files, pushed] of [
+    ['true; bash gettext.sh', { '/usr/bin/gettext.sh': 'git push' }, true],
+    ['bash deploy', { '/usr/bin/deploy': 'git push' }, true],
+    ['true; bash gettext.sh && ls', { '/usr/bin/gettext.sh': gettext }, false],
+    ['bash gettext.sh', { '/w/gettext.sh': 'ls', '/usr/bin/gettext.sh': 'git push' }, false],
+    ['true; sh other.sh', {}, false],
+    ['true; bash other', {}, false],
+    ['bash tool', { '/usr/bin/tool': elf }, false],
+    ['true; . gettext.sh', { '/usr/bin/gettext.sh': 'git push' }, false],
   ] as const) {
-    expect([command, unreadScripts(await run(command, files))]).toEqual([command, [...unread]])
+    const script = await run(command, files)
+    expect([command, pushes(script), unreadScripts(script)]).toEqual([command, pushed, []])
   }
+  const over = await readWith('bash x.sh', { '/usr/bin/x.sh': 'git push' }, { fileCap: 4 })
+  expect(unreadScripts(over)).toEqual(['/w/x.sh'])
 })
 
 test('a new worktree script is read from the commit it checks out, where the reader can', async () => {
@@ -466,6 +475,23 @@ test('a new worktree script is read from the commit it checks out, where the rea
       walk: WALK,
     })
     expect([command, script && pushes(script)]).toEqual([command, pushed])
+  }
+})
+
+test('a committed script the reader cannot show is unread, not the checked-out copy', async () => {
+  const reader: FileReader = {
+    ...memory({ '/w/s.sh': 'ls' }),
+    show: async (_repo, rev) => (rev === 'big' ? null : undefined),
+  }
+  for (const [command, unread] of [
+    ['git worktree add wt big && bash wt/s.sh', ['/w/wt/s.sh']],
+    ['git worktree add wt gone && bash wt/s.sh', []],
+  ] as const) {
+    const script = await scriptOfFiles(command, asyncParse, reader, undefined, {
+      cwd: CWD,
+      walk: WALK,
+    })
+    expect([command, script && unreadScripts(script)]).toEqual([command, [...unread]])
   }
 })
 

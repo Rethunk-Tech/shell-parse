@@ -18,7 +18,8 @@
 
 ### Fixed
 
-- A missing shell script named without a slash but with an extension (`bash gettext.sh`) is unread when `PATH` holds it.
+- A shell script named without a slash and not in the current directory is read from the first copy on `PATH`, under `fileCap`, instead of being reported unread or ignored.
+- `FileReader.show` may answer null for a committed file it cannot read, which leaves the script unread instead of reading the checked-out copy.
 - Python's `open(path, errors="replace")` with no write mode is a read, as it already was with `encoding=`.
 - A script's function that holds a call only the run knows (`"$x"`), beside a function nothing calls, no longer keeps the walk going until the stack runs out.
 - A function name that a builtin `echo`, `printf`, `[`, `test` or `read` only prints, tests or reads into no longer counts as a run of the function, unless the call's output can be read back.

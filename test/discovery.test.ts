@@ -334,7 +334,6 @@ test('an operand the runner finds somewhere else is unread when the path is miss
     ['node ship', '/w/ship'],
     ['node dir', '/w/dir'],
     ['python3 dir', '/w/dir'],
-    ['bash tool', '/w/tool'],
   ] as const) {
     const script = await runWith(command, reader)
     expect([command, unreadScripts(script)]).toEqual([command, [path]])
@@ -342,6 +341,7 @@ test('an operand the runner finds somewhere else is unread when the path is miss
   // A shell that sources a missing file reads nothing.
   for (const command of [
     'bash tool.sh',
+    'bash tool',
     'watchexec -w dir -- ls',
     'bash ./tool.sh; node gone',
     'source env.sh',

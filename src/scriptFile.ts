@@ -4,7 +4,6 @@
 
 import { BUN_VALUE_FLAGS } from './inlineCode.ts'
 import { longOptName } from './longOpt.ts'
-import type { FileReader } from './readFiles.ts'
 import { SHELLS, scriptFileOf, scriptNameOf } from './shellCall.ts'
 import { type Call, type Dialect, DYN, type Piece, type Word } from './shellNodes.ts'
 import { dirName } from './shellPath.ts'
@@ -721,25 +720,4 @@ const WORKSPACE_GLOB = /[*?[\]{}!]/u
 export const selectsWorkspace = (selector: string, name: string | undefined, relDir: string) => {
   const s = selector.replace(SELECTOR_DECOR, '')
   return s !== '' && !WORKSPACE_GLOB.test(s) && (s === name || s === relDir)
-}
-// Where a shell looks for a script when the walk is given no PATH.
-const SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin'
-// A missing name with an extension is more likely a file not there yet than a PATH script, unless PATH holds it.
-export async function onPath(
-  reader: FileReader,
-  path: string,
-  vars: Partial<Record<string, string>> = {},
-) {
-  const name = path.slice(path.lastIndexOf('/') + 1)
-  if (!name.includes('.')) {
-    return true
-  }
-  const dirs = vars.PATH ?? SYSTEM_PATH
-  const found = await Promise.all(
-    dirs
-      .split(':')
-      .filter((d) => d.startsWith('/'))
-      .map((d) => reader.exists(`${d}/${name}`)),
-  )
-  return found.some(Boolean)
 }

@@ -15,12 +15,12 @@ import {
   inDir,
   isShScript,
   noteRecipeDir,
-  onPath,
   type Recipe,
   recipesOf,
   selectsWorkspace,
   workspacePatterns,
 } from './scriptFile.ts'
+import { readCapped, takenFromPath } from './scriptRead.ts'
 import { type AsyncParse, completeAsync, completionCut, type Read, scriptOfAsync } from './shell.ts'
 import { SHELLS, scriptFileOf } from './shellCall.ts'
 import { isDefinitionCall } from './shellExport.ts'
@@ -54,9 +54,10 @@ export type FileReader = {
   list(dir: string): Promise<string[]>
   /**
    * The text of the file at `path`, relative to `repo`, in commit `rev` (`git -C repo cat-file blob rev:./path`);
-   * undefined when there is no such file. Without it a new worktree's files read as the current checkout's.
+   * undefined when there is no such file, null when it cannot be read (too long, timed out), which leaves it
+   * unread. Without it a new worktree's files read as the current checkout's.
    */
-  show?(repo: string, rev: string, path: string): Promise<string | undefined>
+  show?(repo: string, rev: string, path: string): Promise<string | null | undefined>
 }
 export interface ReadFilesOptions extends WalkOptions {
   /** Rounds of reading before the files left are reported by `unreadScripts`. Default 5. */
@@ -73,7 +74,6 @@ export interface ReadFilesOptions extends WalkOptions {
 const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch', 'ln'])
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
-const ELF = [0x7f, 0x45, 0x4c, 0x46]
 type RecipeIo = { reader: FileReader; cap: number }
 // Whether the command is the recipe's alone, and the files map the recipe's text is kept in.
 type Reading = { lone: boolean; files: Map<string, string> }
@@ -82,34 +82,6 @@ const PARTIAL_PATTERN = /[?[\]{}]|\*(?!\/*$)|[^/]\*/u
 const DOT_SLASH = /^\.\//u
 const TRAILING_SLASHES = /\/+$/u
 
-async function readCapped(
-  reader: FileReader,
-  path: string,
-  cap: number,
-): Promise<string | undefined> {
-  const stat = await reader.stat(path).catch(() => undefined)
-  // A missing path or a directory holds no script; an existing path whose stat fails is unread.
-  if (stat?.kind === 'dir') {
-    return ''
-  }
-  if (stat === undefined) {
-    return (await reader.exists(path)) ? undefined : ''
-  }
-  // Reading a FIFO, socket or device can block for good.
-  if (stat.kind !== 'file') {
-    return
-  }
-  try {
-    if (stat.size > cap) {
-      // A compiled program past the cap holds no shell, as a small one does not.
-      const head = await reader.readHead(path, 4)
-      return ELF.every((b, i) => head[i] === b) ? '' : undefined
-    }
-    return await reader.read(path)
-  } catch {
-    return
-  }
-}
 function* ancestors(dir: string): Generator<string> {
   for (let at = dir; ; at = dirName(at)) {
     yield at
@@ -427,8 +399,8 @@ function interpretedFiles(
   }
   return { interpreted, inModules, recipes, programs }
 }
-// A shell looks for a script named without a slash on PATH too, which no reader can follow. A missing `source`
-// operand is the usual guard for an optional file, so only a shell's counts.
+// A shell looks for a script named without a slash on PATH too. A missing `source` operand is the usual guard
+// for an optional file, so only a shell's counts.
 const lookedUp = (c: Call, path: string) =>
   SHELLS.has(c.name) &&
   c.argv.slice(1).some(({ value = '' }) => !value.includes('/') && joinPath(c.cwd, value) === path)
@@ -567,29 +539,26 @@ async function hasExtended(reader: FileReader, path: string) {
   const found = await Promise.all(NODE_ENDINGS.map((e) => reader.exists(`${path}${e}`)))
   return found.some(Boolean)
 }
-// True when the runner runs some other file than the one the operand spells: a directory's entry point, node's
-// completed name, or what a shell finds on PATH.
+// True when the runner runs some other file than the one the operand spells: a directory's entry point or
+// node's completed name.
 async function runsAnother(
   reader: FileReader,
   path: string,
-  at: {
-    present: boolean
-    program: boolean
-    searched: boolean
-    written: boolean
-    vars: WalkOptions['vars']
-  },
+  at: { present: boolean; program: boolean; written: boolean },
 ) {
   if (at.present) {
     return at.program && (await isDir(reader, path))
   }
-  if (at.written) {
-    return false
-  }
-  return (
-    (at.searched && (await onPath(reader, path, at.vars))) ||
-    (at.program && (await hasExtended(reader, path)))
-  )
+  return !at.written && at.program && (await hasExtended(reader, path))
+}
+// True when another call may write the file. A python module alone needs a write that names it.
+function writtenSoon(
+  path: string,
+  sets: { wanted: Set<string>; named: Set<string>; modules: Set<string> },
+  where: { writes: Set<string> | undefined; named: Set<string> },
+) {
+  const moduleOnly = sets.modules.has(path) && !sets.wanted.has(path) && !sets.named.has(path)
+  return moduleOnly ? where.named.has(path) : (where.writes?.has(path) ?? true)
 }
 async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
@@ -617,27 +586,27 @@ async function fillScriptFiles(
     const found = {
       present,
       program: where.programs.has(path),
-      searched: where.searched.has(path),
       written: where.writes?.has(path) === true,
-      vars: where.vars,
     }
     if (await runsAnother(io.reader, path, found)) {
       unread.push(path)
       continue
     }
-    if (!(where.lone || present)) {
-      const moduleOnly = sets.modules.has(path) && !sets.wanted.has(path) && !sets.named.has(path)
-      if (
-        where.dirs.some((dir) => path.startsWith(dir === '/' ? dir : `${dir}/`)) ||
-        (moduleOnly ? where.named.has(path) : (where.writes?.has(path) ?? true))
-      ) {
+    const inWritten = where.dirs.some((dir) => path.startsWith(dir === '/' ? dir : `${dir}/`))
+    const copy =
+      present || found.written ? undefined : await takenFromPath(io, path, where, inWritten)
+    if (!(copy || where.lone || present)) {
+      if (inWritten || writtenSoon(path, sets, where)) {
         missing.push(path)
       } else {
         files.set(path, '')
       }
       continue
     }
-    const text = where.stale.has(path) ? undefined : await readCapped(io.reader, path, io.cap)
+    // A stale file's text is not the one on disk.
+    const text = copy
+      ? copy.text
+      : await readCapped(io.reader, where.stale.has(path) ? undefined : path, io.cap)
     if (text === undefined) {
       unread.push(path)
       continue

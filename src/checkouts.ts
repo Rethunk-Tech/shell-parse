@@ -80,7 +80,7 @@ export const throughWorktrees = (
   if (worktrees.length === 0) {
     return reader
   }
-  const at = async (path: string) => {
+  const at = async (path: string): Promise<{ path: string; text?: string; unread?: true }> => {
     const made = worktrees.find(({ dir }) => path === dir || path.startsWith(`${dir}/`))
     if (made === undefined || (await reader.exists(path))) {
       return { path }
@@ -88,6 +88,10 @@ export const throughWorktrees = (
     const rest = path.slice(made.dir.length + 1)
     for (const rev of rest === '' ? [] : made.revs) {
       const text = await reader.show?.(made.repo, rev, rest)
+      // Held but not shown: there, and no read of it succeeds. The checked-out copy would not be what runs.
+      if (text === null) {
+        return { path, unread: true }
+      }
       if (text !== undefined) {
         return { path, text }
       }
@@ -95,23 +99,30 @@ export const throughWorktrees = (
     return { path: `${made.repo}${path.slice(made.dir.length)}` }
   }
   const bytes = (text: string) => new TextEncoder().encode(text)
+  const readable = async (path: string) => {
+    const found = await at(path)
+    if (found.unread) {
+      throw new Error(`cannot show ${path}`)
+    }
+    return found
+  }
   return {
     exists: async (path) => {
       const found = await at(path)
-      return found.text !== undefined || reader.exists(found.path)
+      return found.unread || found.text !== undefined || reader.exists(found.path)
     },
     stat: async (path) => {
-      const found = await at(path)
+      const found = await readable(path)
       return found.text === undefined
         ? reader.stat(found.path)
         : { kind: 'file', size: bytes(found.text).length }
     },
     read: async (path) => {
-      const found = await at(path)
+      const found = await readable(path)
       return found.text ?? reader.read(found.path)
     },
     readHead: async (path, length) => {
-      const found = await at(path)
+      const found = await readable(path)
       return found.text === undefined
         ? reader.readHead(found.path, length)
         : bytes(found.text).slice(0, length)
