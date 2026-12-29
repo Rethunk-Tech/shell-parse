@@ -617,11 +617,17 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
     yield* maybe(w, ctx, () => loopPass(w, bodyCtx, (c) => stmtsIn(w, c, body)))
     return
   }
+  const jumps = body.some((s) => mayJump(s))
   const unrolled = function* (c: Ctx): Walking {
-    for (const value of literal ? items.map((i) => i.value ?? DYN) : [DYN]) {
+    for (const [i, value] of (literal ? items.map((x) => x.value ?? DYN) : [DYN]).entries()) {
+      // A pass that may break leaves what it set: the next pass may not run.
+      const before = i > 0 && jumps ? cloneScope(c.scope) : undefined
       c.scope.env.set(name, value)
       c.scope.arrays?.delete(name)
       yield* stmtsIn(w, { ...bodyCtx, scope: c.scope, dry: c.dry }, body)
+      if (before) {
+        forgetChanged(c.scope, before, false)
+      }
     }
   }
   // A for over written-out words runs at least once; any other may run no pass.

@@ -22,6 +22,18 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
     ['p5', 'p1 ?', 'p5', 'p1 ?'],
   ],
   ['cd /a || cd /b; p1', ['/a$ p1'], ['?$ p1']],
+  [
+    'for D in /a /b; do p5 $D && break; done; rm -rf $D',
+    ['p5 /a', 'rm -rf /a', 'p5 /b', 'rm -rf /b'],
+    ['p5 /a', 'p5 /b', 'rm -rf ?'],
+  ],
+  ['for c in p1 p2; do command -v $c && break; done; $c x', ['p1 x'], ['? x']],
+  [
+    'f() { for i in a b; do p5 $i && return; done; }; f; p1',
+    ['p5 a', 'p1', 'p5 b'],
+    ['p5 a', 'p5 b', 'p5 a', 'p5 b', 'p1'],
+  ],
+  ['for i in a b; do X=$i; done; p1 $X', ['p1 b'], ['p1 b']],
   ['if p5; then y=/a; else p1 "${y:-/b}"; fi', ['p5', 'p1 /b'], ['p5', 'p1 ?']],
   ['case $z in a) y=/a;; *) p1 "${y:-/b}";; esac', ['p1 /b'], ['p1 ?']],
   ['p5 && y=/a; p1 ${y:-/b}', ['p5', 'p1 /a', 'p1 /b'], ['p5', 'p1 ?']],
@@ -29,6 +41,7 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   ['y=/s; if p5; then y=/a; else p1 $y; fi', ['p5', 'p1 /s'], ['p5', 'p1 /s']],
   ['if p5; then cd /a; else p1; fi', ['p5', 'p1'], ['p5', 'p1']],
   ['echo ok && p1 a', ['p1 a'], ['p1 a']],
+  ['for i in a b; do p1 $i; done', ['p1 a', 'p1 b'], ['p1 a', 'p1 b']],
   ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
   ['case a in a) p1;; b) p2;; esac', ['p1'], ['p1', 'p2']],
 ]
