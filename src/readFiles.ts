@@ -2,7 +2,7 @@
 // injected FileReader and completes the parse with their text, so `bash x.sh` reads as the calls x.sh makes.
 
 import { buildFiles, cutFiles } from './boundedFiles.ts'
-import { worktreeMade } from './checkouts.ts'
+import { throughWorktrees, worktreeMade } from './checkouts.ts'
 import { editedRuns } from './editedRuns.ts'
 import { walkCalls as commandsOf } from './envArray.ts'
 import { pythonModuleFiles, scriptOperand } from './inlineCode.ts'
@@ -15,6 +15,7 @@ import {
   inDir,
   isShScript,
   noteRecipeDir,
+  onPath,
   type Recipe,
   recipesOf,
   selectsWorkspace,
@@ -51,6 +52,11 @@ export type FileReader = {
   realpath?(path: string): Promise<string>
   /** Entry names, not paths. */
   list(dir: string): Promise<string[]>
+  /**
+   * The text of the file at `path`, relative to `repo`, in commit `rev` (`git -C repo cat-file blob rev:./path`);
+   * undefined when there is no such file. Without it a new worktree's files read as the current checkout's.
+   */
+  show?(repo: string, rev: string, path: string): Promise<string | undefined>
 }
 export interface ReadFilesOptions extends WalkOptions {
   /** Rounds of reading before the files left are reported by `unreadScripts`. Default 5. */
@@ -65,7 +71,6 @@ export interface ReadFilesOptions extends WalkOptions {
 
 // Writers of a file's mode, owner or times, which leave its text, and ln, whose target the walk follows.
 const KEEPS_TEXT = new Set(['chmod', 'chown', 'chgrp', 'touch', 'ln'])
-const BARE_NAME = /^[^/.]+$/u
 const DEFAULT_PASSES = 5
 const DEFAULT_FILE_CAP = 1_000_000
 const ELF = [0x7f, 0x45, 0x4c, 0x46]
@@ -424,11 +429,9 @@ function interpretedFiles(
 }
 // A shell looks for a script named without a slash on PATH too, which no reader can follow. A missing `source`
 // operand is the usual guard for an optional file, so only a shell's counts.
-// shortcut: a name with an extension is read as the file it spells, missing or not; report it too if PATH ever
-// holds such scripts.
 const lookedUp = (c: Call, path: string) =>
   SHELLS.has(c.name) &&
-  c.argv.slice(1).some(({ value = '' }) => BARE_NAME.test(value) && joinPath(c.cwd, value) === path)
+  c.argv.slice(1).some(({ value = '' }) => !value.includes('/') && joinPath(c.cwd, value) === path)
 // A write in a directory only the run knows is kept under the starting one: so is a run there.
 const maybeWritten = (script: Script, c: Call, start: string | undefined) =>
   [scriptFileOf(c, start), execFileOf(c, start)].filter(
@@ -569,36 +572,24 @@ async function hasExtended(reader: FileReader, path: string) {
 async function runsAnother(
   reader: FileReader,
   path: string,
-  at: { present: boolean; program: boolean; searched: boolean; written: boolean },
+  at: {
+    present: boolean
+    program: boolean
+    searched: boolean
+    written: boolean
+    vars: WalkOptions['vars']
+  },
 ) {
   if (at.present) {
     return at.program && (await isDir(reader, path))
   }
-  return !at.written && (at.searched || (at.program && (await hasExtended(reader, path))))
-}
-// A file a `git worktree add` is about to check out reads as the copy in the checkout git runs from.
-// shortcut: that copy may be of another commit than the one checked out, until the reader can read git objects.
-const throughWorktrees = (
-  reader: FileReader,
-  worktrees: { dir: string; repo: string }[],
-): FileReader => {
-  if (worktrees.length === 0) {
-    return reader
+  if (at.written) {
+    return false
   }
-  const at = async (path: string) => {
-    const made = worktrees.find(({ dir }) => path === dir || path.startsWith(`${dir}/`))
-    return made === undefined || (await reader.exists(path))
-      ? path
-      : `${made.repo}${path.slice(made.dir.length)}`
-  }
-  return {
-    exists: async (path) => reader.exists(await at(path)),
-    stat: async (path) => reader.stat(await at(path)),
-    read: async (path) => reader.read(await at(path)),
-    readHead: async (path, length) => reader.readHead(await at(path), length),
-    list: async (dir) => reader.list(await at(dir)),
-    ...(reader.realpath && { realpath: reader.realpath }),
-  }
+  return (
+    (at.searched && (await onPath(reader, path, at.vars))) ||
+    (at.program && (await hasExtended(reader, path)))
+  )
 }
 async function fillScriptFiles(
   io: { reader: FileReader; cap: number },
@@ -613,6 +604,7 @@ async function fillScriptFiles(
     stale: Set<string>
     searched: Set<string>
     programs: Set<string>
+    vars: WalkOptions['vars']
   },
 ) {
   const unread: string[] = []
@@ -627,6 +619,7 @@ async function fillScriptFiles(
       program: where.programs.has(path),
       searched: where.searched.has(path),
       written: where.writes?.has(path) === true,
+      vars: where.vars,
     }
     if (await runsAnother(io.reader, path, found)) {
       unread.push(path)
@@ -766,6 +759,7 @@ export async function readScriptFiles(
         stale: found.stale,
         searched: found.searched,
         programs: found.programs,
+        vars: walk.vars,
       },
     )
     await readRecipes({ reader, cap: fileCap }, recipes.values(), files, { lone, unread, missing })

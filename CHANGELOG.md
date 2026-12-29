@@ -4,6 +4,7 @@
 
 ### Added
 
+- `FileReader.show`, optional: with it, a script in a worktree the command adds is read from the commit checked out there.
 - A variable's name in an expansion (`$start`, `${start}`, `$((start))`) is no longer counted as a run of the function it shares it with.
 - `Read.wait`: what one script's async walks wait on when they hand the event loop back, so a host with several walks in flight can pause or drop one alone.
 - `${1:-d}` of a known argument, and `${x:?message}` and `${x?message}` of a known value.
@@ -17,6 +18,7 @@
 
 ### Fixed
 
+- A missing shell script named without a slash but with an extension (`bash gettext.sh`) is unread when `PATH` holds it.
 - Python's `open(path, errors="replace")` with no write mode is a read, as it already was with `encoding=`.
 - A script's function that holds a call only the run knows (`"$x"`), beside a function nothing calls, no longer keeps the walk going until the stack runs out.
 - A function name that a builtin `echo`, `printf`, `[`, `test` or `read` only prints, tests or reads into no longer counts as a run of the function, unless the call's output can be read back.

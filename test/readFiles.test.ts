@@ -438,6 +438,37 @@ test('a script in a worktree the command adds is read from the checkout git runs
   expect(pushes(await run('git worktree list && wt/s.sh', files))).toBe(false)
 })
 
+test('a missing script with an extension that PATH holds runs the copy there, so it is unread', async () => {
+  const files = { '/usr/bin/gettext.sh': 'git push' }
+  for (const [command, unread] of [
+    ['true; bash gettext.sh', ['/w/gettext.sh']],
+    ['true; bash other.sh', []],
+    ['true; . gettext.sh', []],
+  ] as const) {
+    expect([command, unreadScripts(await run(command, files))]).toEqual([command, [...unread]])
+  }
+})
+
+test('a new worktree script is read from the commit it checks out, where the reader can', async () => {
+  const commits: Record<string, string> = { 'evil:s.sh': 'git push', 'HEAD:s.sh': 'ls' }
+  const reader: FileReader = {
+    ...memory({ '/w/s.sh': 'ls' }),
+    show: async (repo, rev, path) => (repo === '/w' ? commits[`${rev}:${path}`] : undefined),
+  }
+  for (const [command, pushed] of [
+    ['git worktree add wt evil && bash wt/s.sh', true],
+    ['git worktree add /t/evil && bash /t/evil/s.sh', true],
+    ['git worktree add -b x wt && bash wt/s.sh', false],
+    ['git worktree add wt gone && bash wt/s.sh', false],
+  ] as const) {
+    const script = await scriptOfFiles(command, asyncParse, reader, undefined, {
+      cwd: CWD,
+      walk: WALK,
+    })
+    expect([command, script && pushes(script)]).toEqual([command, pushed])
+  }
+})
+
 test('a script is judged by its text when it ran, not by what a later call may have written', async () => {
   const anywhere = 'python3 -c "open(p, \'w\')"'
   const run1 = 'printf "exec %s ar\\n" "$Z" >/t/a; /t/a'
