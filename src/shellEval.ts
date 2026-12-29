@@ -90,13 +90,13 @@ const unchanged = (attr: string, value: string) =>
   (!attr.includes('l') || value === value.toLowerCase()) &&
   (!attr.includes('u') || value === value.toUpperCase())
 // After an assignment: a nameref wrote its target, and an attribute may have changed the value.
-export const rewritten = (w: W, ctx: Ctx, names: Iterable<string>) => {
+export const rewritten = (ctx: Ctx, names: Iterable<string>, w?: W) => {
   for (const name of names) {
     const attr = ctx.scope.env.get(ATTR + name)
     const value = ctx.scope.env.get(name)
     // Under -i the value is arithmetic, which runs what it holds.
     if (attr?.includes('i') && value !== undefined && EVALED.test(value)) {
-      w.nest(ctx, value)
+      w?.nest(ctx, value)
     }
     const changed = attr !== undefined && !unchanged(attr, value ?? DYN)
     if (ctx.scope.env.get(REF + name) === '' && value !== undefined && !value.includes(DYN)) {
@@ -120,10 +120,10 @@ const declareRef = (ctx: Ctx, name: string, target: string | undefined) => {
 }
 // What a declaration's -n, -i, -l and -u flags make of the names it declares; `targets` holds what each is given.
 export const declaredAttributes = (
-  w: W,
   ctx: Ctx,
   flags: string[],
   targets: [string, string | undefined][],
+  w?: W,
 ) => {
   const letters = flags.filter((f) => f.startsWith('-')).join('')
   const attr = letters.replace(/[^ilru]/gu, '')
@@ -133,7 +133,7 @@ export const declaredAttributes = (
     } else if (attr) {
       ctx.scope.env.set(ATTR + name, attr)
       if (target !== undefined) {
-        rewritten(w, ctx, [name])
+        rewritten(ctx, [name], w)
       }
     }
   }

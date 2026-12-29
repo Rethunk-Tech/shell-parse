@@ -222,7 +222,7 @@ const joinEnv = (to: Scope, other: Scope) => {
 // only one of them holds keeps its value.
 const join = (w: W, to: Scope, other: Scope) => {
   joinEnv(to, other)
-  for (const trap of w.traps) {
+  for (const trap of w.traps ?? []) {
     if (trap.ctx.scope === other) {
       trap.ctx = { ...trap.ctx, scope: to }
     }
@@ -786,7 +786,7 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
       noteExportedFunctions(w, ctx, cmd, w.out.calls.at(-1))
       declareAttributes(w, ctx, cmd)
-      rewritten(w, ctx, assigns.keys())
+      rewritten(ctx, assigns.keys(), w)
       break
     }
     default: {
@@ -840,11 +840,13 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     Args: [...bare, ...[...assigns.keys()].map((k) => ({ Name: { Value: k } }))],
   }
   bindNames(w, ctx, node, assigns)
-  declaredAttributes(w, ctx, readonlyFlags(variant, flags), [
-    ...assigns,
-    ...bare.map((b) => bareTarget(b)),
-  ])
-  rewritten(w, ctx, assigns.keys())
+  declaredAttributes(
+    ctx,
+    readonlyFlags(variant, flags),
+    [...assigns, ...bare.map((b) => bareTarget(b))],
+    w,
+  )
+  rewritten(ctx, assigns.keys(), w)
   const marks = flags.some((f) => f.startsWith('-') && f.includes('x'))
   const unmarks = flags.some(
     (f) => (f.startsWith('+') && f.includes('x')) || (variant === 'export' && f.includes('n')),
@@ -873,7 +875,7 @@ const declareAttributes = (w: W, ctx: Ctx, cmd: Node) => {
     }
   }
   const variant = str(one(cmd, 'Variant'), 'Value')
-  declaredAttributes(w, ctx, readonlyFlags(variant, flags), targets)
+  declaredAttributes(ctx, readonlyFlags(variant, flags), targets, w)
 }
 const SUBSCRIPT = /\[.*$/u
 const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
@@ -908,7 +910,7 @@ const tableAssigns = (w: W, ctx: Ctx, cmd: Node) => {
 // An assignment with no command. HOME comes in exported, so a child shell reads what it is set to here.
 const bindBare = (w: W, ctx: Ctx, cmd: Node, assigns: Map<string, string>) => {
   bindNames(w, ctx, cmd, assigns)
-  rewritten(w, ctx, assigns.keys())
+  rewritten(ctx, assigns.keys(), w)
   if (assigns.has('HOME')) {
     ctx.scope.exported.add('HOME')
   }
@@ -1083,13 +1085,13 @@ const noteTrap = (
     forgetChanged(ctx.scope, inner, true)
   }
   if (!ctx.dry) {
-    w.traps.push({ ctx, listed: shown(w.out.calls.slice(from)), run })
+    w.traps?.push({ ctx, listed: shown(w.out.calls.slice(from)), run })
   }
 }
 // A handler runs later than its trap line, with what the shell holds by then: it is read again with the state the
 // shell ends in, and listed again where that changes its calls.
 function* lateTraps(w: W): Walking {
-  for (const { ctx, listed, run } of w.traps) {
+  for (const { ctx, listed, run } of w.traps ?? []) {
     const from = w.out.calls.length
     yield* run({ ...ctx, scope: cloneScope(ctx.scope) })
     if (shown(w.out.calls.slice(from)) === listed) {
