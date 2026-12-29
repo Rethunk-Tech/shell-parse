@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- A trap handler is also read with the values, directory and positionals its shell ends with; what a signal or `DEBUG` handler changes is unknown afterwards.
 - A `local -n r=$1` or later-bound nameref writes its target, and `env -u` / `env -i` empty the names for the shell they start.
 - `read x[0]`, `xpg_echo`, `lastpipe`, `set -o posix`, `BASH_ALIASES`, `BASH_CMDS` and `time -- A=1 cmd` are read as bash reads them.
 - Code that arithmetic reaches through `${!x}`, a chain of names, a positional parameter, an escape, `declare -i`, `read` or a `printf -v` subscript is listed.

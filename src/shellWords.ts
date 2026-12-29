@@ -112,6 +112,8 @@ export type W = {
   }
   // The nested texts being walked, outermost first.
   chain: string[]
+  // Trap handlers read at their trap line, to read again with the state their shell ends in.
+  traps: { ctx: Ctx; listed: string; run: (at: Ctx) => Walking }[]
   // Statements walked so far: where a walk yields.
   steps: number
   // Every function name declared so far, in any scope: a sourced file's functions reach this shell unseen.

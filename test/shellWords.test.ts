@@ -91,6 +91,7 @@ const walk = (text: string, env?: Map<string, string>) => {
     opts: { cwd: '/s', home: '/h', known: (c) => (c.name === 'printf' ? 'out' : undefined) },
     out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
+    traps: [],
     steps: 0,
     wanted: new Set(),
     real: () => undefined,

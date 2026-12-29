@@ -220,8 +220,13 @@ const joinEnv = (to: Scope, other: Scope) => {
 }
 // Merges the scope another branch ended in into this one: what differs is one of the two, so unknown, and a name
 // only one of them holds keeps its value.
-const join = (to: Scope, other: Scope) => {
+const join = (w: W, to: Scope, other: Scope) => {
   joinEnv(to, other)
+  for (const trap of w.traps) {
+    if (trap.ctx.scope === other) {
+      trap.ctx = { ...trap.ctx, scope: to }
+    }
+  }
   for (const [k, v] of other.aliases) {
     to.aliases.set(k, to.aliases.has(k) && to.aliases.get(k) !== v ? DYN : v)
   }
@@ -609,7 +614,7 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
       const alt = result === undefined ? { ...ctx, scope: cloneScope(tested) } : ctx
       yield* taken(alt, !negated, many(other, 'Then').at(-1), (c) => ifClause(w, c, other))
       if (alt !== ctx) {
-        join(ctx.scope, alt.scope)
+        join(w, ctx.scope, alt.scope)
       }
     }
   }
@@ -692,7 +697,7 @@ function* caseArms(
     const run = () => stmtsIn(w, at, many(item, 'Stmts'))
     yield* sure ? run() : maybe(w, at, run)
     if (at !== ctx) {
-      join(ctx.scope, at.scope)
+      join(w, ctx.scope, at.scope)
     }
   }
 }
@@ -933,6 +938,35 @@ function* bound({ scope }: Ctx, assigns: Map<string, string>, run: () => Walking
     }
   }
 }
+function* runPieces(
+  w: W,
+  ctx: Ctx,
+  call: Call,
+  { input, outer }: { input: Redirect | undefined; outer: string[] },
+): Walking {
+  // A trap handler and a mapfile callback run in this shell and see its unexported names.
+  const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
+  for (const piece of runnerPieces(call)) {
+    // The handler only runs at the signal: clone so its cd and assignments do not reach later calls.
+    const inner = call.name === 'trap' ? { ...ctx, scope: cloneScope(ctx.scope) } : ctx
+    const opts = {
+      sameShell,
+      via: call.name,
+      outer,
+      cwd: pieceCwd(call.cwd, piece),
+      fed: handedOn(PASSES_STDIN.has(call.name), ctx, input),
+    }
+    const from = w.out.calls.length
+    yield* nest(w, inner, piece, opts)
+    if (call.name === 'trap') {
+      noteTrap(w, ctx, call, {
+        inner: inner.scope,
+        from,
+        run: (at) => nest(w, at, piece, { ...opts, cwd: at.scope.cwd }),
+      })
+    }
+  }
+}
 function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | undefined> {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
@@ -1002,19 +1036,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
     )
   }
   forgetUnread(ctx, call)
-  // A trap handler and a mapfile callback run in this shell and see its unexported names.
-  const sameShell = call.name === 'trap' || call.name === 'mapfile' || call.name === 'readarray'
-  for (const piece of runnerPieces(call)) {
-    // The handler only runs at the signal: clone so its cd and assignments do not reach later calls.
-    const inner = call.name === 'trap' ? { ...ctx, scope: cloneScope(ctx.scope) } : ctx
-    yield* nest(w, inner, piece, {
-      sameShell,
-      via: call.name,
-      outer,
-      cwd: pieceCwd(call.cwd, piece),
-      fed: handedOn(PASSES_STDIN.has(call.name), ctx, input),
-    })
-  }
+  yield* runPieces(w, ctx, call, { input, outer })
   yield* inContainer(w, ctx, call, input)
   const name = words[0]?.value ?? ''
   const isFunction = ctx.scope.funcs.has(name) || w.script.env?.functions.has(name)
@@ -1043,6 +1065,38 @@ const envDropped = (ctx: Ctx, call: Call) =>
         return given === undefined ? [] : [given]
       }),
     )
+const EXIT_SIGNALS = new Set(['EXIT', 'exit', '0'])
+const exitOnly = (call: Call) =>
+  call.argv
+    .slice(call.argv[1]?.value === '--' ? 3 : 2)
+    .every((a) => EXIT_SIGNALS.has(a.value ?? ''))
+const shown = (calls: Call[]) =>
+  JSON.stringify(calls.map((c) => [c.cwd, c.argv.map((a) => a.text)]))
+const noteTrap = (
+  w: W,
+  ctx: Ctx,
+  call: Call,
+  { inner, from, run }: { inner: Scope; from: number; run: (at: Ctx) => Walking },
+) => {
+  // What a signal or DEBUG handler changes may or may not have happened by any later command.
+  if (!exitOnly(call)) {
+    forgetChanged(ctx.scope, inner, true)
+  }
+  if (!ctx.dry) {
+    w.traps.push({ ctx, listed: shown(w.out.calls.slice(from)), run })
+  }
+}
+// A handler runs later than its trap line, with what the shell holds by then: it is read again with the state the
+// shell ends in, and listed again where that changes its calls.
+function* lateTraps(w: W): Walking {
+  for (const { ctx, listed, run } of w.traps) {
+    const from = w.out.calls.length
+    yield* run({ ...ctx, scope: cloneScope(ctx.scope) })
+    if (shown(w.out.calls.slice(from)) === listed) {
+      w.out.calls.length = from
+    }
+  }
+}
 // A container's shell starts with none of this one's names.
 const containerScope = (cwd: string | undefined): Scope => ({
   env: trackedMap('env', [['HOME', DYN]]),
@@ -1577,6 +1631,7 @@ function* walkOnce(script: Script, opts: WalkOptions, wanted: W['wanted']): Walk
     wanted,
     out: { calls: [], repeats: [], missing: new Set(), pipes: 0, expanded: 0 },
     chain: [],
+    traps: [],
     steps: 0,
     // A substitution or eval inside a word is walked to its end: only the statements around it yield.
     stmts: (ctx, stmts) => drain(stmtsIn(w, ctx, stmts)),
@@ -1624,6 +1679,7 @@ function* walkOnce(script: Script, opts: WalkOptions, wanted: W['wanted']): Walk
     },
     many(script.file, 'Stmts'),
   )
+  yield* lateTraps(w)
   dropUncalled(w)
   return w
 }
