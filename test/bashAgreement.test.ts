@@ -2,8 +2,9 @@
 import { expect, test } from 'bun:test'
 import { type FileReader, scriptOfFiles, unreadScripts } from '../src/readFiles.ts'
 import { commandsOf } from '../src/shell.ts'
+import { braceExpand, mayBraceExpand } from '../src/shellFields.ts'
 import { DYN } from '../src/shellNodes.ts'
-import { parse } from './parse.ts'
+import { parse, sh } from './parse.ts'
 
 // Each command, and the calls bash 5.3 made for it to stub programs (`p1`, `p5`, `rm`, `git`), over runs where
 // every stub succeeded and where every one failed. A directory is named where it is not the starting one.
@@ -94,6 +95,8 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   ["export x=1; env -i bash -c '${x:-p5}'", ['p5'], ['p5']],
   ['echo ok && p1 a', ['p1 a'], ['p1 a']],
   ['for i in a b; do p1 $i; done', ['p1 a', 'p1 b'], ['p1 a', 'p1 b']],
+  ['for i in {/a,{b}}; do p1 $i; done', ['p1 /a', 'p1 {b}'], ['p1 ?']],
+  ['for i in {x{a,b}; do p1 $i; done', ['p1 {xa', 'p1 {xb'], ['p1 ?']],
   ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
   ['case a in a) p1;; b) p2;; esac', ['p1'], ['p1', 'p2']],
 ]
@@ -143,4 +146,83 @@ test.each(CASES)('%s', async (command, bash, expected) => {
   const lines = await listed(command)
   expect(lines).toEqual(expected)
   expect(bash.filter((ran) => !lines.some((l) => covers(l, ran)))).toEqual([])
+})
+
+// Brace expansion, against bash itself: each word is only ever printed.
+const TOKENS = [
+  ...['{', '{', '{', '}', '}', '}', ',', ',', '..', 'a', 'c', '1', '3', '=', '-', '.'],
+  ...[
+    '"x,y"',
+    "'{'",
+    '"}"',
+    "'..'",
+    '\\{',
+    '\\}',
+    '\\,',
+    "$'\\x2c'",
+    "$'\\''",
+    '${u}',
+    '${u:-,}',
+    '${u:-{}',
+    '{}',
+  ],
+]
+const words = (count: number) => {
+  let seed = 7
+  const next = (n: number) => {
+    seed = (seed * 48_271) % 2_147_483_647
+    return seed % n
+  }
+  const made = Array.from({ length: count }, () =>
+    Array.from({ length: 1 + next(9) }, () => TOKENS[next(TOKENS.length)]).join(''),
+  )
+  const fixed = [
+    '{/home/h,{x}}',
+    '{stash,{x}}',
+    '{x{a,b}',
+    '{x}{a,b}',
+    '{x},y}',
+    'a{},b}',
+    '{a..c}',
+    '{1..5..2}',
+  ]
+  return [...new Set([...fixed, ...made])]
+}
+// What bash prints for each word, with or without brace expansion.
+const printed = (list: string[], braces: boolean) => {
+  const script = list.map((w) => `printf '%s\\0' ${w}; printf '\\1\\0'`).join('\n')
+  const run = Bun.spawnSync(['bash', '--norc', braces ? '-B' : '+B', '-f'], {
+    stdin: Buffer.from(script),
+    env: { PATH: process.env.PATH ?? '' },
+  })
+  expect(run.stderr.toString()).toBe('')
+  return run.stdout.toString().split('\u0001\0').slice(0, -1)
+}
+
+test('a word bash brace-expands is never read as plain', () => {
+  const list = words(20_000)
+  const [on, off] = [printed(list, true), printed(list, false)]
+  expect(on.length).toBe(list.length)
+  const argv = commandsOf(sh(list.map((w) => `p1 ${w}`).join('\n')), walk).map((c) => c.argv[1])
+  expect(argv.length).toBe(list.length)
+  const missed = list.filter(
+    (w, i) => on[i] !== off[i] && !(mayBraceExpand(w) && argv[i]?.value === undefined),
+  )
+  expect(missed.slice(0, 20)).toEqual([])
+  // Where the words are written out, the ones given are bash's.
+  const wrong = list.filter((w, i) => {
+    const out = /['"\\$]/u.test(w) ? undefined : braceExpand(w)
+    // printf given no word at all still prints one NUL.
+    return out !== undefined && (out.map((o) => `${o}\0`).join('') || '\0') !== on[i]
+  })
+  expect(wrong.slice(0, 20)).toEqual([])
+})
+
+test('a tilde after an assignment-like name is the home directory', () => {
+  expect(commandsOf(sh('p1 of=~/x a=~ --b=~'), walk)[0]?.argv.map((w) => w.text)).toEqual([
+    'p1',
+    'of=/h/x',
+    'a=/h',
+    '--b=~',
+  ])
 })

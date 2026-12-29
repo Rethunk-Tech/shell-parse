@@ -626,7 +626,9 @@ const braced = (item: Word, home: string | undefined): Word[] => {
   return out
     ? out.map((raw) => {
         const tilde = home !== undefined && (raw === '~' || raw.startsWith('~/'))
-        const v = tilde ? home + raw.slice(1) : raw
+        // Another tilde (`~root`, `~+`) names a directory not read here.
+        const kept = raw.startsWith('~') ? DYN : raw
+        const v = tilde ? home + raw.slice(1) : kept
         const value = v.includes(DYN) ? undefined : v
         return { ...item, raw, text: v, value, script: { text: v, base: undefined } }
       })

@@ -14,7 +14,7 @@ import {
   noteAssigned,
   UNREAD,
 } from './shellEval.ts'
-import { globs, knownFields, positionalAll, splits } from './shellFields.ts'
+import { globs, knownFields, mayBraceExpand, positionalAll, splits } from './shellFields.ts'
 import {
   type Call,
   charIndex,
@@ -145,8 +145,6 @@ type Val = {
 const LINE_CONT = /(?<!\\)((?:\\\\)*)\\\n/gu
 const BARE_ESC = /\\(.)/gsu
 const QUOTED_ESC = /\\([$`"\\])/gu
-// An unquoted brace list or range expands to several words before the command runs.
-const BRACE = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/u
 const EVALUATING = new Set(['ArithmCmd', 'CStyleLoop', 'LetClause', 'TestClause'])
 const COMPLEX_PARAM = [
   'Exp',
@@ -264,6 +262,7 @@ export const anyIn = (w: W, ctx: Ctx, n: unknown) =>
 
 export const homeOf = (w: W, ctx: Ctx) => ctx.scope.env.get('HOME') ?? w.opts.home
 const TILDE = /^~[^/]*/u
+const ASSIGNS_TILDE = /^[A-Za-z_]\w*\+?=(?=~(?:[/:]|$))/u
 // `~`, `~+` and `~-` are known directories; another user's home or a stack entry is not.
 const tilde = (w: W, ctx: Ctx, text: string) => {
   const [prefix = ''] = TILDE.exec(text) ?? []
@@ -277,6 +276,11 @@ const tilde = (w: W, ctx: Ctx, text: string) => {
     '~-': ctx.scope.env.get('OLDPWD'),
   }
   return (named[prefix] ?? DYN) + rest
+}
+// A word's first literal; bash expands the tilde of `name=~` in any word, as in an assignment.
+const leadTilde = (w: W, ctx: Ctx, v: string, bare: string) => {
+  const [named = ''] = ASSIGNS_TILDE.exec(v) ?? []
+  return named || v.startsWith('~') ? named + tilde(w, ctx, bare.slice(named.length)) : bare
 }
 // `${BASH_SOURCE[0]}` is the script's own path, like $0 and $BASH_SOURCE.
 const isSourceZero = (p: Node) =>
@@ -562,11 +566,11 @@ const partValue = (w: W, ctx: Ctx, p: Node, at: { quoted: boolean; lead: boolean
       if (quoted) {
         return lit(esc ? v.replace(QUOTED_ESC, '$1') : v)
       }
-      if (BRACE.test(v)) {
+      if (mayBraceExpand(v)) {
         return { ...dyn(false), splits: true }
       }
       const bare = esc ? v.replace(BARE_ESC, '$1') : v
-      return lit(lead && v.startsWith('~') ? tilde(w, ctx, bare) : bare)
+      return lit(lead ? leadTilde(w, ctx, v, bare) : bare)
     }
     case 'SglQuoted':
       return lit(
@@ -621,7 +625,7 @@ export const word = (w: W, ctx: Ctx, n: Node): Word => {
   }
   const joinedVal = joined(vals)
   // A brace list may span quoted parts (`{"git",push}`): only the unquoted text counts, every other part stands in as a letter.
-  const braced = BRACE.test(
+  const braced = mayBraceExpand(
     parts.map((p) => (p.Type === 'Lit' ? (str(p, 'Value') ?? '') : 'x')).join(''),
   )
   const read = joinedVal.text.includes(UNKNOWN_MARK)
