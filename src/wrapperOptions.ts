@@ -258,7 +258,8 @@ const vanishing = (w: Word) =>
   !ASSIGN_WORD.test(w.text) &&
   MAY_VANISH.test(unquotedPart(w.raw))
 // Where the command starts; an option value or duration that may vanish leaves no program to name, so that word
-// is given as the command.
+// is given as the command. With nothing after it, or a flag, no other word can become the command: a flag taken
+// as such a value is one the program refuses.
 export const commandAt = (
   words: Word[],
   at: number,
@@ -266,7 +267,9 @@ export const commandAt = (
   env?: Map<string, string>,
 ) => {
   const end = commandAfter(words, at, spec, env)
-  const lost = words.findIndex((w, k) => k > at && k < end && vanishing(w))
+  const lost = words.findIndex(
+    (w, k) => k > at && k < end && vanishing(w) && words[k + 1]?.text.startsWith('-') === false,
+  )
   return lost < 0 ? end : lost
 }
 const commandAfter = (words: Word[], at: number, spec: WrapperSpec, env?: Map<string, string>) => {

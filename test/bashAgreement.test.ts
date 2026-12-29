@@ -11,6 +11,8 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   // Only a script the command runs is one it did not read: a syntax check and a bare unknown program are not.
   ['D=$(mktemp -d); p1 > $D/x.sh; bash -n $D/x.sh', ['p1'], ['p1']],
   ['o=$(mktemp); p5 > $o; B=$(mktemp -u); $B a', ['p5'], ['p5', '? a']],
+  // A vanishing value with a flag or nothing after it leaves no other word to run.
+  ['T=$(p5); timeout -s $T -k 1 5 p1', ['p5'], ['p5', 'p1']],
   ['p5 && D=/a || D=/b; rm -rf "$D"', ['p5', 'rm -rf /a', 'rm -rf /b'], ['p5', 'rm -rf ?']],
   [
     'p5 && F=--force || F=--dry-run; git push $F',
