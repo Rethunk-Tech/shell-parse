@@ -48,6 +48,11 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   ['env -C /a -C b p1', ['/s/b$ p1'], ['/s/b$ p1']],
   ['shopt -s nocasematch; set -- a; if [[ $1 == A ]]; then p1; else p2; fi', ['p1'], ['p1', 'p2']],
   ["bash -O nocasematch -c 'case a in A) p1;; *) p2;; esac'", ['p1'], ['p1', 'p2']],
+  ['timeout $T 5 p1 x', ['p1 x'], ['? 5 p1 x']],
+  ['xargs -n $z 1 p1', ['p1'], ['? 1 p1']],
+  ['env -u $z A p1', ['p1'], ['? A p1']],
+  ['T=3; timeout $T p1', ['p1'], ['p1']],
+  ['timeout "$T" p1', [], ['p1']],
   ['echo ok && p1 a', ['p1 a'], ['p1 a']],
   ['for i in a b; do p1 $i; done', ['p1 a', 'p1 b'], ['p1 a', 'p1 b']],
   ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
@@ -85,8 +90,11 @@ const listed = async (command: string) => {
 const covers = (line: string, ran: string) => {
   const open = line.startsWith('?$ ')
   const pattern = (open ? line.slice(3) : line).split('?').map(escaped).join('.*')
+  // An unknown program may be any call.
   return (
-    line === 'unread' || new RegExp(`^${open ? '(?:\\S+\\$ )?' : ''}${pattern}$`, 'su').test(ran)
+    line === 'unread' ||
+    line.startsWith('? ') ||
+    new RegExp(`^${open ? '(?:\\S+\\$ )?' : ''}${pattern}$`, 'su').test(ran)
   )
 }
 

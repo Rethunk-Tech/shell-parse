@@ -1,7 +1,7 @@
 // Where a wrapper's own words end and its command starts: its options, the values they take, and any leading
 // words (timeout's duration).
 import { longOptName } from './longOpt.ts'
-import type { Word } from './shellNodes.ts'
+import { unquotedPart, type Word } from './shellNodes.ts'
 import { SU_LONGS } from './wrapperLongs.ts'
 import { ENV_LONGS, hasShellFlag, isShellFlag, type WrapperSpec } from './wrappers.ts'
 
@@ -250,12 +250,26 @@ const subcommand = (words: Word[], start: number, spec: WrapperSpec) => {
     : { from: sub + 1, own: spec }
 }
 // Where a wrapper's own words end and its command starts, or -1 when it runs none.
+// An unquoted word that may expand to nothing moves every word after it.
+const MAY_VANISH = /`|\$(?![$#?]|\(\()/u
+const vanishing = (w: Word) =>
+  w.value === undefined &&
+  !w.text.startsWith('-') &&
+  !ASSIGN_WORD.test(w.text) &&
+  MAY_VANISH.test(unquotedPart(w.raw))
+// Where the command starts; an option value or duration that may vanish leaves no program to name, so that word
+// is given as the command.
 export const commandAt = (
   words: Word[],
   at: number,
   spec: WrapperSpec,
   env?: Map<string, string>,
 ) => {
+  const end = commandAfter(words, at, spec, env)
+  const lost = words.findIndex((w, k) => k > at && k < end && vanishing(w))
+  return lost < 0 ? end : lost
+}
+const commandAfter = (words: Word[], at: number, spec: WrapperSpec, env?: Map<string, string>) => {
   const start = at + 1 + Number(spec.arch?.test(words[at + 1]?.value ?? '') === true)
   // A wrapper whose -c hands its text to a shell runs no command of its own.
   if (spec.shell && (hasShellFlag(words, start) || (spec.su && suShell(words.slice(start))))) {
