@@ -1,0 +1,76 @@
+// What a command runs, against what bash ran for it.
+import { expect, test } from 'bun:test'
+import { type FileReader, scriptOfFiles, unreadScripts } from '../src/readFiles.ts'
+import { commandsOf } from '../src/shell.ts'
+import { DYN } from '../src/shellNodes.ts'
+import { parse } from './parse.ts'
+
+// Each command, and the calls bash 5.3 made for it to stub programs (`p1`, `p5`, `rm`, `git`), over runs where
+// every stub succeeded and where every one failed. A directory is named where it is not the starting one.
+const CASES: [command: string, bash: string[], listed: string[]][] = [
+  ['p5 && D=/a || D=/b; rm -rf "$D"', ['p5', 'rm -rf /a', 'rm -rf /b'], ['p5', 'rm -rf ?']],
+  [
+    'p5 && F=--force || F=--dry-run; git push $F',
+    ['p5', 'git push --force', 'git push --dry-run'],
+    ['p5', 'git push ?'],
+  ],
+  ['y=p1 || y=p2; $y z', ['p1 z'], ['? z']],
+  ['shopt -s expand_aliases\np5 && alias x=p1 || alias x=p2\nx', ['p5', 'p1', 'p2'], ['p5', '?']],
+  [
+    'f() { p5 && local y=/a || local y=/b; p1 $y; }; f',
+    ['p5', 'p1 /a', 'p1 /b'],
+    ['p5', 'p1 ?', 'p5', 'p1 ?'],
+  ],
+  ['cd /a || cd /b; p1', ['/a$ p1'], ['?$ p1']],
+  ['if p5; then y=/a; else p1 "${y:-/b}"; fi', ['p5', 'p1 /b'], ['p5', 'p1 ?']],
+  ['case $z in a) y=/a;; *) p1 "${y:-/b}";; esac', ['p1 /b'], ['p1 ?']],
+  ['p5 && y=/a; p1 ${y:-/b}', ['p5', 'p1 /a', 'p1 /b'], ['p5', 'p1 ?']],
+  ['if p5; then y=/a; else y=/b; fi; p1 $y', ['p5', 'p1 /a', 'p1 /b'], ['p5', 'p1 ?']],
+  ['y=/s; if p5; then y=/a; else p1 $y; fi', ['p5', 'p1 /s'], ['p5', 'p1 /s']],
+  ['if p5; then cd /a; else p1; fi', ['p5', 'p1'], ['p5', 'p1']],
+  ['echo ok && p1 a', ['p1 a'], ['p1 a']],
+  ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
+  ['case a in a) p1;; b) p2;; esac', ['p1'], ['p1', 'p2']],
+]
+
+const none: FileReader = {
+  exists: async () => false,
+  stat: async () => Promise.reject(new Error('none')),
+  read: async () => '',
+  readHead: async () => new Uint8Array(),
+  list: async () => [],
+}
+const walk = { cwd: '/s', home: '/h' }
+const STUB = /^(?:p\d|rm|git|.*\/p\d)$|\0/u
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+// The stub calls listed, an unknown directory or word written `?`; `unread` when a script was not read.
+const listed = async (command: string) => {
+  const script = await scriptOfFiles(command, async (t) => parse(t), none, undefined, {
+    cwd: '/s',
+    walk,
+  })
+  if (!script) {
+    throw new Error(`shfmt refused: ${command}`)
+  }
+  const lines = commandsOf(script, walk)
+    .filter((c) => STUB.test(c.argv[0]?.text ?? ''))
+    .map((c) => {
+      const dir = c.cwd === '/s' ? '' : `${c.cwd ?? '?'}$ `
+      return dir + c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' ')
+    })
+  return unreadScripts(script).length > 0 ? [...lines, 'unread'] : lines
+}
+// Whether a listed line stands for what bash ran: each `?` for any text.
+const covers = (line: string, ran: string) => {
+  const open = line.startsWith('?$ ')
+  const pattern = (open ? line.slice(3) : line).split('?').map(escaped).join('.*')
+  return (
+    line === 'unread' || new RegExp(`^${open ? '(?:\\S+\\$ )?' : ''}${pattern}$`, 'su').test(ran)
+  )
+}
+
+test.each(CASES)('%s', async (command, bash, expected) => {
+  const lines = await listed(command)
+  expect(lines).toEqual(expected)
+  expect(bash.filter((ran) => !lines.some((l) => covers(l, ran)))).toEqual([])
+})

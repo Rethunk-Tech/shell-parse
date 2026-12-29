@@ -404,9 +404,11 @@ const isPlainDefault = (p: Node) => {
 // `${VAR:-d}` / `${VAR-d}` where the walk knows VAR (assigned, passed in vars, or a known argument): its value, else
 // the default. `${VAR:?message}` / `${VAR?message}` is the value too, or ends the shell.
 // A name the walk never saw may be set in the real environment, so it stays DYN.
+// Marks, under an env key no shell name can spell, a name set only on a path that may not have run.
+export const MAYBE = '\0maybe:'
 const withDefault = (w: W, ctx: Ctx, p: Node, name: string): Val | undefined => {
   const exp = one(p, 'Exp')
-  const known = isPlainDefault(p) ? heldBy(ctx, name) : DYN
+  const known = isPlainDefault(p) && !ctx.scope.env.has(MAYBE + name) ? heldBy(ctx, name) : DYN
   const op = rawOp(exp)
   const colon = op.startsWith(':')
   // An argument that reads as empty may be unset, which only the colon forms treat alike.

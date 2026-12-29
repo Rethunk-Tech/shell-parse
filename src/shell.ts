@@ -100,6 +100,7 @@ import {
   declaredWord,
   homeOf,
   literalOf,
+  MAYBE,
   peel,
   range,
   redirect,
@@ -133,6 +134,35 @@ const POSITIONAL_WORD =
   /^(?<q>"?)\$(?:(?<bare>[1-9])|\{(?<n>[1-9])(?::-(?<or>[a-zA-Z0-9_./-]*))?\})\k<q>$/u
 const LITERAL_WORD = /^[a-zA-Z0-9_./-]+$/u
 
+// A name set only on a path that may not have run keeps its value, but a default for it can no longer be settled.
+const markMaybe = (to: Scope, name: string) => {
+  if (!name.startsWith('\0')) {
+    to.env.set(MAYBE + name, '')
+  }
+}
+// Which of two definitions of an alias stands is the run's to say.
+const forgetAliases = (to: Scope, after: Scope) => {
+  for (const [k, v] of to.aliases) {
+    if (after.aliases.has(k) && after.aliases.get(k) !== v) {
+      to.aliases.set(k, DYN)
+    }
+  }
+}
+const forgetArrays = (to: Scope, after: Scope, keepFresh: boolean) => {
+  for (const keys of [to.arrays?.keys() ?? [], after.arrays?.keys() ?? []]) {
+    for (const k of keys) {
+      const now = JSON.stringify(peek(to.arrays ?? new Map<string, string[]>(), k))
+      const was = JSON.stringify(peek(after.arrays ?? new Map<string, string[]>(), k))
+      const changed =
+        (now !== was || touchedName('arrays', k)) &&
+        JSON.stringify(to.arrays?.get(k)) !== JSON.stringify(after.arrays?.get(k))
+      if (changed && !(keepFresh && !after.arrays?.has(k))) {
+        to.arrays?.delete(k)
+        to.env.set(k, DYN)
+      }
+    }
+  }
+}
 // What a body that may have run (or run again) changed is unknown afterwards.
 // A name the body set that nothing held before (`cd d && S=/t; rm $S`) keeps its value for a body that may not
 // have run, read as its author wrote it; in a loop it is what the next pass starts with, so it is unknown.
@@ -149,26 +179,58 @@ const forgetChanged = (to: Scope, after: Scope, keepFresh: boolean) => {
         !(keepFresh && !after.env.has(k))
       ) {
         to.env.set(k, DYN)
+      } else if (keepFresh && !after.env.has(k) && to.env.has(k)) {
+        markMaybe(to, k)
       }
     }
   }
-  for (const keys of [to.arrays?.keys() ?? [], after.arrays?.keys() ?? []]) {
-    for (const k of keys) {
-      const now = JSON.stringify(peek(to.arrays ?? new Map<string, string[]>(), k))
-      const was = JSON.stringify(peek(after.arrays ?? new Map<string, string[]>(), k))
-      const changed =
-        (now !== was || touchedName('arrays', k)) &&
-        JSON.stringify(to.arrays?.get(k)) !== JSON.stringify(after.arrays?.get(k))
-      if (changed && !(keepFresh && !after.arrays?.has(k))) {
-        to.arrays?.delete(k)
-        to.env.set(k, DYN)
-      }
-    }
-  }
+  forgetAliases(to, after)
+  forgetArrays(to, after, keepFresh)
   if (to.cwd !== after.cwd) {
     to.cwd = undefined
   }
   if (to.positional !== after.positional) {
+    to.positional = undefined
+  }
+}
+const joinEnv = (to: Scope, other: Scope) => {
+  for (const k of new Set([...to.env.keys(), ...other.env.keys()])) {
+    const mine = to.env.get(k)
+    const theirs = other.env.get(k)
+    if (mine === theirs) {
+      continue
+    }
+    if (mine === undefined || theirs === undefined) {
+      to.env.set(k, mine ?? theirs ?? DYN)
+      markMaybe(to, k)
+    } else {
+      to.env.set(k, DYN)
+    }
+  }
+  for (const k of new Set([...(to.arrays?.keys() ?? []), ...(other.arrays?.keys() ?? [])])) {
+    if (JSON.stringify(to.arrays?.get(k)) !== JSON.stringify(other.arrays?.get(k))) {
+      to.arrays?.delete(k)
+      to.env.set(k, DYN)
+    }
+  }
+}
+// Merges the scope another branch ended in into this one: what differs is one of the two, so unknown, and a name
+// only one of them holds keeps its value.
+const join = (to: Scope, other: Scope) => {
+  joinEnv(to, other)
+  for (const [k, v] of other.aliases) {
+    to.aliases.set(k, to.aliases.has(k) && to.aliases.get(k) !== v ? DYN : v)
+  }
+  for (const [k, v] of other.funcs) {
+    if (!to.funcs.has(k)) {
+      to.funcs.set(k, v)
+    }
+  }
+  for (const k of other.exported) {
+    to.exported.add(k)
+  }
+  to.cwd = to.cwd === other.cwd ? to.cwd : undefined
+  if (JSON.stringify(to.positional) !== JSON.stringify(other.positional)) {
     to.positional = undefined
   }
 }
@@ -249,9 +311,12 @@ function* andOr(w: W, ctx: Ctx, cmd: Node): Walking<First> {
   const between = recorded(w.script)
   const right = one(cmd, 'Y')
   if (opName(cmd) === '||') {
+    const left = cloneScope(ctx.scope)
     yield* failed(ctx, [before, cloneScope(ctx.scope)], right, function* (c) {
       yield* side(c, right)
     })
+    // The right side ran only where the left failed: what both set is one of the two.
+    forgetChanged(ctx.scope, left, true)
   } else {
     yield* side(ctx, right)
   }
@@ -499,15 +564,20 @@ function* ifClause(w: W, ctx: Ctx, n: Node | undefined): Walking {
       result === undefined ? maybe(w, c, () => run(c)) : run(c)
     // The branch taken when the condition failed: else, or then under `!`.
     const negated = cond.length === 1 && cond[0]?.Negated === true
-    const taken = (fails: boolean, last: Node | undefined, run: (c: Ctx) => Walking) =>
-      fails ? failed(ctx, [before, tested], last, (c) => branch(c, run)) : branch(ctx, run)
+    const taken = (at: Ctx, fails: boolean, last: Node | undefined, run: (c: Ctx) => Walking) =>
+      fails ? failed(at, [before, tested], last, (c) => branch(c, run)) : branch(at, run)
     if (result !== false) {
       const then = many(n, 'Then')
-      yield* taken(negated, then.at(-1), (c) => stmtsIn(w, c, then))
+      yield* taken(ctx, negated, then.at(-1), (c) => stmtsIn(w, c, then))
     }
     const other = one(n, 'Else')
     if (result !== true && other) {
-      yield* taken(!negated, many(other, 'Then').at(-1), (c) => ifClause(w, c, other))
+      // Where both may run, else starts from what the condition left, not from what then set.
+      const alt = result === undefined ? { ...ctx, scope: cloneScope(tested) } : ctx
+      yield* taken(alt, !negated, many(other, 'Then').at(-1), (c) => ifClause(w, c, other))
+      if (alt !== ctx) {
+        join(ctx.scope, alt.scope)
+      }
     }
   }
 } // A loop over written-out words runs its body once per word; otherwise the variable is only known at run.
@@ -559,6 +629,32 @@ function* forClause(w: W, ctx: Ctx, cmd: Node): Walking {
     yield* unrolled(ctx)
   } else {
     yield* maybe(w, ctx, () => loopPass(w, ctx, unrolled))
+  }
+}
+function* caseArms(
+  w: W,
+  ctx: Ctx,
+  {
+    items,
+    reached,
+    sure,
+    apart,
+  }: { items: Node[]; reached: boolean[]; sure: boolean; apart: boolean },
+): Walking {
+  const entry = apart ? cloneScope(ctx.scope) : undefined
+  let walked = false
+  for (const [i, item] of items.entries()) {
+    anyIn(w, ctx, item.Patterns)
+    if (!reached[i]) {
+      continue
+    }
+    const at = entry && walked ? { ...ctx, scope: cloneScope(entry) } : ctx
+    walked = true
+    const run = () => stmtsIn(w, at, many(item, 'Stmts'))
+    yield* sure ? run() : maybe(w, at, run)
+    if (at !== ctx) {
+      join(ctx.scope, at.scope)
+    }
   }
 }
 function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
@@ -619,13 +715,8 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       if (reached.includes(false)) {
         notePruned(w, cmd)
       }
-      for (const [i, item] of items.entries()) {
-        anyIn(w, ctx, item.Patterns)
-        if (reached[i]) {
-          const run = () => stmtsIn(w, ctx, many(item, 'Stmts'))
-          yield* sure ? run() : maybe(w, ctx, run)
-        }
-      }
+      // Arms that end in `;;` exclude each other: each starts from the state the word left.
+      yield* caseArms(w, ctx, { items, reached, sure, apart: stops && !sure })
       break
     }
     case 'FuncDecl':

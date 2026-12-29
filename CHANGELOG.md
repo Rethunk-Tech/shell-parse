@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- A name set on both sides of `||`, or in one of `if`/`else` or separate `case` arms, is unknown after them; a later branch no longer sees what an earlier one set, and `${x:-d}` of a name set only on a path that may not have run is unknown.
 - A shell script named without a slash and not in the current directory is read from the first copy on `PATH`, under `fileCap`, instead of being reported unread or ignored.
 - `FileReader.show` may answer null for a committed file it cannot read, which leaves the script unread instead of reading the checked-out copy.
 - Python's `open(path, errors="replace")` with no write mode is a read, as it already was with `encoding=`.
