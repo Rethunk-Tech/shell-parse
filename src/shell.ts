@@ -1091,7 +1091,8 @@ const noteTrap = (
 // A handler runs later than its trap line, with what the shell holds by then: it is read again with the state the
 // shell ends in, and listed again where that changes its calls.
 function* lateTraps(w: W): Walking {
-  for (const { ctx, listed, run } of w.traps ?? []) {
+  // A copy: a handler that sets its own trap again would be read for ever.
+  for (const { ctx, listed, run } of [...(w.traps ?? [])]) {
     const from = w.out.calls.length
     yield* run({ ...ctx, scope: cloneScope(ctx.scope) })
     if (shown(w.out.calls.slice(from)) === listed) {
