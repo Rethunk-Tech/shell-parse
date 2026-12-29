@@ -492,6 +492,8 @@ const rereads = (w: W, key: string, file: Node | undefined) =>
 // Set in a scope where `shopt -s nocasematch` may be on: a pattern that differs only in case then matches.
 const NOCASE = '\0nocasematch'
 const sameFolded = (a: string, b: string) => a !== b && a.toLowerCase() === b.toLowerCase()
+const foldsCase = (ctx: Ctx, cmd: Node, value: string, target: string) =>
+  cmd.Type === 'TestClause' && ctx.scope.env.has(NOCASE) && sameFolded(value, target)
 const positionalValue = (ctx: Ctx, n: Node | undefined) => {
   const m = n && POSITIONAL_WORD.exec(range(ctx, n).raw)?.groups
   if (!(m && ctx.scope.positional)) {
@@ -547,6 +549,9 @@ const condition = (w: W, ctx: Ctx, stmts: Node[]) => {
   const value = positionalValue(ctx, left)
   const target = literalWord(ctx, right)
   if (value === undefined || target === undefined || !['=', '==', '!='].includes(op ?? '')) {
+    return
+  }
+  if (cmd && foldsCase(ctx, cmd, value, target)) {
     return
   }
   return op === '!=' ? value !== target : value === target
@@ -1214,6 +1219,12 @@ function* askFor(w: W, ctx: Ctx, key: string): Walking {
 const PASSES_STDIN = new Set(['ssh', 'flock', 'script', 'su', 'runuser', 'sg'])
 const handedOn = (passes: boolean, { stdin }: Ctx, input: Redirect | undefined) =>
   passes ? { stdin, input } : undefined
+// What a child's command line gives its state.
+const childState = (scope: Scope, { args }: { args?: Word[] | undefined }) => {
+  if (args?.some((a, i) => a.value === 'nocasematch' && args[i - 1]?.value === '-O')) {
+    scope.env.set(NOCASE, '')
+  }
+}
 function* nest(
   w: W,
   ctx: Ctx,
@@ -1283,6 +1294,7 @@ function* nest(
     args,
     shell: [...w.chain, key].map((t) => textId(w, t)).join(' '),
   })
+  childState(scope, { args })
   if (params) {
     scope.positional = params.positional
     if (params.zero !== undefined) {

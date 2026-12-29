@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Under `nocasematch` (`shopt` or `bash -O`), a known word that differs only in case no longer rules a branch out.
 - `cd` and `pushd` to an unquoted glob leave the directory unknown; `env -C/a` and `env -iC /a` change it, and a later `-C` replaces an earlier one.
 - A `for` over written-out words whose body may `break`, `continue` outward or `return` no longer reports the last word as certain.
 - A name set on both sides of `||`, or in one of `if`/`else` or separate `case` arms, is unknown after them; a later branch no longer sees what an earlier one set, and `${x:-d}` of a name set only on a path that may not have run is unknown.

@@ -46,6 +46,8 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   ['env -C/a p1', ['/a$ p1'], ['/a$ p1']],
   ['env -iC /a p1', ['/a$ p1'], ['/a$ p1']],
   ['env -C /a -C b p1', ['/s/b$ p1'], ['/s/b$ p1']],
+  ['shopt -s nocasematch; set -- a; if [[ $1 == A ]]; then p1; else p2; fi', ['p1'], ['p1', 'p2']],
+  ["bash -O nocasematch -c 'case a in A) p1;; *) p2;; esac'", ['p1'], ['p1', 'p2']],
   ['echo ok && p1 a', ['p1 a'], ['p1 a']],
   ['for i in a b; do p1 $i; done', ['p1 a', 'p1 b'], ['p1 a', 'p1 b']],
   ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
