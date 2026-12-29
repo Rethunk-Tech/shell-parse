@@ -88,7 +88,7 @@ export const PROGRAM_MARK = `${DYN}\u0001`
 // $!, the PID of a job this command started.
 export const LAST_JOB = '\u0001!'
 
-// shfmt before 3.13 emits operators as mvdan/sh token codes, later versions as their source text; both
+// shfmt before 3.14 emits operators as mvdan/sh token codes, later versions as their source text; both
 // decode to the text. An unknown code or text decodes to '' (fail closed).
 const CODE_OPS = new Map<number, string>([
   [10, '&&'],
