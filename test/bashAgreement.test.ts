@@ -64,6 +64,13 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
   ["f() { : $(($1)); }; f 'a[$(p1)0]'", ['p1'], ['p1']],
   ['let x=a[\\$\\(p1\\)]', ['p1'], ['p1']],
   ["x='a[$(p1)0]'; printf -v 'a[x]' y", ['p1'], ['p1']],
+  ['x=p1; read x[0] <<< p2; $x', ['p2'], ['?']],
+  ["shopt -s xpg_echo; echo 'p1\\np2 a' | bash", ['p1', 'p2 a'], ['p1', 'p2 a']],
+  ['shopt -s expand_aliases\nBASH_ALIASES[a]=p1\na z', ['p1 z'], ['p1 z']],
+  ['BASH_CMDS[q]=/bin/p1; q z', ['p1 z'], ['/bin/p1 z']],
+  ['x=p1; shopt -s lastpipe; echo p2 | read x; $x', ['p2'], ['?']],
+  ['x=p1; set -o posix; x=p2 :; $x', ['p2'], ['p2']],
+  ['time -- FOO=1 p1', ['p1'], ['p1']],
   ['echo ok && p1 a', ['p1 a'], ['p1 a']],
   ['for i in a b; do p1 $i; done', ['p1 a', 'p1 b'], ['p1 a', 'p1 b']],
   ['if [ -n "$x" ]; then p1; else p2; fi', ['p2'], ['p1', 'p2']],
@@ -99,8 +106,10 @@ const listed = async (command: string) => {
 }
 // Whether a listed line stands for what bash ran: each `?` for any text.
 const covers = (line: string, ran: string) => {
-  const open = line.startsWith('?$ ')
-  const pattern = (open ? line.slice(3) : line).split('?').map(escaped).join('.*')
+  // The stub logs a program run by path under its name.
+  const named = line.replace(/^\/bin\//u, '')
+  const open = named.startsWith('?$ ')
+  const pattern = (open ? named.slice(3) : named).split('?').map(escaped).join('.*')
   // An unknown program may be any call.
   return (
     line === 'unread' ||

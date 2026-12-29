@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- `read x[0]`, `xpg_echo`, `lastpipe`, `set -o posix`, `BASH_ALIASES`, `BASH_CMDS` and `time -- A=1 cmd` are read as bash reads them.
 - Code that arithmetic reaches through `${!x}`, a chain of names, a positional parameter, an escape, `declare -i`, `read` or a `printf -v` subscript is listed.
 - The commands of `jobs -x`, `compgen -C` and `compgen -W` are listed.
 - An unquoted expansion taken as a wrapper's option value or duration (`timeout $T 5 cmd`) leaves the program unknown: empty, it shifts the words.

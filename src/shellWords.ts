@@ -788,6 +788,15 @@ export const assignsOf = (w: W, ctx: Ctx, nodes: Node[], inOrder = false) => {
 
 export const ZSH_PREFIXES = new Set(['noglob', 'nocorrect'])
 const DASHES = /^--?$/u
+const pastAssigns = (words: Word[], from: number, assigns: Map<string, string>) => {
+  let i = from
+  for (let a = ASSIGN_WORD.exec(words[i]?.text ?? ''); a && i + 1 < words.length; ) {
+    assigns.set(a.groups?.name ?? '', a.groups?.value ?? DYN)
+    i += 1
+    a = ASSIGN_WORD.exec(words[i]?.text ?? '')
+  }
+  return i
+}
 export const peel = (words: Word[]) => {
   const wrappers: Wrapper[] = []
   const assigns = new Map<string, string>()
@@ -800,7 +809,8 @@ export const peel = (words: Word[]) => {
       if (prefix) {
         wrappers.push({ name, words: words.slice(i, i + 1) })
       }
-      i += 1
+      // `time -- A=1 cmd`: the words after it still assign.
+      i = prefix ? i + 1 : pastAssigns(words, i + 1, assigns)
       continue
     }
     const spec = WRAPPERS.get(name)

@@ -1,6 +1,7 @@
 // A Bash command as shfmt (mvdan/sh) parses it, read as the calls a shell would run.
 // It spawns nothing: the caller runs `shfmt --to-json` and passes each parse in.
 // biome-ignore lint/style/noExcessiveLinesPerFile: Branch evaluation belongs with the walk.
+import { ansiC } from './ansi.ts'
 import { callFunction, textId } from './callWalk.ts'
 import { containerRun } from './containers.ts'
 import { closeUnwritten, forgetSince, type Recorded, recorded, recordFileOps } from './fileOps.ts'
@@ -458,20 +459,27 @@ function* pipeline(w: W, ctx: Ctx, cmd: Node): Walking {
   const id = w.out.pipes
   w.out.pipes += 1
   let feed: Piece | undefined
-  for (const [stage, s] of pipelineStages(cmd).entries()) {
+  const stages = pipelineStages(cmd)
+  for (const [stage, s] of stages.entries()) {
     const pipes = [...ctx.pipes, { id, stage }]
     const before = w.out.calls.length
     // A later stage reads its pipe, not the stdin of a compound around the pipeline.
     const input = stage > 0 ? undefined : ctx.input
-    const call = yield* stmt(
-      w,
-      { ...ctx, scope: cloneScope(ctx.scope), pipes, stdin: feed, input },
-      s,
-    )
+    const scope = cloneScope(ctx.scope)
+    const call = yield* stmt(w, { ...ctx, scope, pipes, stdin: feed, input }, s)
+    // Under lastpipe the last stage runs in this shell, when job control is off.
+    if (stage === stages.length - 1 && ctx.scope.env.has(LASTPIPE)) {
+      forgetChanged(ctx.scope, scope, false)
+    }
     // A compound stage (`(echo x) | sh`) returns no call: what its calls print is what it writes on.
-    feed = feedOf(call, w.out.calls.slice(before))
+    feed = echoed(ctx, call, feedOf(call, w.out.calls.slice(before)))
   }
 }
+// Under xpg_echo, echo reads backslash escapes with no -e.
+const echoed = (ctx: Ctx, call: Call | undefined, feed: Piece | undefined): Piece | undefined =>
+  feed && call?.name === 'echo' && ctx.scope.env.has(XPG_ECHO)
+    ? { text: ansiC(feed.text, 'b'), base: undefined }
+    : feed
 // The if and case statements of a walk where a known positional ruled a branch out.
 const prunedIn = new WeakMap<W, WeakSet<Node>>()
 const notePruned = (w: W, n: Node) => {
@@ -493,6 +501,23 @@ const rereads = (w: W, key: string, file: Node | undefined) =>
   prunedWithin(w, many(file, 'Stmts'))
 // Set in a scope where `shopt -s nocasematch` may be on: a pattern that differs only in case then matches.
 const NOCASE = '\0nocasematch'
+// The other options that change what a later command reads as, noted the same way.
+const XPG_ECHO = '\0xpg_echo'
+const LASTPIPE = '\0lastpipe'
+const POSIX = '\0posix'
+const SHOPTS = new Map([
+  ['nocasematch', NOCASE],
+  ['xpg_echo', XPG_ECHO],
+  ['lastpipe', LASTPIPE],
+])
+const noteShopts = (ctx: Ctx, args: Word[]) => {
+  for (const { value } of args) {
+    const mark = SHOPTS.get(value ?? '')
+    if (mark !== undefined) {
+      ctx.scope.env.set(mark, '')
+    }
+  }
+}
 const sameFolded = (a: string, b: string) => a !== b && a.toLowerCase() === b.toLowerCase()
 const foldsCase = (ctx: Ctx, cmd: Node, value: string, target: string) =>
   cmd.Type === 'TestClause' && ctx.scope.env.has(NOCASE) && sameFolded(value, target)
@@ -851,6 +876,30 @@ const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): und
     callOf(ctx, { argv: [], wrappers: [], tools: w.script.tools }, assigns, range(ctx, n)),
   )
 }
+const SPECIAL_BUILTINS = new Set(
+  ': . break continue eval exec exit export readonly return set shift source times trap unset'.split(
+    ' ',
+  ),
+)
+// Under posix mode the assignments before a special builtin stay.
+const keepSpecial = (ctx: Ctx, call: Call, assigns: Map<string, string>) => {
+  if (ctx.scope.env.has(POSIX) && SPECIAL_BUILTINS.has(call.name)) {
+    for (const [k, v] of assigns) {
+      ctx.scope.env.set(k, v)
+    }
+  }
+}
+// `BASH_ALIASES[a]=x` defines an alias, and `BASH_CMDS[q]=path` hashes a name, as `alias` and `hash -p` do.
+const TABLES = new Set(['BASH_ALIASES', 'BASH_CMDS'])
+const tableAssigns = (w: W, ctx: Ctx, cmd: Node) => {
+  for (const a of many(cmd, 'Assigns')) {
+    const key = one(a, 'Index')
+    const value = one(a, 'Value')
+    if (TABLES.has(str(one(a, 'Name'), 'Value') ?? '') && key && value) {
+      ctx.scope.aliases.set(word(w, ctx, key).text, word(w, ctx, value).text)
+    }
+  }
+}
 // An assignment with no command. HOME comes in exported, so a child shell reads what it is set to here.
 const bindBare = (w: W, ctx: Ctx, cmd: Node, assigns: Map<string, string>) => {
   bindNames(w, ctx, cmd, assigns)
@@ -887,6 +936,7 @@ function* bound({ scope }: Ctx, assigns: Map<string, string>, run: () => Walking
 function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | undefined> {
   const assigns = assignsOf(w, ctx, many(cmd, 'Assigns'), many(cmd, 'Args').length === 0)
   const words = many(cmd, 'Args').flatMap((a) => fieldsOf(word(w, ctx, a)))
+  tableAssigns(w, ctx, cmd)
   if (words.length === 0) {
     bindBare(w, ctx, cmd, assigns)
     return listAssigns(w, ctx, cmd, assigns)
@@ -911,6 +961,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   noteStdin(call, input)
   noteFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
+  keepSpecial(ctx, call, assigns)
   holdRead(ctx, call, input)
   defineAliases(ctx.scope, call)
   const run = scriptRun(w, call, own, ctx)
@@ -1038,8 +1089,9 @@ const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
     forget(ctx, call.name === 'read' ? 'REPLY' : 'MAPFILE')
   }
   for (const { value } of targets) {
-    if (value !== undefined && NAME.test(value)) {
-      forget(ctx, value)
+    const name = value?.replace(SUBSCRIPT, '')
+    if (name !== undefined && NAME.test(name)) {
+      forget(ctx, name)
     }
   }
 }
@@ -1106,14 +1158,31 @@ const changeDir = (w: W, ctx: Ctx, call: Call, args: Word[]) => {
   // An assigned PWD is overwritten, so it reads from cwd again.
   scope.env.delete('PWD')
 }
+const setBuiltin = (ctx: Ctx, args: Word[]) => {
+  const values = args.map((a) => a.value)
+  ctx.scope.allexport = setsOption(values, 'a', 'allexport') ?? ctx.scope.allexport
+  ctx.scope.noclobber = setsOption(values, 'C', 'noclobber') ?? ctx.scope.noclobber
+  if (values.includes('posix')) {
+    ctx.scope.env.set(POSIX, '')
+  }
+  if (args[0]?.value === '--') {
+    // `set -- $x` with a known x sets the positional parameters to its words.
+    const rest = args.slice(1)
+    ctx.scope.positional = rest.every((a) => a.value !== undefined && !unquotedGlob(a))
+      ? rest.map((a) => a.value as string)
+      : undefined
+  } else if (changesPositionals(args)) {
+    ctx.scope.positional = undefined
+  }
+}
+// Under env, sudo and the like the word is a program in a child process, which changes nothing here.
+const forked = ({ wrappers }: Call) =>
+  wrappers.some(({ name }) => name !== 'command' && name !== 'builtin' && !ZSH_PREFIXES.has(name))
 // What cd, read and unset change for the rest of the command.
 const builtin = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
   evaluatedNames(w, ctx, call)
-  // Under env, sudo and the like the word is a program in a child process, which changes nothing here.
-  const forks = (name: string) =>
-    name !== 'command' && name !== 'builtin' && !ZSH_PREFIXES.has(name)
-  if (call.wrappers.some((x) => forks(x.name))) {
+  if (forked(call)) {
     return
   }
   if (call.name === 'cd' || call.name === 'pushd' || call.name === 'popd') {
@@ -1122,21 +1191,10 @@ const builtin = (w: W, ctx: Ctx, call: Call) => {
     forgetAssigned(ctx, call, args)
   } else if (DECLARES.has(call.name)) {
     declareCall(w, ctx, call.name, args)
-  } else if (call.name === 'shopt' && args.some((v) => v.value === 'nocasematch')) {
-    ctx.scope.env.set(NOCASE, '')
+  } else if (call.name === 'shopt') {
+    noteShopts(ctx, args)
   } else if (call.name === 'set') {
-    const values = args.map((a) => a.value)
-    ctx.scope.allexport = setsOption(values, 'a', 'allexport') ?? ctx.scope.allexport
-    ctx.scope.noclobber = setsOption(values, 'C', 'noclobber') ?? ctx.scope.noclobber
-    if (args[0]?.value === '--') {
-      // `set -- $x` with a known x sets the positional parameters to its words.
-      const rest = args.slice(1)
-      ctx.scope.positional = rest.every((a) => a.value !== undefined && !unquotedGlob(a))
-        ? rest.map((a) => a.value as string)
-        : undefined
-    } else if (changesPositionals(args)) {
-      ctx.scope.positional = undefined
-    }
+    setBuiltin(ctx, args)
   } else if (call.name === 'shift') {
     ctx.scope.positional = shifted(ctx.scope.positional, args)
   } else if (call.name === 'unset') {
