@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- The commands of `jobs -x`, `compgen -C` and `compgen -W` are listed.
 - An unquoted expansion taken as a wrapper's option value or duration (`timeout $T 5 cmd`) leaves the program unknown: empty, it shifts the words.
 - Under `nocasematch` (`shopt` or `bash -O`), a known word that differs only in case no longer rules a branch out.
 - `cd` and `pushd` to an unquoted glob leave the directory unknown; `env -C/a` and `env -iC /a` change it, and a later `-C` replaces an earlier one.

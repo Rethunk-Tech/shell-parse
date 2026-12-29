@@ -737,6 +737,13 @@ export const runnerPieces = (call: Call): Piece[] => {
     if (handler && handler.value !== '-' && signals.length > 0) {
       pieces.push(handler.script)
     }
+  } else if (call.name === 'jobs' && values[0] === '-x') {
+    pieces.push(handedRaw(args.slice(1)))
+  } else if (call.name === 'compgen') {
+    // -C runs a command with words of bash's own after it; -W's words are expanded, which `evaluatedNames` reads.
+    pieces.push(
+      ...optionValue(args, new Set(['-C'])).map((p) => ({ ...p, text: `${p.text} ${DYN}` })),
+    )
   } else if (call.name === 'flock') {
     pieces.push(...optionValue(args, new Set(['-c', '--command'])))
   } else if (call.name === 'script') {

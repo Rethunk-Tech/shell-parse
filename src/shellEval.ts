@@ -234,6 +234,9 @@ export const readTargets = (name: string, args: Word[]) => {
   return out
 }
 const nameOperands = (call: Call, args: Word[]) => {
+  if (call.name === 'compgen') {
+    return args.filter((_, i) => args[i - 1]?.value === '-W')
+  }
   if (call.name === 'printf') {
     return printfTarget(args)
   }
