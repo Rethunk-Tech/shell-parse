@@ -758,6 +758,7 @@ export const runnerPieces = (call: Call): Piece[] => {
   return pieces.filter((p) => p.text.trim() !== '')
 }
 // `env -C dir cmd` and `env --chdir=dir cmd` run cmd in dir.
+const CHDIR_CLUSTER = /^-[iv0]*C(?<dir>.*)$/su
 const CHDIR_ATTACHED = /^(?<name>--[a-zA-Z][a-z-]*)=(?<dir>.*)$/su
 const isChdir = (v: string) => longOptName(v, ENV_LONGS) === '--chdir'
 export const wrapperCwd = (wrappers: Wrapper[], cwd: string | undefined) => {
@@ -766,14 +767,17 @@ export const wrapperCwd = (wrappers: Wrapper[], cwd: string | undefined) => {
     if (name !== 'env') {
       continue
     }
+    // One env changes directory once, to its last -C.
+    const base = at
     for (const [i, w] of words.entries()) {
       const v = w.value ?? ''
-      const spaced = v === '-C' || (!v.includes('=') && isChdir(v))
+      const short = CHDIR_CLUSTER.exec(v)?.groups?.dir
+      const spaced = short === '' || (!v.includes('=') && isChdir(v))
       const attached = CHDIR_ATTACHED.exec(v)?.groups
       const attachedChdir = attached?.name !== undefined && isChdir(attached.name)
-      const dir = spaced ? words[i + 1]?.value : attached?.dir
-      if (i > 0 && (spaced || attachedChdir)) {
-        at = dir === undefined || dir === '-' ? undefined : joinPath(at, dir)
+      const dir = spaced ? words[i + 1]?.value : (short ?? attached?.dir)
+      if (i > 0 && (spaced || short !== undefined || attachedChdir)) {
+        at = dir === undefined || dir === '-' ? undefined : joinPath(base, dir)
       }
     }
   }

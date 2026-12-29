@@ -304,3 +304,7 @@ export type WalkOptions = {
 const DESCRIPTOR = /^(?:\d+-?|-)$/u
 export const writesRedirect = (r: Redirect) =>
   r.op.includes('>') && !(r.op === '>&' && DESCRIPTOR.test(r.target?.value ?? ''))
+
+const QUOTED_PART = /\\.|'[^']*'|"(?:\\.|[^"\\])*"/gsu
+/** A word's source without its quoted and escaped parts: what bash still expands, splits and globs. */
+export const unquotedPart = (raw: string) => raw.replace(QUOTED_PART, '')

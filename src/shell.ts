@@ -75,6 +75,7 @@ import {
   type ShellEnv,
   str,
   type ToolRule,
+  unquotedPart,
   type WalkOptions,
   type Word,
   walkNodes,
@@ -1069,6 +1070,7 @@ const unsetNames = (ctx: Ctx, args: Word[]) => {
     }
   }
 }
+const PATHNAME_GLOB = /[*?[]/u
 // Where cd, pushd and popd leave the shell, with the $PWD and $OLDPWD that follow.
 const changeDir = (w: W, ctx: Ctx, call: Call, args: Word[]) => {
   const { scope } = ctx
@@ -1080,7 +1082,9 @@ const changeDir = (w: W, ctx: Ctx, call: Call, args: Word[]) => {
     to = call.assigns.get('HOME') ?? homeOf(w, ctx)
   }
   const from = scope.cwd
-  scope.cwd = call.name === 'popd' || to?.includes(DYN) ? undefined : cdTo(scope, call.assigns, to)
+  const globbed = target !== undefined && PATHNAME_GLOB.test(unquotedPart(target.raw))
+  scope.cwd =
+    call.name === 'popd' || to?.includes(DYN) || globbed ? undefined : cdTo(scope, call.assigns, to)
   scope.env.set('OLDPWD', from ?? DYN)
   // An assigned PWD is overwritten, so it reads from cwd again.
   scope.env.delete('PWD')
