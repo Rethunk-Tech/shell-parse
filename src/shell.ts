@@ -994,6 +994,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
         runs,
         args: scriptArgs(call),
         params: SHELLS.has(call.name) && script.file === undefined ? shellParams(call) : undefined,
+        unset: envDropped(ctx, call),
         cwd: pieceCwd(call.cwd, script),
         fed: handedOn(SHELLS.has(call.name) && dashC, ctx, input),
         assigns: here ? undefined : assigns,
@@ -1024,6 +1025,24 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   return call
 }
 
+const ENV_UNSET = /^(?:-[iv0]*u|--unset=)(?<name>\w*)$/u
+const ENV_EMPTY = /^(?:-|-[v0]*i[iv0]*|--ignore-environment)$/u
+const NAMES_WRITTEN = /\$\{?([A-Za-z_]\w*)/gu
+// The names `env -u NAME` and `env -i` (every name the script's text reads) keep from the command they run.
+const envDropped = (ctx: Ctx, call: Call) =>
+  call.wrappers
+    .filter((x) => x.name === 'env')
+    .flatMap(({ words }) =>
+      words.flatMap((x, i) => {
+        const v = x.value ?? ''
+        if (i > 0 && ENV_EMPTY.test(v)) {
+          return [...ctx.src.text.matchAll(NAMES_WRITTEN)].map((m) => m[1] ?? '')
+        }
+        const name = ENV_UNSET.exec(v)?.groups?.name
+        const given = name === '' ? words[i + 1]?.value : name
+        return given === undefined ? [] : [given]
+      }),
+    )
 // A container's shell starts with none of this one's names.
 const containerScope = (cwd: string | undefined): Scope => ({
   env: trackedMap('env', [['HOME', DYN]]),
@@ -1290,7 +1309,24 @@ const PASSES_STDIN = new Set(['ssh', 'flock', 'script', 'su', 'runuser', 'sg'])
 const handedOn = (passes: boolean, { stdin }: Ctx, input: Redirect | undefined) =>
   passes ? { stdin, input } : undefined
 // What a child's command line gives its state.
-const childState = (scope: Scope, { args }: { args?: Word[] | undefined }) => {
+// A dropped name is set to nothing: one the walk does not hold reads as inherited.
+const childState = (
+  scope: Scope,
+  {
+    args,
+    unset = [],
+    assigns,
+  }: {
+    args?: Word[] | undefined
+    unset?: string[] | undefined
+    assigns?: Map<string, string> | undefined
+  },
+) => {
+  for (const name of unset) {
+    if (!assigns?.has(name)) {
+      scope.env.set(name, '')
+    }
+  }
   if (args?.some((a, i) => a.value === 'nocasematch' && args[i - 1]?.value === '-O')) {
     scope.env.set(NOCASE, '')
   }
@@ -1307,6 +1343,7 @@ function* nest(
     args,
     params,
     assigns,
+    unset,
     cwd = ctx.scope.cwd,
     fed,
   }: {
@@ -1320,6 +1357,8 @@ function* nest(
     params?: ReturnType<typeof shellParams> | undefined
     // The call's prefix assignments: they reach the child process, unexported names in the parent do not.
     assigns?: Map<string, string>
+    // The names `env -u` or `env -i` keeps from the child.
+    unset?: string[] | undefined
     // null: the directory is unknown (a computed `gate -C`), where undefined takes this shell's.
     cwd?: string | undefined | null
     // The stdin the text's commands read: the call's own, unless the text itself came from it.
@@ -1364,7 +1403,7 @@ function* nest(
     args,
     shell: [...w.chain, key].map((t) => textId(w, t)).join(' '),
   })
-  childState(scope, { args })
+  childState(scope, { args, unset, assigns })
   if (params) {
     scope.positional = params.positional
     if (params.zero !== undefined) {

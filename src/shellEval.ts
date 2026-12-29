@@ -99,9 +99,23 @@ export const rewritten = (w: W, ctx: Ctx, names: Iterable<string>) => {
       w.nest(ctx, value)
     }
     const changed = attr !== undefined && !unchanged(attr, value ?? DYN)
-    if (changed || ctx.scope.env.has(REF + name)) {
+    if (ctx.scope.env.get(REF + name) === '' && value !== undefined && !value.includes(DYN)) {
+      ctx.scope.env.set(REF + name, value)
+      forget(ctx, name)
+    } else if (changed || ctx.scope.env.has(REF + name)) {
       forget(ctx, name)
     }
+  }
+}
+// The target as the shell holds it; with none yet, the next value assigned names it.
+const declareRef = (ctx: Ctx, name: string, target: string | undefined) => {
+  const held = target === undefined ? '' : (ctx.scope.env.get(name) ?? target)
+  if (held.includes(DYN)) {
+    forgetAll(ctx)
+  }
+  ctx.scope.env.set(REF + name, held.replace(SUBSCRIPT, ''))
+  if (target !== undefined) {
+    forget(ctx, name)
   }
 }
 // What a declaration's -n, -i, -l and -u flags make of the names it declares; `targets` holds what each is given.
@@ -114,9 +128,8 @@ export const declaredAttributes = (
   const letters = flags.filter((f) => f.startsWith('-')).join('')
   const attr = letters.replace(/[^ilru]/gu, '')
   for (const [name, target] of targets) {
-    if (letters.includes('n') && target !== undefined) {
-      ctx.scope.env.set(REF + name, target.replace(SUBSCRIPT, ''))
-      forget(ctx, name)
+    if (letters.includes('n')) {
+      declareRef(ctx, name, target)
     } else if (attr) {
       ctx.scope.env.set(ATTR + name, attr)
       if (target !== undefined) {
