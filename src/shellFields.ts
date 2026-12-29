@@ -103,7 +103,11 @@ const rangeOf = (first: string, last: string) => {
   })
 }
 // The text's words, itself alone when it has no brace list; undefined past MAX_BRACE, found before the rest is built.
-const expanded = (text: string): string[] | undefined => {
+// One brace list is expanded per level, so a word of more lists than MAX_BRACE stops before it overflows the stack.
+const expanded = (text: string, depth = 0): string[] | undefined => {
+  if (depth > MAX_BRACE) {
+    return
+  }
   const group = braceGroup(text)
   if (!group) {
     return [text]
@@ -119,7 +123,7 @@ const expanded = (text: string): string[] | undefined => {
   const [head, tail] = [text.slice(0, group.open), text.slice(group.close + 1)]
   const out: string[] = []
   for (const o of options) {
-    const words = expanded(`${head}${o}${tail}`)
+    const words = expanded(`${head}${o}${tail}`, depth + 1)
     if (!words || out.length + words.length > MAX_BRACE) {
       return
     }

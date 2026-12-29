@@ -63,9 +63,39 @@ export const isStderrToStdout = (op: string, fd: string | undefined, target: str
 // Keys holding the statement lists inside a compound command (a block's, a loop's, a branch's).
 export const BODY_LISTS = ['Stmts', 'Cond', 'Then', 'Do']
 
-export const parseJson = (json: string) => {
+// Every reader of a tree recurses once or more per level, so a deeper one could overflow the stack or take the
+// walk minutes. The deepest real scripts stay under 50 levels.
+export const MAX_TREE_DEPTH = 1000
+const tooDeep = (root: unknown) => {
+  const todo: [unknown, number][] = [[root, 0]]
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    const [v, depth] = next
+    const at = isNode(v) ? depth + 1 : depth
+    if (at > MAX_TREE_DEPTH) {
+      return true
+    }
+    if (typeof v === 'object' && v !== null) {
+      for (const x of Object.values(v)) {
+        todo.push([x, at])
+      }
+    }
+  }
+  return false
+}
+const readFile = (json: string) => {
   const v = readJson(json)
   return isNode(v) && v.Type === 'File' ? v : undefined
+}
+/** Why `parseJson` refuses a tree shfmt did give, or undefined when it takes it or refuses it for another reason. */
+export const depthRefusal = (json: string) => {
+  const file = readFile(json)
+  return file && tooDeep(file)
+    ? `its syntax tree nests more than ${MAX_TREE_DEPTH} levels deep, too deep to read: split the chain or the nesting into separate commands or functions`
+    : undefined
+}
+export const parseJson = (json: string) => {
+  const file = readFile(json)
+  return file && !tooDeep(file) ? file : undefined
 }
 
 // The calls a walk records before it stops, and the Script.nested entry (always undefined) that says it stopped.

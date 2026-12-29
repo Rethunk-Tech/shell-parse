@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- `parseJson` refuses a syntax tree nested more than 1000 levels (`depthRefusal` says so), and a word of thousands of nested brace lists no longer overflows the stack.
 - A python `open()` whose path is joined with `+` or passed through `os.path.expanduser` is read as a read, not a write.
 - A script the command writes and runs by a path only the run knows is reported by `unreadScripts`.
 - A trap handler is also read with the values, directory and positionals its shell ends with; what a signal or `DEBUG` handler changes is unknown afterwards.

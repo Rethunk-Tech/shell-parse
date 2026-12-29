@@ -7,12 +7,22 @@ import { fdExec } from '../src/runners.ts'
 import { recipesOf, selectsWorkspace, workspacePatterns } from '../src/scriptFile.ts'
 import { commandsOf, completeAsync, scriptOf, scriptOfAsync } from '../src/shell.ts'
 import { gitVerb } from '../src/shellCall.ts'
-import { DYN, type Script } from '../src/shellNodes.ts'
+import { DYN, depthRefusal, parseJson, type Script } from '../src/shellNodes.ts'
 import { keptSize } from '../src/walkMemo.ts'
 import { calls, parse, sh } from './parse.ts'
 
 const argv = (command: string) =>
   calls(command).map((c) => c.argv.map((w) => w.text.replaceAll(DYN, '?')).join(' '))
+
+test('input nested too deep is refused at a stated depth, never a stack overflow', () => {
+  const json = (n: number) => `{"Type":"File","Stmts":[${'{"X":'.repeat(n)}{}${'}'.repeat(n)}]}`
+  expect(parseJson(json(900))).toBeDefined()
+  expect(depthRefusal(json(900))).toBeUndefined()
+  expect(parseJson(json(50_000))).toBeUndefined()
+  expect(depthRefusal(json(50_000))).toContain('more than 1000 levels')
+  const braces = `${'{a,'.repeat(20_000)}b${'}'.repeat(20_000)}`
+  expect(argv(`for i in ${braces}; do ls; done`)).toEqual(['ls'])
+})
 
 test('flock --command= runs its script', () => {
   expect(launcherScripts(calls('flock /l --command=./x.sh')[0] as never)).toContain('./x.sh')
