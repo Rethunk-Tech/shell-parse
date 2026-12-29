@@ -22,7 +22,7 @@ import {
 } from './scriptFile.ts'
 import { readCapped, takenFromPath } from './scriptRead.ts'
 import { type AsyncParse, completeAsync, completionCut, type Read, scriptOfAsync } from './shell.ts'
-import { SHELLS, scriptFileOf } from './shellCall.ts'
+import { SHELLS, scriptFileOf, shellFlags } from './shellCall.ts'
 import { isDefinitionCall } from './shellExport.ts'
 import {
   CALLS_CUT,
@@ -741,6 +741,20 @@ async function readRounds(
 }
 
 const SOURCES = new Set(['source', '.'])
+// The words a call runs as a script: its program, the file a shell is given (not under -c or -n), or sourced.
+const scriptWords = ({ name, argv }: Call) => {
+  const args = argv.slice(1)
+  if (SOURCES.has(name)) {
+    return args.slice(0, 1)
+  }
+  if (!SHELLS.has(name)) {
+    return argv.slice(0, 1)
+  }
+  const { i, dashC } = shellFlags(args)
+  const checksOnly = args.slice(0, i).some((a) => SYNTAX_ONLY.test(a.value ?? ''))
+  return dashC || checksOnly ? [] : args.slice(i, i + 1)
+}
+const SYNTAX_ONLY = /^-[a-zA-Z]*n/u
 // A script whose path only the run knows, spelled as a file the command also writes: it runs what the command
 // wrote there, which no read by path finds.
 const runByUnknownPath = (calls: Call[], writes: WriteOptions | undefined) => {
@@ -748,13 +762,13 @@ const runByUnknownPath = (calls: Call[], writes: WriteOptions | undefined) => {
   if (written.size === 0) {
     return []
   }
-  return calls.flatMap((c) => {
-    const operands =
-      SHELLS.has(c.name) || SOURCES.has(c.name) ? c.argv.slice(1) : c.argv.slice(0, 1)
-    return operands
+  return calls.flatMap((c) =>
+    scriptWords(c)
       .map((w) => w.text)
-      .filter((t) => t.includes(DYN) && (written.has(t) || written.has(joinPath(c.cwd, t) ?? t)))
-  })
+      // A word that is wholly unknown names no file; the call itself already says so.
+      .filter((t) => t.includes(DYN) && t.replaceAll(DYN, '') !== '')
+      .filter((t) => written.has(t) || written.has(joinPath(c.cwd, t) ?? t)),
+  )
 }
 /**
  * Reads every script file and recipe the script runs into `script.files`, a round at a time, and completes
