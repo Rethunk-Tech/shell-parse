@@ -1,5 +1,20 @@
 # Using shell-parse
 
+## Requirements
+
+- **shfmt 3.15.0 or newer.** The package does not ship or run it: your code runs `shfmt --to-json` and passes the tree in. An older release is not refused, and commands are read wrongly: 3.14 loses some redirect operators and the assignments before a declaration, 3.13 numbers its operators differently (`>` reads as `<<<`), and 3.12 and earlier leave forms such as `${x:-d}` unread.
+- **Node 18 or newer** for the built package (Node 16 lacks `Array.prototype.findLast`), or Bun, tested with 1.5.0.
+
+| System | Packaged shfmt | Enough |
+| --- | --- | --- |
+| Fedora 44 (`sudo dnf install shfmt`) | 3.7.0 | no |
+| Fedora Rawhide | 3.15.0 | yes |
+| Debian stable, trixie (`sudo apt install shfmt`) | 3.8.0 | no |
+| Debian oldstable, bookworm | 3.6.0 | no |
+| Debian testing and unstable | 3.14.1 | no |
+
+Where the package is too old, take the binary from the [shfmt releases](https://github.com/mvdan/sh/releases), or run `go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0`, and put it on `PATH` ahead of the packaged one. `shfmt --version` shows which one runs.
+
 ## Install
 
 ```bash
@@ -72,4 +87,4 @@ const script = await scriptOfFiles('bash x.sh', parse, reader, undefined, {
 })
 ```
 
-Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. It needs shfmt 3.13 or newer; `scripts/shfmt` pins the tested release.
+Under Bun, or to vendor the sources, import the TypeScript by path instead, as `@rethunk/shell-parse/src/shell.ts`. `scripts/shfmt` in the repository runs the tested shfmt release.

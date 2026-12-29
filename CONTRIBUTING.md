@@ -2,6 +2,10 @@
 
 Read [`AGENTS.md`](AGENTS.md) first.
 
+## Development needs
+
+Bun 1.5.0 (`bun install`), shfmt 3.15.0 or newer on `PATH` (`export PATH="$(scripts/shfmt --dir):$PATH"` downloads and checks the pinned binary), `gate`, `shellcheck` and `gitleaks`.
+
 ## Commits
 
 `type(scope): subject` — imperative, about 72 characters, one logical unit, why in the body, no AI
@@ -13,7 +17,7 @@ trailers.
 gate
 ```
 
-`gate` is what the CI gate job runs; `gate --list` shows its steps, and the tests need `shfmt` on PATH.
+`gate` is what the CI gate job runs; `gate --list` shows its steps.
 
 ## Exports
 

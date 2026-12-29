@@ -18,7 +18,7 @@ seen through `sudo`, `env`, `bash -c`, substitutions, functions and git aliases.
 pnpm add @rethunk/shell-parse
 ```
 
-A worked example and the limits of what is read: [HUMANS.md](HUMANS.md).
+It needs [shfmt and Node or Bun](HUMANS.md#requirements). A worked example and the limits of what is read: [HUMANS.md](HUMANS.md).
 
 ## Features
 
