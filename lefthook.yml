@@ -1,8 +1,11 @@
-# pre-commit carries only what is imperceptible, so it never becomes the thing people reach for
-# --no-verify to escape. The full gate is pre-push, and it is the repository's one gate command
-# rather than a list restated here, so this file cannot drift from what `gate --list` shows.
+# pre-commit checks only the staged content, so unstaged work in a shared tree never blocks a commit.
+# The full gate is pre-push, and it is the repository's one gate command rather than a list restated
+# here, so this file cannot drift from what `gate --list` shows.
 pre-commit:
+  parallel: true
   jobs:
+    - name: staged lint and typecheck
+      run: scripts/check-staged.sh
     - name: gitleaks
       run: gitleaks git --pre-commit --staged --redact --no-banner --log-level warn
 
