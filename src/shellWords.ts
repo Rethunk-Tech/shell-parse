@@ -291,7 +291,9 @@ const namesSourceZero = (p: Node) => {
 // when it sits in single quotes or in a variable.
 const param = (w: W, ctx: Ctx, p: Node, quoted: boolean): Val => {
   const exp = one(p, 'Exp')
-  if (rawOp(exp) === '@' && str(many(one(exp, 'Word'), 'Parts')[0], 'Value') === 'P') {
+  const prompted = rawOp(exp) === '@' && str(many(one(exp, 'Word'), 'Parts')[0], 'Value') === 'P'
+  // `${!x}` reads the name x holds, subscript and all.
+  if (prompted || (p.Excl === true && !p.Index)) {
     evaluated(w, ctx, { Type: 'ParamExp', Param: one(p, 'Param') })
   }
   const pname = str(one(p, 'Param'), 'Value') ?? ''

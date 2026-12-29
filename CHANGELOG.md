@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Code that arithmetic reaches through `${!x}`, a chain of names, a positional parameter, an escape, `declare -i`, `read` or a `printf -v` subscript is listed.
 - The commands of `jobs -x`, `compgen -C` and `compgen -W` are listed.
 - An unquoted expansion taken as a wrapper's option value or duration (`timeout $T 5 cmd`) leaves the program unknown: empty, it shifts the words.
 - Under `nocasematch` (`shopt` or `bash -O`), a known word that differs only in case no longer rules a branch out.

@@ -32,10 +32,12 @@ import {
 import { completing, plainTree } from './shellComplete.ts'
 import {
   declaredAttributes,
+  EVALED,
   evaluatedDecl,
   evaluatedNames,
   forget,
   forgetAll,
+  HELD,
   printfTarget,
   READS,
   readTargets,
@@ -753,8 +755,8 @@ function* compound(w: W, ctx: Ctx, cmd: Node): Walking {
       bindNames(w, ctx, node, new Map([...keptPrefix(cmd, prefix), ...assigns]))
       listAssigns(w, ctx, cmd, new Map([...prefix, ...assigns]))
       noteExportedFunctions(w, ctx, cmd, w.out.calls.at(-1))
-      declareAttributes(ctx, cmd)
-      rewritten(ctx, assigns.keys())
+      declareAttributes(w, ctx, cmd)
+      rewritten(w, ctx, assigns.keys())
       break
     }
     default: {
@@ -808,11 +810,11 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
     Args: [...bare, ...[...assigns.keys()].map((k) => ({ Name: { Value: k } }))],
   }
   bindNames(w, ctx, node, assigns)
-  declaredAttributes(ctx, readonlyFlags(variant, flags), [
+  declaredAttributes(w, ctx, readonlyFlags(variant, flags), [
     ...assigns,
     ...bare.map((b) => bareTarget(b)),
   ])
-  rewritten(ctx, assigns.keys())
+  rewritten(w, ctx, assigns.keys())
   const marks = flags.some((f) => f.startsWith('-') && f.includes('x'))
   const unmarks = flags.some(
     (f) => (f.startsWith('+') && f.includes('x')) || (variant === 'export' && f.includes('n')),
@@ -827,7 +829,7 @@ const declareCall = (w: W, ctx: Ctx, variant: string, args: Word[]) => {
 }
 const readonlyFlags = (variant: string | undefined, flags: string[]) =>
   variant === 'readonly' ? [...flags, '-r'] : flags
-const declareAttributes = (ctx: Ctx, cmd: Node) => {
+const declareAttributes = (w: W, ctx: Ctx, cmd: Node) => {
   const flags: string[] = []
   const targets: [string, string | undefined][] = []
   for (const a of many(cmd, 'Args')) {
@@ -841,7 +843,7 @@ const declareAttributes = (ctx: Ctx, cmd: Node) => {
     }
   }
   const variant = str(one(cmd, 'Variant'), 'Value')
-  declaredAttributes(ctx, readonlyFlags(variant, flags), targets)
+  declaredAttributes(w, ctx, readonlyFlags(variant, flags), targets)
 }
 const SUBSCRIPT = /\[.*$/u
 const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): undefined => {
@@ -852,7 +854,7 @@ const listAssigns = (w: W, ctx: Ctx, n: Node, assigns: Map<string, string>): und
 // An assignment with no command. HOME comes in exported, so a child shell reads what it is set to here.
 const bindBare = (w: W, ctx: Ctx, cmd: Node, assigns: Map<string, string>) => {
   bindNames(w, ctx, cmd, assigns)
-  rewritten(ctx, assigns.keys())
+  rewritten(w, ctx, assigns.keys())
   if (assigns.has('HOME')) {
     ctx.scope.exported.add('HOME')
   }
@@ -909,6 +911,7 @@ function* callExpr(w: W, ctx: Ctx, cmd: Node, own: Redirect[]): Walking<Call | u
   noteStdin(call, input)
   noteFileOps(w, call, own, ctx)
   builtin(w, ctx, call)
+  holdRead(ctx, call, input)
   defineAliases(ctx.scope, call)
   const run = scriptRun(w, call, own, ctx)
   const script = run && call.name === 'zsh' ? { ...run, dialect: 'zsh' as const } : run
@@ -1037,6 +1040,15 @@ const forgetAssigned = (ctx: Ctx, call: Call, args: Word[]) => {
   for (const { value } of targets) {
     if (value !== undefined && NAME.test(value)) {
       forget(ctx, value)
+    }
+  }
+}
+// What `read` took from a here-string or heredoc, kept for arithmetic that reaches the name later.
+const holdRead = (ctx: Ctx, call: Call, input: Redirect | undefined) => {
+  const text = input?.body?.text
+  if (call.name === 'read' && text !== undefined && EVALED.test(text)) {
+    for (const { value } of readTargets(call.name, call.argv.slice(1))) {
+      ctx.scope.env.set(HELD + value, text)
     }
   }
 }

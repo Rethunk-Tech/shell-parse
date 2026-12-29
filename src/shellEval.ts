@@ -23,12 +23,32 @@ const evalTexts = (ctx: Ctx, node: Node): string[] => {
   }
   // `${#x}` is a length: nothing x holds runs.
   if (node.Type === 'ParamExp' && !node.Length) {
-    return [ctx.scope.env.get(str(one(node, 'Param'), 'Value') ?? '') ?? '']
+    return heldTexts(ctx, str(one(node, 'Param'), 'Value') ?? '')
   }
-  return node.Type === 'Lit'
-    ? (value.match(IDENT) ?? []).map((x) => ctx.scope.env.get(x) ?? '')
-    : []
+  if (node.Type !== 'Lit') {
+    return []
+  }
+  const plain = value.replace(ESCAPED, '$1')
+  return [...(plain === value ? [] : [plain]), ...namedTexts(ctx, plain)]
 }
+const ESCAPED = /\\(.)/gsu
+// The code a here-string or heredoc `read` stored, under an env key no shell name can spell.
+export const HELD = '\0held:'
+const POSITIONAL_NAME = /^[1-9]\d*$/u
+// What `name` holds, and what the names written in that hold, as arithmetic follows them.
+const heldTexts = (ctx: Ctx, name: string, seen = new Set<string>()): string[] => {
+  if (seen.has(name)) {
+    return []
+  }
+  seen.add(name)
+  const own = POSITIONAL_NAME.test(name)
+    ? ctx.scope.positional?.[Number(name) - 1]
+    : ctx.scope.env.get(name)
+  const texts = [own, ctx.scope.env.get(HELD + name)].filter((t) => t !== undefined)
+  return texts.flatMap((t) => [t, ...namedTexts(ctx, t, seen)])
+}
+const namedTexts = (ctx: Ctx, text: string, seen = new Set<string>()): string[] =>
+  (text.match(IDENT) ?? []).flatMap((x) => heldTexts(ctx, x, seen))
 // The variable's value is unknown from here on.
 export const forget = (ctx: Ctx, name: string) => {
   const target = ctx.scope.env.get(REF + name)
@@ -70,10 +90,15 @@ const unchanged = (attr: string, value: string) =>
   (!attr.includes('l') || value === value.toLowerCase()) &&
   (!attr.includes('u') || value === value.toUpperCase())
 // After an assignment: a nameref wrote its target, and an attribute may have changed the value.
-export const rewritten = (ctx: Ctx, names: Iterable<string>) => {
+export const rewritten = (w: W, ctx: Ctx, names: Iterable<string>) => {
   for (const name of names) {
     const attr = ctx.scope.env.get(ATTR + name)
-    const changed = attr !== undefined && !unchanged(attr, ctx.scope.env.get(name) ?? DYN)
+    const value = ctx.scope.env.get(name)
+    // Under -i the value is arithmetic, which runs what it holds.
+    if (attr?.includes('i') && value !== undefined && EVALED.test(value)) {
+      w.nest(ctx, value)
+    }
+    const changed = attr !== undefined && !unchanged(attr, value ?? DYN)
     if (changed || ctx.scope.env.has(REF + name)) {
       forget(ctx, name)
     }
@@ -81,6 +106,7 @@ export const rewritten = (ctx: Ctx, names: Iterable<string>) => {
 }
 // What a declaration's -n, -i, -l and -u flags make of the names it declares; `targets` holds what each is given.
 export const declaredAttributes = (
+  w: W,
   ctx: Ctx,
   flags: string[],
   targets: [string, string | undefined][],
@@ -94,7 +120,7 @@ export const declaredAttributes = (
     } else if (attr) {
       ctx.scope.env.set(ATTR + name, attr)
       if (target !== undefined) {
-        rewritten(ctx, [name])
+        rewritten(w, ctx, [name])
       }
     }
   }
@@ -253,8 +279,12 @@ export const evaluatedNames = (w: W, ctx: Ctx, call: Call) => {
   const args = call.argv.slice(1)
   const targets = nameOperands(call, args)
   for (const t of targets) {
-    if (EVALED.test(t.value ?? '')) {
-      w.nest(ctx, t.value ?? '')
+    const value = t.value ?? ''
+    const subscript = SUBSCRIPT.exec(value)?.[0]
+    for (const text of [value, ...(subscript ? namedTexts(ctx, subscript) : [])]) {
+      if (EVALED.test(text)) {
+        w.nest(ctx, text)
+      }
     }
   }
 }
