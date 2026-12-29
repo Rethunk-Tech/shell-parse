@@ -628,11 +628,7 @@ async function parseAhead(script: Script, parse: AsyncParse, files: Map<string, 
     }
   }
 }
-/**
- * Reads every script file and recipe the script runs into `script.files`, a round at a time, and completes
- * the parse with their text. `opts.cwd` is where the command starts; `passes` and `fileCap` bound the work.
- */
-export async function readScriptFiles(
+async function readRounds(
   script: Script,
   parse: AsyncParse,
   disk: FileReader,
@@ -741,6 +737,36 @@ export async function readScriptFiles(
     await parseAhead(script, parse, files)
     await completeAsync(script, parse, walk)
     completed = files.size
+  }
+}
+
+const SOURCES = new Set(['source', '.'])
+// A script whose path only the run knows, spelled as a file the command also writes: it runs what the command
+// wrote there, which no read by path finds.
+const runByUnknownPath = (calls: Call[], writes: WriteOptions | undefined) => {
+  const written = new Set([...namedWrittenBy(calls, writes)].filter((p) => p.includes(DYN)))
+  if (written.size === 0) {
+    return []
+  }
+  return calls.flatMap((c) => {
+    const operands =
+      SHELLS.has(c.name) || SOURCES.has(c.name) ? c.argv.slice(1) : c.argv.slice(0, 1)
+    return operands
+      .map((w) => w.text)
+      .filter((t) => t.includes(DYN) && (written.has(t) || written.has(joinPath(c.cwd, t) ?? t)))
+  })
+}
+/**
+ * Reads every script file and recipe the script runs into `script.files`, a round at a time, and completes
+ * the parse with their text. `opts.cwd` is where the command starts; `passes` and `fileCap` bound the work.
+ */
+export async function readScriptFiles(...args: Parameters<typeof readRounds>): Promise<void> {
+  await readRounds(...args)
+  const [script, , , opts = {}] = args
+  const { passes, fileCap, inlineRefuses, writes, ...walk } = opts
+  const hidden = runByUnknownPath(commandsOf(script, walk), writes)
+  if (hidden.length > 0) {
+    tooDeep.set(script, [...new Set([...unreadScripts(script), ...hidden])])
   }
 }
 

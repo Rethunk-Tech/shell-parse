@@ -34,6 +34,12 @@ const CASES: [command: string, bash: string[], listed: string[]][] = [
     ['p5 a', 'p5 b', 'p5 a', 'p5 b', 'p1'],
   ],
   ['for i in a b; do X=$i; done; p1 $X', ['p1 b'], ['p1 b']],
+  [
+    "Q=$(mktemp -d); cat > $Q/x.sh <<'E'\np1\nE\nchmod +x $Q/x.sh; $Q/x.sh",
+    ['p1'],
+    ['?/x.sh', 'unread'],
+  ],
+  ['Q=$(mktemp -d); echo p1 > $Q/x.sh; bash "$Q/x.sh"', ['p1'], ['unread']],
   ['if p5; then y=/a; else p1 "${y:-/b}"; fi', ['p5', 'p1 /b'], ['p5', 'p1 ?']],
   ['case $z in a) y=/a;; *) p1 "${y:-/b}";; esac', ['p1 /b'], ['p1 ?']],
   ['p5 && y=/a; p1 ${y:-/b}', ['p5', 'p1 /a', 'p1 /b'], ['p5', 'p1 ?']],
