@@ -144,6 +144,8 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     "for l in open('/h/f',errors='replace'): print(l)",
     'x = open("/h/f", "r", encoding="utf-8", errors="replace")',
     'print(open("/h/f").read(), "open = vars")',
+    'W = "/x"\njson.load(open(W+"/h/f"))',
+    'import os\nopen(os.path.expanduser("/h/f")).read()',
   ]) {
     expect([code, ...reads(code)]).toEqual([code, true, true])
   }
@@ -158,6 +160,9 @@ test('open(PATH) is a read only while the name open is the builtin', () => {
     'w = lambda p: 1\ndef f(open): open("/h/f")\nf(w)',
     '(lambda open: open("/h/f"))(w)',
     'from m import w as open\nopen("/h/f")',
+    'open(W+"/h/f", "w")',
+    'open(os.path.expanduser("/h/f"), "w")',
+    'os.path.expanduser = w\nopen(os.path.expanduser("/h/f"))',
     'globals()["op" "en"] = w\nopen("/h/f")',
     'if (open := w): open("/h/f")',
     'x = open = w\nopen("/h/f")',

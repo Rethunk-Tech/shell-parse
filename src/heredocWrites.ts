@@ -73,9 +73,16 @@ const readOnlyOpen = (path: string) =>
   )
 const LITERAL_PATH = String.raw`(?:"[^"'\n]*"|'[^"'\n]*')`
 const READ_ONLY_OPEN = readOnlyOpen(LITERAL_PATH)
-const PY_READ_ONLY_OPEN = readOnlyOpen(
-  String.raw`(?:${LITERAL_PATH}|[A-Za-z_][\w.]*(?:\[[\w'"]+\])*)`,
+// A python path of literals and names, joined by `+` or passed through expanduser: it runs nothing that writes.
+const PY_PART = String.raw`(?:${LITERAL_PATH}|[A-Za-z_][\w.]*(?:\[[\w'"]+\])*)`
+const pyPath = (part: string) => String.raw`${part}(?:\s*\+\s*${part})*`
+const PY_READ_ONLY_OPEN = readOnlyOpen(pyPath(PY_PART))
+const PY_READ_ONLY_HOME_OPEN = readOnlyOpen(
+  pyPath(String.raw`(?:os\.path\.expanduser\(\s*${PY_PART}\s*\)|${PY_PART})`),
 )
+// The script may have given expanduser, or the os it is read from, another meaning.
+const OTHER_EXPANDUSER =
+  /\bexpanduser\b(?!\()|\bdef\s+expanduser\b|\bas\s+os\b|\bos(?:\.path)?\s*=(?!=)/u
 // The name `open` anywhere but in a call of it (an assignment, a parameter, an import, a loop target), a definition
 // of it, or a way to the namespace that holds it: it may be something else by the time it is called.
 const OTHER_OPEN =
@@ -83,10 +90,14 @@ const OTHER_OPEN =
 const NOTHING = /(?!)/gu
 /** What matches the calls in a script that only read: none once the script gives `open` another meaning. */
 export const plainReads = (script: string, python = false) => {
-  if (OTHER_OPEN.test(pythonCode(script).normalize('NFKC'))) {
+  const code = pythonCode(script).normalize('NFKC')
+  if (OTHER_OPEN.test(code)) {
     return NOTHING
   }
-  return python ? PY_READ_ONLY_OPEN : READ_ONLY_OPEN
+  if (!python) {
+    return READ_ONLY_OPEN
+  }
+  return OTHER_EXPANDUSER.test(code) ? PY_READ_ONLY_OPEN : PY_READ_ONLY_HOME_OPEN
 }
 export const ADJOINING_LITERALS = /['"]\s*[+.]\s*['"]/gu
 // A heredoc script's text is mostly data: a path names a write only on a line that opens, moves or writes a

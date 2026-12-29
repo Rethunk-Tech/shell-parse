@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- A python `open()` whose path is joined with `+` or passed through `os.path.expanduser` is read as a read, not a write.
 - A script the command writes and runs by a path only the run knows is reported by `unreadScripts`.
 - A trap handler is also read with the values, directory and positionals its shell ends with; what a signal or `DEBUG` handler changes is unknown afterwards.
 - A `local -n r=$1` or later-bound nameref writes its target, and `env -u` / `env -i` empty the names for the shell they start.
