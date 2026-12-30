@@ -53,6 +53,12 @@ test('writeTexts names the files a call writes through its words', () => {
       ['-w', '%{http_code}', '--config', 'c', 'https://h/a'],
     ],
     ['curl -m $T http://h/x', ['-m', DYN, 'http://h/x']],
+    ['curl -s localhost localhost:1/a LOCALHOST?q 127.0.0.1/a 10.0.0.1:80', ['-s']],
+    ['curl --url [::1]:8/a -s [::1] h.test:1234/ box:80/a', ['--url', '-s']],
+    [
+      'curl localhost.txt out:1 10.0.0.1.log ./localhost/x example.com/a',
+      ['localhost.txt', 'out:1', '10.0.0.1.log', './localhost/x', 'example.com/a'],
+    ],
     ['chmod +x /x/run.sh', ['/x/run.sh']],
     ['chmod u+rwx,g-w a', ['a']],
     ['chmod =r a', ['a']],

@@ -12,7 +12,10 @@ const CURL_WRITES = new Set(
   ),
 )
 const CURL_CONFIG = /^(?:-[a-zA-Z0-9#]*K.*|--config)$/u
-const WEB_URL = /^https?:\/\//iu
+// An operand that is a URL: an http(s) one, a local host (`localhost`, IPv4, `[::1]`), or any host with a port
+// and a path. Other schemeless words stay files, since a file may be named so.
+const WEB_URL =
+  /^(?:https?:\/\/|(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[::1\])(?::\d+)?(?:[/?]|$)|[a-z\d-]+(?:\.[a-z\d-]+)*:\d+\/)/iu
 // Whether a word the run computes may be several words: an unquoted expansion splits, and so does a quoted array.
 const SUBSTITUTION = /\$\([^()]*\)/gu
 const QUOTED_WORD = /^"(?:\\.|[^"\\])*"$/su
