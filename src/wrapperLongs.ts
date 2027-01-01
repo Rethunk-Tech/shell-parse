@@ -147,7 +147,6 @@ export const MEASURING: [string, WrapperSpec][] = [
   ['gdb', { values: [], after: ['--args', '-args', '--no-escape-args', '-no-escape-args'] }],
   ['faketime', { values: ['-p', '--date-prog'], lead: 1 }],
   ['eatmydata', { values: [] }],
-  ['rtk', { values: [] }],
   ['mutter', { values: [], after: ['--'] }],
   ['gamescope', { values: [], after: ['--'] }],
   ['cage', { values: ['-m'] }],

@@ -75,7 +75,6 @@ test('a runner hands the command it runs to the guards, one test per runner', ()
     ['pasta -q --config-net -t none --map-host-loopback none -- pkill node', 'pkill node'],
     ['pasta -q --netns /run/x pkill node', 'pkill node'],
     ['mutter --headless --wayland-display w -- env A=1 pkill node', 'pkill node'],
-    ['rtk git push -f', 'git push -f'],
     ["cargo watch -x test -s 'pkill node'", 'pkill node'],
     ["cargo-watch -s 'pkill node'", 'pkill node'],
     ['cargo watch -c -w src -- pkill node', 'pkill node'],

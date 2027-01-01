@@ -11,6 +11,8 @@
 
 ### Changed
 
+- `rtk` is no longer read as a wrapper.
+
 - A function is dropped as never called when only functions that never run name it, or hold the unreadable call that could run it.
 - A script file's function is walked at its definition only where a run may reach the function other than by a call the walk follows, so its calls are no longer listed twice and unused functions cost nothing.
 - A call name only the run knows, in a script file, may run only the functions that file's shell declared; a quoted one that ends in a file name (`"$x/install.sh"`) only a function named so.
